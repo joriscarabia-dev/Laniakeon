@@ -581,6 +581,11 @@ function cleanWorkText(s) {
   return s;
 }
 
+function looksLikeReference(t) {
+  return /(ressources? relative|notices? (dans|d['’])|dictionnaire|encyclopéd|thèses? de|doctorat|lauréat|consulté le|\bisbn\b|\bdoi\b|p\.\s?\d+\s*[–-]\s*\d+|,\s*(in|dans)\s+[A-Z«"]|«[^»]+»\s*,|\bn[o°]\s?\d+,?|^(viaf|isni|idref|lccn|gnd|sudoc|worldcat|bnf|universalis|académie|deutsche biographie))/i
+    .test(t);
+}
+
 async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
   const seen = new Set((existing || []).map(w => w.toLowerCase()));
   try {
@@ -594,7 +599,8 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
     const poetryOnlyOn = poetryOnly !== false;
     const sectionProseRe = /(critique|thé[âa]tre|roman|essai|conte|nouvelle|traduction|correspondance|épistolaire|criticism|novel|essay|letters|translation)/i;
     let candidates = sections.filter(s => worksRe.test(plain(s)) && !badRe.test(plain(s)));
-    if (poetryOnlyOn) candidates = candidates.filter(s => strongRe.test(plain(s)) || !sectionProseRe.test(plain(s)));
+    if (poetryOnlyOn) candidates = candidates.filter(s => strongRe.test(plain(s)) ||
+      (!sectionProseRe.test(plain(s)) && !/^bibliographie/i.test(plain(s))));
     if (!candidates.length) return [];
     let start = candidates.find(s => strongRe.test(plain(s))) || candidates[0];
     const startIndex = parseInt(start.index, 10);
@@ -616,6 +622,7 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
         const clone = li.cloneNode(true);
         clone.querySelectorAll('ul, ol').forEach(x => x.remove());
         let t = cleanWorkText(clone.textContent || '');
+        if (t && poetryOnlyOn && looksLikeReference(t)) t = '';
         if (t && poetryOnlyOn && proseRe.test(t) && !strongRe.test(t) && !/^[«"']/.test(t)) {
           const trimmed = t.replace(/\s*[:：,;].*$/, '');
           if (proseRe.test(trimmed) && trimmed.split(/\s+/).length <= 4) return;
@@ -636,7 +643,7 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
 
 /* ================= Recherche de bios et d'œuvres (fiche) ================= */
 
-async function enrichAuthor(id) {
+async function enrichAuthor(id, refreshWorks) {
   const a = db.authors.find(x => x.id === id);
   if (!a || enrichBusy) return;
   enrichBusy = true;
@@ -676,12 +683,13 @@ async function enrichAuthor(id) {
       if (facts.occupations.length) a.occupations = facts.occupations;
       if (facts.imageUrl) a.imageUrl = facts.imageUrl;
     }
-    let works = Array.from(new Set((a.works || []).concat(facts ? facts.works : [])));
-    if (works.length < 3) {
+    let works = refreshWorks ? [] : Array.from(new Set(a.works || []));
+    works = Array.from(new Set(works.concat(facts ? facts.works : [])));
+    if (refreshWorks || works.length < 3) {
       const fromArticle = await wikiWorksFromArticle(a.wikiTitle || picked.title, lang, works, a.poetryFilter !== 'all');
-      works = works.concat(fromArticle);
+      works = Array.from(new Set(works.concat(fromArticle)));
     }
-    if (works.length) a.works = works;
+    if (works.length || refreshWorks) a.works = works;
     a.enrichedAt = Date.now();
     a.enrichLang = lang;
     save();
@@ -733,6 +741,7 @@ function renderDetail(id) {
     (a.imageUrl ? '<img class="detail-photo show" src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : '') +
     '<div class="btn-col">' +
       '<button class="btn" id="btn-enrich"><span class="ic">☰</span> Rechercher bio & œuvres sur Wikipédia</button>' +
+      '<button class="btn secondary" id="btn-refresh-works">⟳ Actualiser les œuvres (efface et réimporte)</button>' +
       '<button class="btn secondary" id="btn-poetry-toggle">' +
         (a.poetryFilter !== 'all' ? '✓ Recueils poétiques uniquement' : '☐ Toutes les œuvres (romans, théâtre… incluse)') +
       '</button>' +
@@ -768,7 +777,17 @@ function renderDetail(id) {
     const btn = $('btn-poetry-toggle');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Recalcul des œuvres…';
-    enrichAuthor(id).finally(() => renderDetail(id));
+    enrichAuthor(id, true).finally(() => renderDetail(id));
+  });
+  $('btn-refresh-works').addEventListener('click', () => {
+    const a = db.authors.find(x => x.id === id);
+    if (!a) return;
+    if (!confirm('Effacer les ' + ((a.works || []).length) + ' œuvre(s) actuelle(s) de ' + authorName(a) +
+      ' et les rechercher à nouveau avec les filtres à jour ?\nVos marques « possédée » sont conservées.')) return;
+    const btn = $('btn-refresh-works');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Actualisation…';
+    enrichAuthor(id, true).finally(() => renderDetail(id));
   });
   body.querySelectorAll('.works-list li').forEach(li => li.addEventListener('click', () => {
     const a = db.authors.find(x => x.id === id);

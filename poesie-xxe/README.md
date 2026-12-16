@@ -19,10 +19,14 @@ données restent sur votre appareil (stockage local du navigateur).
   d'œuvres, l'app lit la section « Œuvres » (ou « Œuvre poétique », « Bibliographie »…) de
   l'article Wikipédia, sous-sections comprises, et en extrait les titres et années.
   Par défaut, seuls les **recueils poétiques** sont listés : les sous-sections romanesques
-  (romans, contes, théâtre, essais, correspondance…), les sections « Œuvre critique » et les
-  œuvres Wikidata dont le genre est le théâtre, le roman ou l'essai sont écartées. Un
-  interrupteur sur la fiche (« Recueils poétiques uniquement / Toutes les œuvres ») change ce
-  réglage auteur par auteur et relance la recherche.
+  (romans, contes, théâtre, essais, correspondance…), les sections « Œuvre critique » et
+  « Bibliographie » (recense des ouvrages *sur* l'auteur), et les entrées qui ressemblent à
+  des références bibliographiques (citations d'articles, notices d'autorité, ressources
+  externes) sont écartées, ainsi que les œuvres Wikidata dont le genre est le théâtre, le
+  roman ou l'essai. Un interrupteur sur la fiche (« Recueils poétiques uniquement / Toutes
+  les œuvres ») change ce réglage auteur par auteur et relance la recherche. Le bouton
+  « ⟳ Actualiser les œuvres » efface la liste actuelle de l'auteur et la reconstruit avec
+  les filtres à jour — les marques « possédée » sont conservées.
   La recherche distingue bien cet enrichissement de fiche de la découverte d'auteurs.
 - **Recherche d'auteurs** (onglet « Découvrir ») :
   - *catégories Wikipédia en arrière-plan* : parcourt les pages d'une catégorie (ex. « Poète
