@@ -9,8 +9,10 @@ données restent sur votre appareil (stockage local du navigateur).
 - **Bibliothèque** : saisie des prénoms et noms d'auteurs, liste, filtre, fiche détaillée.
 - **Recherche de bios et d'œuvres** (bouton « Rechercher bio & œuvres » sur chaque fiche) :
   interroge Wikipédia (biographie, dates, description) et Wikidata (œuvres notables,
-  professions, photo, dates de naissance et de décès). La recherche distingue bien cette
-  enrichissement de fiche de la découverte d'auteurs.
+  professions, photo, dates de naissance et de décès). Quand Wikidata ne liste pas assez
+  d'œuvres, l'app lit la section « Œuvres » (ou « Œuvre poétique », « Bibliographie »…) de
+  l'article Wikipédia, sous-sections comprises, et en extrait les titres et années.
+  La recherche distingue bien cet enrichissement de fiche de la découverte d'auteurs.
 - **Recherche d'auteurs** (onglet « Découvrir ») :
   - *en arrière-plan* : parcourt une catégorie Wikipédia de poètes (ex. « Poète français
     du XXe siècle »), page par page, avec barre de progression et bouton d'arrêt ;
