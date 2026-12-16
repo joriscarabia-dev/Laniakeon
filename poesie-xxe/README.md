@@ -25,29 +25,31 @@ données restent sur votre appareil (stockage local du navigateur).
   réglage auteur par auteur et relance la recherche.
   La recherche distingue bien cet enrichissement de fiche de la découverte d'auteurs.
 - **Recherche d'auteurs** (onglet « Découvrir ») :
-  - *catégories Wikipédia en arrière-plan* : parcourt les pages d'une catégorie (ex. « Poète
-    français du XXe siècle ») puis ses **sous-catégories sur deux niveaux** (80 maximum par
-    lancement), avec barre de progression et bouton d'arrêt ;
-  - *élargissement continu (Wikidata)* : « Poètes avec article Wikipédia FR + langue
-    française » — base Wikidata interrogée année de naissance après année (1830 → 2005, en
-    boucle), avec **deux passes** par année : les poètes ayant un article Wikipédia
-    francophone, puis les poètes de **langue française** (propriété P1412) sans article FR ;
-  - *langue arabe* : « Poètes de langue arabe » — même balayage annuel, restreint aux poètes
-    de langue arabe (P1412 = arabe), y compris ceux sans article en français ;
+  - *Wikidata en continu* : « poètes de nationalité française », « poètes de langue
+    française » et « poètes de langue arabe » — base Wikidata interrogée année de naissance
+    après année (1830 → 2005, en boucle), y compris les poètes sans article Wikipédia
+    francophone ;
   - **BnF en continu** : « BnF — notices de poètes » — les 16 000+ notices de poètes de
     data.bnf.fr (le catalogue d'autorité de la Bibliothèque nationale de France), balayées en
     trois passes tournantes : par année de décès (1900 → 2010), par année de naissance
     (1840 → 2005, pour les poètes vivants), puis les notices sans dates. C'est la source la
     plus riche pour les **poètes rares et introuvables ailleurs** ; chaque suggestion porte
     son lien « Notice BnF » et ses dates quand la notice les donne ;
-  - *enrichissement sans article Wikipédia* : les suggestions internationales sans page
-    Wikipédia sont complétées directement depuis Wikidata (dates, professions, œuvres, photo,
-    description) ;
+  - *enrichissement sans article Wikipédia* : les auteurs trouvés via la BnF ou Wikidata sans
+    page Wikipédia sont **retrouvés dans Wikidata par leur notice d'autorité BnF (P268)** puis
+    complétés depuis les notices (dates, professions, photo, description, œuvres) ;
   - *par nom* : cherche un auteur précis sur Wikipédia.
   Toutes les recherches continues tournent jusqu'à l'arrêt manuel et **reprend où elles
   s'étaient arrêtées** au lancement suivant. Les résultats arrivent dans une file de
   **suggestions à valider** (valider, modifier le nom, ignorer, filtrer). Rien n'entre dans
   votre base sans votre validation.
+- **Notices d'autorité** : chaque fiche affiche les identifiants VIAF, ISNI, BnF, LoC et GND
+  extraits de Wikidata, avec liens cliquables.
+- **Ré-analyse des œuvres** : sur chaque fiche (« ⟳ Ré-analyser les œuvres ») ou pour toute
+  la base (« ⟳ Ré-analyser toutes les œuvres » dans l'onglet Bibliothèque), les listes
+  d'œuvres sont reconstruites à zéro avec les filtres actuels — corrige notamment les fiches
+  contaminées par les anciennes versions. Les œuvres saisies manuellement et celles écartées
+  (✕) sont conservées.
 - **Export / import JSON** de toute la base. Sur téléphone, l'export ouvre la feuille de
   partage native (Fichiers, Mail, AirDrop, messageries…) ; sur ordinateur, le fichier est
   téléchargé.
