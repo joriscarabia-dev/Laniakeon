@@ -763,9 +763,38 @@ async function bnfAuthorWorks(ark) {
   const out = [];
   for (const r of csvToRows(csv)) {
     const title = (r.title || '').trim();
-    if (title && title.toLowerCase() !== 'title') out.push({ title, verdict: 'neutral', year: rawYear(r.date) });
+    if (title && title.toLowerCase() !== 'title') out.push({ title, verdict: workVerdict([title]), year: rawYear(r.date) });
   }
   return out;
+}
+
+async function bnfCatalogueVerdicts(name) {
+  const url = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&recordSchema=intermarcxchange' +
+    '&maximumRecords=150&query=' + encodeURIComponent('bib.author all "' + name + '"');
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const xml = await res.text();
+  const info = {};
+  const recs = xml.match(/<mxc:record[\s\S]*?<\/mxc:record>/g) || [];
+  for (const r of recs) {
+    const t = r.match(/tag="245"[\s\S]*?code="a">([^<]*)/);
+    const f009 = r.match(/tag="009">([^<]*)/);
+    if (!t || !f009) continue;
+    const v009 = f009[1];
+    const k = normWorkKey(wikiWorkTitle(t[1]));
+    if (!k) continue;
+    const dt = v009[0] || ' ';
+    const g16 = v009.length > 16 ? v009[16] : ' ';
+    const o = info[k] || (info[k] = { text: false, poetic: false, nontext: false });
+    if (g16 === 'p') o.poetic = true;
+    if (dt === 'a') o.text = true; else o.nontext = true;
+  }
+  const verdicts = {};
+  for (const [k, o] of Object.entries(info)) {
+    if (o.poetic) verdicts[k] = 'poetic';
+    else if (o.nontext && !o.text) verdicts[k] = 'prose';
+  }
+  return verdicts;
 }
 
 async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
@@ -933,6 +962,20 @@ async function recomputeWorks(a, opts) {
       const fromArticle = await wikiWorksFromArticle(wikiTitle, lang, workItems.map(w => w.title), poetryOnly);
       workItems = workItems.concat(fromArticle);
     } catch (e) { /* Wikipédia indisponible */ }
+  }
+  if (poetryOnly) {
+    let catVerdicts = null;
+    try { catVerdicts = await bnfCatalogueVerdicts(authorName(a)); } catch (e) { /* catalogue indisponible */ }
+    if (catVerdicts && Object.keys(catVerdicts).length) {
+      workItems = workItems.map(it => {
+        if (!it || it.source === 'manual') return it;
+        const k = normWorkKey(String(it.title || ''));
+        const v = k ? catVerdicts[k] : null;
+        if (v === 'poetic') return Object.assign({}, it, { verdict: 'poetic' });
+        if (v === 'prose' && it.verdict !== 'poetic') return null;
+        return it;
+      }).filter(Boolean);
+    }
   }
   const merged = mergeWorks(workItems, poetryOnly);
   const kept = merged.filter(x => !ignored.has(x.title) || manualTitles.indexOf(x.title) >= 0);
