@@ -7,15 +7,22 @@ données restent sur votre appareil (stockage local du navigateur).
 ## Fonctionnalités
 
 - **Bibliothèque** : saisie des prénoms et noms d'auteurs, liste, filtre, fiche détaillée.
+  Chaque carte affiche le **nombre de recueils** (✒︎) et d'œuvres possédées (✓). Un bouton
+  « ☕ Enrichir toute la base » lance la recherche de bios & œuvres pour tous les auteurs,
+  avec progression et arrêt au toucher.
+- **Œuvres possédées** : sur la fiche d'un auteur, touchez une œuvre pour la marquer
+  « possédée » ✓ (re-touchez pour dé-marquer). Le marquage est conservé dans la base et
+  l'export JSON.
 - **Recherche de bios et d'œuvres** (bouton « Rechercher bio & œuvres » sur chaque fiche) :
   interroge Wikipédia (biographie, dates, description) et Wikidata (œuvres notables,
   professions, photo, dates de naissance et de décès). Quand Wikidata ne liste pas assez
   d'œuvres, l'app lit la section « Œuvres » (ou « Œuvre poétique », « Bibliographie »…) de
   l'article Wikipédia, sous-sections comprises, et en extrait les titres et années.
   Par défaut, seuls les **recueils poétiques** sont listés : les sous-sections romanesques
-  (romans, contes, théâtre, essais, correspondance…) sont écartées. Un interrupteur sur la
-  fiche (« Recueils poétiques uniquement / Toutes les œuvres ») change ce réglage auteur par
-  auteur et relance la recherche.
+  (romans, contes, théâtre, essais, correspondance…), les sections « Œuvre critique » et les
+  œuvres Wikidata dont le genre est le théâtre, le roman ou l'essai sont écartées. Un
+  interrupteur sur la fiche (« Recueils poétiques uniquement / Toutes les œuvres ») change ce
+  réglage auteur par auteur et relance la recherche.
   La recherche distingue bien cet enrichissement de fiche de la découverte d'auteurs.
 - **Recherche d'auteurs** (onglet « Découvrir ») :
   - *catégories Wikipédia en arrière-plan* : parcourt les pages d'une catégorie (ex. « Poète

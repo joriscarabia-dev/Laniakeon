@@ -148,8 +148,11 @@
   .works-list { list-style: none; }
   .works-list li {
     padding: 9px 2px; border-bottom: 1px solid rgba(143,123,216,.15); font-size: 15px;
+    cursor: pointer;
   }
   .works-list li::before { content: '❧ '; color: var(--accent); }
+  .works-list li.owned { color: var(--ok); }
+  .works-list li.owned::before { content: '✓ '; color: var(--ok); }
   .empty {
     text-align: center; color: var(--ink-dim); font-style: italic;
     padding: 26px 10px; font-size: 14.5px;
@@ -205,6 +208,7 @@
 
     <h2 class="sub">Sauvegarde</h2>
     <div class="btn-col">
+      <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
       <button class="btn secondary" id="btn-export">⬇︎ Exporter ma base (JSON)</button>
       <button class="btn secondary" id="btn-import">⬆︎ Importer une base (JSON)</button>
       <input type="file" id="in-import" accept="application/json" class="hidden">
@@ -360,6 +364,8 @@ function renderLibrary() {
         '<div class="name">' + esc(authorName(a)) + '</div>' +
         '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
         (a.enrichedAt ? '<span class="tag gold">bio & œuvres</span>' : '<span class="tag purple">à enrichir</span>') +
+        (a.works && a.works.length ? '<span class="tag gold">✒︎ ' + a.works.length + ' recueil(s)</span>' : '') +
+        (a.owned && a.owned.length ? '<span class="tag purple">✓ ' + a.owned.length + ' possédée(s)</span>' : '') +
       '</div>';
     el.addEventListener('click', () => openDetail(a.id));
     list.appendChild(el);
@@ -384,6 +390,28 @@ $('btn-add').addEventListener('click', () => {
 $('in-filter').addEventListener('input', renderLibrary);
 
 /* ================= Export / Import ================= */
+
+let batchRunning = false, batchStop = false;
+$('btn-enrich-all').addEventListener('click', async () => {
+  if (batchRunning) { batchStop = true; return; }
+  const targets = libraryAuthors();
+  if (!targets.length) { toast('Votre base est vide.'); return; }
+  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nComptez environ 3 secondes par auteur.')) return;
+  batchRunning = true;
+  batchStop = false;
+  const btn = $('btn-enrich-all');
+  for (let i = 0; i < targets.length; i++) {
+    if (batchStop) break;
+    btn.innerHTML = '<span class="spinner"></span> ' + (i + 1) + ' / ' + targets.length + ' — ' + esc(authorName(targets[i])) + ' (tap pour arrêter)';
+    await enrichAuthor(targets[i].id);
+    renderLibrary();
+  }
+  batchRunning = false;
+  batchStop = false;
+  btn.innerHTML = '☕ Enrichir toute la base (bios & œuvres)';
+  renderLibrary();
+  toast(batchStop ? 'Enrichissement interrompu.' : 'Enrichissement de la base terminé.');
+});
 
 $('btn-export').addEventListener('click', async () => {
   const json = JSON.stringify(db, null, 2);
@@ -465,6 +493,21 @@ function wikidataYear(claim) {
   return m ? (m[1] === '-' ? '-' : '') + m[2] : null;
 }
 
+async function wbGetEntities(ids, props) {
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+  const out = {};
+  for (const chunk of chunks) {
+    const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
+      '&ids=' + encodeURIComponent(chunk.join('|')) + '&props=' + props + '&languages=fr|en|mul';
+    const data = await apiJSON(url);
+    Object.assign(out, (data.entities || {}));
+  }
+  return out;
+}
+
+const WORK_GENRE_RE = /(théâtre|théatre|roman|essai|nouvelle|conte|correspondance|lettres|autobiographie|journal intime|mémoires|scénario|drame|pièce de théâtre|récit)/i;
+
 async function wikidataFacts(qid) {
   const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
     '&ids=' + qid + '&props=claims|labels|descriptions&languages=fr|en|mul';
@@ -473,21 +516,40 @@ async function wikidataFacts(qid) {
   if (!entity) return null;
   const claims = entity.claims || {};
   const labels = {};
-  const itemIds = new Set();
-  for (const p of ['P800', 'P106']) {
-    (claims[p] || []).forEach(c => {
-      const id = c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
-      if (id) itemIds.add(id);
-    });
-  }
-  if (itemIds.size) {
+  const genreIdsByWork = {};
+  const workIds = [];
+  const occupationIds = [];
+  (claims.P800 || []).forEach(c => {
+    const id = c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
+    if (id) { workIds.push(id); genreIdsByWork[id] = []; }
+  });
+  (claims.P106 || []).forEach(c => {
+    const id = c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
+    if (id) occupationIds.push(id);
+  });
+  if (workIds.length || occupationIds.length) {
     try {
-      const labUrl = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
-        '&ids=' + encodeURIComponent([...itemIds].join('|')) + '&props=labels&languages=fr|en|mul';
-      const labData = await apiJSON(labUrl);
-      for (const [id, ent] of Object.entries(labData.entities || {})) {
+      const entities = await wbGetEntities([...new Set(workIds.concat(occupationIds))], 'labels|claims');
+      const genreIds = new Set();
+      for (const [id, ent] of Object.entries(entities)) {
         const lab = (ent.labels && (ent.labels.fr || ent.labels.en || ent.labels['mul-zh'] || ent.labels.mul)) || {};
         labels[id] = lab.value || id;
+        (ent.claims && ent.claims.P136 || []).forEach(c => {
+          const gid = c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
+          if (gid) { genreIds.add(gid); genreIdsByWork[id] = genreIdsByWork[id] || []; genreIdsByWork[id].push(gid); }
+        });
+      }
+      if (genreIds.size) {
+        const genreEntities = await wbGetEntities([...genreIds], 'labels');
+        const genreLabels = {};
+        for (const [id, ent] of Object.entries(genreEntities)) {
+          const lab = (ent.labels && (ent.labels.fr || ent.labels.en || ent.labels['mul-zh'] || ent.labels.mul)) || {};
+          genreLabels[id] = lab.value || id;
+        }
+        for (const wid of workIds) {
+          const bad = (genreIdsByWork[wid] || []).some(gid => WORK_GENRE_RE.test(genreLabels[gid] || ''));
+          if (bad) delete labels[wid];
+        }
       }
     } catch (e) { /* libellés indisponibles : œuvres affichées par identifiant */ }
   }
@@ -498,7 +560,7 @@ async function wikidataFacts(qid) {
     death: wikidataYear((claims.P570 || [])[0] && (claims.P570[0].mainsnak.datavalue || {}).value),
     works: (claims.P800 || []).map(c => {
       const id = c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
-      return id ? (labels[id] || id) : null;
+      return id ? (labels[id] || null) : null;
     }).filter(Boolean),
     occupations: (claims.P106 || []).map(c => {
       const id = c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
@@ -534,14 +596,11 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
     const strongRe = /(poétique|po[eè]me|recueil|poésie|poems|poetic|poetry)/i;
     const proseRe = /^(romans?|nouvelles?|contes?|thé[âa]tre|drames?|essais?|correspondance|traductions?|traduction|journaux?|souvenirs|mémoires|memoirs|récits?|chroniques?|pi[èe]ces?|novels?|short stories|plays|essays|letters|translations?|journals?|diaries)/i;
     const poetryOnlyOn = poetryOnly !== false;
+    const sectionProseRe = /(critique|thé[âa]tre|roman|essai|conte|nouvelle|traduction|correspondance|épistolaire|criticism|novel|essay|letters|translation)/i;
     let candidates = sections.filter(s => worksRe.test(plain(s)) && !badRe.test(plain(s)));
+    if (poetryOnlyOn) candidates = candidates.filter(s => strongRe.test(plain(s)) || !sectionProseRe.test(plain(s)));
     if (!candidates.length) return [];
     let start = candidates.find(s => strongRe.test(plain(s))) || candidates[0];
-    if (poetryOnlyOn && !strongRe.test(plain(start))) {
-      const poetic = candidates.find(s => strongRe.test(plain(s)));
-      if (poetic) start = poetic;
-    }
-    const startStrong = strongRe.test(plain(start));
     const startIndex = parseInt(start.index, 10);
     const indexes = [startIndex];
     for (const s of sections) {
@@ -561,8 +620,8 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
         const clone = li.cloneNode(true);
         clone.querySelectorAll('ul, ol').forEach(x => x.remove());
         let t = cleanWorkText(clone.textContent || '');
-        if (t && poetryOnlyOn && !startStrong && proseRe.test(t) && !strongRe.test(t) && !/^[«"']/.test(t)) {
-          const trimmed = t.replace(/\s*[:：].*$/, '');
+        if (t && poetryOnlyOn && proseRe.test(t) && !strongRe.test(t) && !/^[«"']/.test(t)) {
+          const trimmed = t.replace(/\s*[:：,;].*$/, '');
           if (proseRe.test(trimmed) && trimmed.split(/\s+/).length <= 4) return;
         }
         if (t) works.push(t);
@@ -706,9 +765,13 @@ function renderDetail(id) {
       : '') +
     '<h2 class="sub">Biographie</h2>' +
     (a.bio ? '<p class="bio">' + esc(a.bio) + '</p>' : '<div class="empty">Aucune bio pour l\'instant. Utilisez « Rechercher bio & œuvres ».</div>') +
-    '<h2 class="sub">Œuvres poétiques' + (works.length ? ' (' + works.length + ')' : '') + '</h2>' +
+    '<h2 class="sub">Œuvres poétiques' + (works.length ? ' (' + works.length + ')' : '') +
+      ((a.owned && a.owned.length) ? ' — <span style="color:var(--ok)">' + a.owned.length + ' possédée(s)</span>' : '') + '</h2>' +
     (works.length
-      ? '<ul class="works-list">' + works.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>'
+      ? '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-bottom:8px">Touchez une œuvre pour la marquer « possédée » ✓.</p>' +
+        '<ul class="works-list">' + works.map(w =>
+          '<li data-w="' + esc(w) + '"' + ((a.owned || []).indexOf(w) >= 0 ? ' class="owned"' : '') + '>' + esc(w) + '</li>'
+        ).join('') + '</ul>'
       : '<div class="empty">Aucune œuvre répertoriée pour l\'instant.</div>') +
     '<div class="src-links">' +
       (a.wikiUrl ? '<a href="' + esc(a.wikiUrl) + '" target="_blank" rel="noopener">Article Wikipédia ↗</a>' : '') +
@@ -731,6 +794,17 @@ function renderDetail(id) {
     btn.innerHTML = '<span class="spinner"></span> Recalcul des œuvres…';
     enrichAuthor(id).finally(() => renderDetail(id));
   });
+  body.querySelectorAll('.works-list li').forEach(li => li.addEventListener('click', () => {
+    const a = db.authors.find(x => x.id === id);
+    if (!a) return;
+    const w = li.getAttribute('data-w');
+    a.owned = a.owned || [];
+    const i = a.owned.indexOf(w);
+    if (i >= 0) a.owned.splice(i, 1);
+    else a.owned.push(w);
+    save();
+    renderDetail(id);
+  }));
 }
 
 /* ================= Recherche d'auteurs (découverte) ================= */
