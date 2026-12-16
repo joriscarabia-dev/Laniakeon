@@ -153,6 +153,13 @@
   .works-list li::before { content: '❧ '; color: var(--accent); }
   .works-list li.owned { color: var(--ok); }
   .works-list li.owned::before { content: '✓ '; color: var(--ok); }
+  .works-list li { display: flex; align-items: baseline; gap: 6px; }
+  .works-list li .wk-t { flex: 1; }
+  .works-list li .wk-x {
+    background: none; border: none; color: var(--ink-dim); font-size: 13px;
+    padding: 2px 8px; cursor: pointer; flex-shrink: 0;
+  }
+  .works-list li .wk-x:active { color: var(--danger, #c0392b); }
   .empty {
     text-align: center; color: var(--ink-dim); font-style: italic;
     padding: 26px 10px; font-size: 14.5px;
@@ -203,6 +210,7 @@
     </div>
 
     <h2 class="sub">Ma base d'auteurs</h2>
+    <div id="lib-stats" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin:-4px 0 8px"></div>
     <input type="text" id="in-filter" placeholder="Filtrer…" style="margin-bottom:10px">
     <div id="author-list"></div>
 
@@ -230,6 +238,7 @@
       <label class="fl" for="in-custom-cat">…ou une catégorie Wikipédia personnalisée</label>
       <input type="text" id="in-custom-cat" placeholder="Catégorie:…">
       <div class="btn-col">
+        <button class="btn" id="btn-autopilot" style="background:linear-gradient(135deg,#b8860b,#d4a017);color:#fff">⚡ Auto-pilote — trouver et enrichir tout seul</button>
         <button class="btn" id="btn-discover">✦ Lancer la recherche en arrière-plan</button>
         <button class="btn danger hidden" id="btn-stop">■ Arrêter la recherche</button>
       </div>
@@ -244,9 +253,10 @@
         francophone et la langue française (P1412), ou de nationalité française (P27) même
         sans article, pour les poètes les moins connus ; pour le mode BnF, les 16 000+ notices
         de poètes de la Bibliothèque nationale de France — une mine de poètes rares et
-        introuvables ailleurs. Tout tourne aussi longtemps que vous laissez tourner, reprend
-        où il s'était arrêté, et chaque auteur déjà dans votre base est écarté. Le bouton ■
-        arrête la recherche.
+        introuvables ailleurs. Le bouton ⚡ enchaîne tout automatiquement : il valide les
+        suggestions, enrichit les fiches (bio + œuvres depuis Wikidata, la BnF et Wikipédia)
+        et relance les sources en rotation. Tout reprend où il s'était arrêté, et chaque
+        auteur déjà dans votre base est écarté. Le bouton ■ arrête la recherche.
       </p>
     </div>
 
@@ -371,6 +381,12 @@ function renderLibrary() {
   }
   $('header-count').textContent = libraryAuthors().length
     ? libraryAuthors().length + ' auteur' + (libraryAuthors().length > 1 ? 's' : '')
+    : '';
+  const lib = libraryAuthors();
+  $('lib-stats').textContent = lib.length
+    ? lib.length + ' poète(s) · ' + lib.filter(a => a.enrichedAt).length + ' fiche(s) enrichie(s) · ' +
+      lib.reduce((n, a) => n + (a.works || []).length, 0) + ' œuvre(s) · ' +
+      lib.reduce((n, a) => n + (a.owned || []).length, 0) + ' possédée(s)'
     : '';
 }
 
@@ -505,7 +521,17 @@ async function wbGetEntities(ids, props) {
   return out;
 }
 
-const WORK_GENRE_RE = /(théâtre|théatre|roman|essai|nouvelle|conte|correspondance|lettres|autobiographie|journal intime|mémoires|scénario|drame|pièce de théâtre|récit)/i;
+const WORK_PROSE_RE = /(essai|essay|roman|novel|nouvelle|novella|short story|conte|tale|récit|thé[âa]tre|play|drame|com[ée]die|trag[ée]die|mystère|vaudeville|pi[èe]ce|lettre|letters|correspondance|épistolaire|article|discours|speech|conférence|journal\b|mémoires|memoir|autobiograph|diary|sc[ée]nario|screenplay|op[ée]ra|chanson|song|traduction|translation|chronique|pamphlet|entretien|interview|dictionnaire|encyclop[ée]die|anthologie)/i;
+const WORK_POETRY_RE = /(po[eè]me|po[eé]sie|po[eé]tique|poetic|poetry|lyrisme|lyric|recueil|sonnet|élégie|elegy|alexandrin|\bvers\b)/i;
+
+function workVerdict(labels) {
+  const parts = (labels || []).filter(Boolean).map(l => String(l).toLowerCase())
+    .filter(l => l !== 'version, édition ou traduction' && l !== 'version, edition ou traduction');
+  const t = parts.join(' ');
+  if (WORK_POETRY_RE.test(t)) return 'poetic';
+  if (WORK_PROSE_RE.test(t)) return 'prose';
+  return 'neutral';
+}
 
 async function wikidataFacts(qid) {
   const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
@@ -546,7 +572,7 @@ async function wikidataFacts(qid) {
           genreLabels[id] = lab.value || id;
         }
         for (const wid of workIds) {
-          const bad = (genreIdsByWork[wid] || []).some(gid => WORK_GENRE_RE.test(genreLabels[gid] || ''));
+          const bad = (genreIdsByWork[wid] || []).some(gid => WORK_PROSE_RE.test(genreLabels[gid] || ''));
           if (bad) delete labels[wid];
         }
       }
@@ -584,8 +610,60 @@ function cleanWorkText(s) {
   return s;
 }
 
+function normWorkKey(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
+}
+
+function mergeWorks(items, poetryOnly) {
+  const out = [];
+  const seen = new Set();
+  for (const it of items) {
+    let title = cleanWorkText(String(it && it.title || ''));
+    if (!title) continue;
+    if (poetryOnly) {
+      if (it.verdict === 'prose') continue;
+      if (/\((?:[^)]*(?:roman|thé[âa]tre|essai|nouvelle|conte|drame|récit|comédie|tragédie)[^)]*)\)/i.test(title)) continue;
+    }
+    const k = normWorkKey(title);
+    if (k && seen.has(k)) continue;
+    if (k) seen.add(k);
+    out.push(title);
+  }
+  return out.slice(0, 80);
+}
+
+async function wikidataAuthorWorks(qid) {
+  const query =
+    'SELECT ?work ?workLabel ?gLabel ?cLabel WHERE { ?work wdt:P50 wd:' + qid + ' .' +
+    ' OPTIONAL { ?work wdt:P136 ?g } OPTIONAL { ?work wdt:P31 ?c }' +
+    ' SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT 250';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const title = (b.workLabel && b.workLabel.value) || '';
+    if (!title || /^[Qq]\d+$/.test(title)) continue;
+    out.push({ title, verdict: workVerdict([b.gLabel && b.gLabel.value, b.cLabel && b.cLabel.value]) });
+  }
+  return out;
+}
+
+async function bnfAuthorWorks(ark) {
+  const query =
+    'PREFIX dcterms: <http://purl.org/dc/terms/> SELECT ?title WHERE { ' +
+    '?work dcterms:creator ?creator . FILTER(CONTAINS(STR(?creator), "' + ark + '")) . ' +
+    '?work dcterms:title ?title } LIMIT 250';
+  const csv = await bnfSparql(query);
+  const out = [];
+  for (const r of csvToRows(csv)) {
+    const title = (r.title || '').trim();
+    if (title && title.toLowerCase() !== 'title') out.push({ title, verdict: 'neutral' });
+  }
+  return out;
+}
+
 async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
-  const seen = new Set((existing || []).map(w => w.toLowerCase()));
+  const seen = new Set((existing || []).map(w => normWorkKey(w)).filter(Boolean));
   try {
     const secData = await apiJSON('https://' + lang + '.wikipedia.org/w/api.php?action=parse&format=json&origin=*&redirects=1&prop=sections&page=' + encodeURIComponent(title));
     const sections = (secData.parse && secData.parse.sections) || [];
@@ -599,18 +677,19 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
     let candidates = sections.filter(s => worksRe.test(plain(s)) && !badRe.test(plain(s)));
     if (poetryOnlyOn) candidates = candidates.filter(s => strongRe.test(plain(s)) || !sectionProseRe.test(plain(s)));
     if (!candidates.length) return [];
-    let start = candidates.find(s => strongRe.test(plain(s))) || candidates[0];
+    const start = candidates.find(s => strongRe.test(plain(s))) || candidates[0];
     const startIndex = parseInt(start.index, 10);
-    const indexes = [startIndex];
+    const picked = [{ index: startIndex, name: plain(start), strong: strongRe.test(plain(start)) }];
     for (const s of sections) {
       if (parseInt(s.index, 10) <= startIndex || s.toclevel <= start.toclevel) continue;
-      if (poetryOnlyOn && proseRe.test(plain(s)) && !strongRe.test(plain(s))) continue;
-      indexes.push(parseInt(s.index, 10));
+      const nm = plain(s);
+      if (poetryOnlyOn && proseRe.test(nm) && !strongRe.test(nm)) continue;
+      picked.push({ index: parseInt(s.index, 10), name: nm, strong: strongRe.test(nm) });
     }
     const works = [];
-    for (const idx of indexes.slice(0, 15)) {
+    for (const sec of picked.slice(0, 12)) {
       if (works.length >= 60) break;
-      const d = await apiJSON('https://' + lang + '.wikipedia.org/w/api.php?action=parse&format=json&origin=*&redirects=1&prop=text&section=' + idx + '&page=' + encodeURIComponent(title));
+      const d = await apiJSON('https://' + lang + '.wikipedia.org/w/api.php?action=parse&format=json&origin=*&redirects=1&prop=text&section=' + sec.index + '&page=' + encodeURIComponent(title));
       const html = d.parse && d.parse.text && d.parse.text['*'];
       if (!html) continue;
       const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -619,16 +698,16 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
         const clone = li.cloneNode(true);
         clone.querySelectorAll('ul, ol').forEach(x => x.remove());
         let t = cleanWorkText(clone.textContent || '');
-        if (t && poetryOnlyOn && proseRe.test(t) && !strongRe.test(t) && !/^[«"']/.test(t)) {
-          const trimmed = t.replace(/\s*[:：,;].*$/, '');
-          if (proseRe.test(trimmed) && trimmed.split(/\s+/).length <= 4) return;
+        if (t && poetryOnlyOn && !sec.strong) {
+          const head = t.replace(/\s*[:：,;].*$/, '');
+          if (proseRe.test(head) && !strongRe.test(head) && !/^[«"']/.test(head)) return;
         }
         if (t) works.push(t);
       });
     }
     return works.filter(w => {
-      const k = w.toLowerCase();
-      if (seen.has(k)) return false;
+      const k = normWorkKey(w);
+      if (!k || seen.has(k)) return false;
       seen.add(k);
       return true;
     }).slice(0, 60);
@@ -671,7 +750,25 @@ async function enrichAuthor(id) {
         return;
       }
     }
-    if (!results.length) { toast('Aucune page Wikipédia trouvée pour cet auteur.'); return; }
+    if (!results.length) {
+      if (a.bnfArk) {
+        try {
+          const bw = mergeWorks((a.works || []).map(w => ({ title: w, verdict: 'neutral' }))
+            .concat(await bnfAuthorWorks(a.bnfArk)), a.poetryFilter !== 'all');
+          if (bw.length) {
+            a.works = bw;
+            a.enrichedAt = Date.now();
+            save();
+            renderLibrary();
+            if (detailId === id) renderDetail(id);
+            toast('Aucun article Wikipédia — œuvres récupérées depuis la BnF.');
+            return;
+          }
+        } catch (e) { /* BnF indisponible */ }
+      }
+      toast('Aucune page Wikipédia trouvée pour cet auteur.');
+      return;
+    }
 
     let summary = null, picked = null;
     for (const r of results.slice(0, 3)) {
@@ -698,11 +795,21 @@ async function enrichAuthor(id) {
       if (facts.occupations.length) a.occupations = facts.occupations;
       if (facts.imageUrl) a.imageUrl = facts.imageUrl;
     }
-    let works = Array.from(new Set((a.works || []).concat(facts ? facts.works : [])));
-    if (works.length < 3) {
-      const fromArticle = await wikiWorksFromArticle(a.wikiTitle || picked.title, lang, works, a.poetryFilter !== 'all');
-      works = works.concat(fromArticle);
+    const poetryOnly = a.poetryFilter !== 'all';
+    let workItems = (a.works || []).map(w => ({ title: w, verdict: 'neutral' }));
+    if (facts && facts.works && facts.works.length) workItems = workItems.concat(facts.works.map(w => ({ title: w, verdict: 'neutral' })));
+    if (summary.wikibase_item) {
+      try { workItems = workItems.concat(await wikidataAuthorWorks(summary.wikibase_item)); } catch (e) { /* Wikidata indisponible */ }
     }
+    if (a.bnfArk) {
+      try { workItems = workItems.concat(await bnfAuthorWorks(a.bnfArk)); } catch (e) { /* BnF indisponible */ }
+    }
+    if (workItems.filter(w => w.verdict !== 'prose').length < 4) {
+      const fromArticle = await wikiWorksFromArticle(a.wikiTitle || picked.title, lang, workItems.map(w => w.title), poetryOnly);
+      workItems = workItems.concat(fromArticle.map(w => ({ title: w, verdict: 'neutral' })));
+    }
+    const ignored = new Set(a.ignoredWorks || []);
+    const works = mergeWorks(workItems, poetryOnly).filter(w => !ignored.has(w));
     if (works.length) a.works = works;
     a.enrichedAt = Date.now();
     a.enrichLang = lang;
@@ -767,9 +874,12 @@ function renderDetail(id) {
     '<h2 class="sub">Œuvres poétiques' + (works.length ? ' (' + works.length + ')' : '') +
       ((a.owned && a.owned.length) ? ' — <span style="color:var(--ok)">' + a.owned.length + ' possédée(s)</span>' : '') + '</h2>' +
     (works.length
-      ? '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-bottom:8px">Touchez une œuvre pour la marquer « possédée » ✓.</p>' +
+      ? '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-bottom:8px">Touchez une œuvre pour la marquer « possédée » ✓, ou ✕ pour l\'écarter définitivement.</p>' +
         '<ul class="works-list">' + works.map(w =>
-          '<li data-w="' + esc(w) + '"' + ((a.owned || []).indexOf(w) >= 0 ? ' class="owned"' : '') + '>' + esc(w) + '</li>'
+          '<li data-w="' + esc(w) + '"' + ((a.owned || []).indexOf(w) >= 0 ? ' class="owned"' : '') + '>' +
+            '<span class="wk-t">' + esc(w) + '</span>' +
+            '<button class="wk-x" data-x="' + esc(w) + '" aria-label="Écarter">✕</button>' +
+          '</li>'
         ).join('') + '</ul>'
       : '<div class="empty">Aucune œuvre répertoriée pour l\'instant.</div>') +
     '<div class="src-links">' +
@@ -803,6 +913,19 @@ function renderDetail(id) {
     else a.owned.push(w);
     save();
     renderDetail(id);
+  }));
+  body.querySelectorAll('.works-list .wk-x').forEach(btn => btn.addEventListener('click', e => {
+    e.stopPropagation();
+    const a = db.authors.find(x => x.id === id);
+    if (!a) return;
+    const w = btn.getAttribute('data-x');
+    a.ignoredWorks = a.ignoredWorks || [];
+    if (a.ignoredWorks.indexOf(w) < 0) a.ignoredWorks.push(w);
+    a.works = (a.works || []).filter(x => x !== w);
+    a.owned = (a.owned || []).filter(x => x !== w);
+    save();
+    renderDetail(id);
+    toast('Œuvre écartée — elle ne reviendra pas aux prochaines recherches.');
   }));
 }
 
@@ -989,51 +1112,63 @@ const BNF_DEATH_FIRST = 1900, BNF_DEATH_LAST = 2010;
 const BNF_BIRTH_FIRST = 1840, BNF_BIRTH_LAST = 2005;
 const BNF_NODEATES_STEP = 60, BNF_NODEATES_MAX = 9600;
 
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-
-async function runDiscoverBnf() {
+function bnfLoadState() {
   let state;
   try { state = JSON.parse(localStorage.getItem('poesie_xxe_bnf') || 'null'); } catch (e) { state = null; }
   if (!state || ['death', 'birth', 'nodates'].indexOf(state.pass) < 0) {
     state = { pass: 'death', deathYear: BNF_DEATH_FIRST, birthYear: BNF_BIRTH_FIRST, offset: 0 };
   }
+  return state;
+}
+
+async function bnfStepOnce(state) {
+  if (state.pass === 'death') {
+    const y = state.deathYear;
+    const label = 'BnF : poètes morts en ' + y;
+    const ratio = (y - BNF_DEATH_FIRST) / (BNF_DEATH_LAST - BNF_DEATH_FIRST) / 3;
+    state.deathYear = y >= BNF_DEATH_LAST ? BNF_DEATH_FIRST : y + 1;
+    if (state.deathYear === BNF_DEATH_FIRST) state.pass = 'birth';
+    const rows = await bnfPoetsDeathYear(y);
+    let added = 0;
+    for (const r of rows) {
+      if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark })) { discover.found++; added++; }
+    }
+    return { label, added, ratio };
+  }
+  if (state.pass === 'birth') {
+    const y = state.birthYear;
+    const label = 'BnF : poètes nés en ' + y;
+    const ratio = (1 + (y - BNF_BIRTH_FIRST) / (BNF_BIRTH_LAST - BNF_BIRTH_FIRST)) / 3;
+    state.birthYear = y >= BNF_BIRTH_LAST ? BNF_BIRTH_FIRST : y + 1;
+    if (state.birthYear === BNF_BIRTH_FIRST) state.pass = 'nodates';
+    const rows = await bnfPoetsBirthYear(y);
+    let added = 0;
+    for (const r of rows) {
+      if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark })) { discover.found++; added++; }
+    }
+    return { label, added, ratio };
+  }
+  const label = 'BnF : notices sans dates (poètes vivants ou mal documentés)';
+  const ratio = (2 + state.offset / BNF_NODEATES_MAX) / 3;
+  state.offset = state.offset + BNF_NODEATES_STEP >= BNF_NODEATES_MAX ? 0 : state.offset + BNF_NODEATES_STEP;
+  if (state.offset === 0) state.pass = 'death';
+  const rows = await bnfPoetsNoDates(state.offset);
+  let added = 0;
+  for (const r of rows) {
+    if (addSuggestion(r.name, null, 'BnF — notice de poète', { bnfArk: r.ark })) { discover.found++; added++; }
+  }
+  return { label, added, ratio };
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function runDiscoverBnf() {
+  const state = bnfLoadState();
   try {
     while (!discover.stop) {
-      let label = '', added = 0, ratio = 0;
+      let label, added, ratio;
       try {
-        if (state.pass === 'death') {
-          const y = state.deathYear;
-          label = 'BnF : poètes morts en ' + y;
-          ratio = (y - BNF_DEATH_FIRST) / (BNF_DEATH_LAST - BNF_DEATH_FIRST) / 3;
-          state.deathYear = y >= BNF_DEATH_LAST ? BNF_DEATH_FIRST : y + 1;
-          if (state.deathYear === BNF_DEATH_FIRST) state.pass = 'birth';
-          const rows = await bnfPoetsDeathYear(y);
-          for (const r of rows) {
-            if (discover.stop) break;
-            if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark })) { discover.found++; added++; }
-          }
-        } else if (state.pass === 'birth') {
-          const y = state.birthYear;
-          label = 'BnF : poètes nés en ' + y;
-          ratio = (1 + (y - BNF_BIRTH_FIRST) / (BNF_BIRTH_LAST - BNF_BIRTH_FIRST)) / 3;
-          state.birthYear = y >= BNF_BIRTH_LAST ? BNF_BIRTH_FIRST : y + 1;
-          if (state.birthYear === BNF_BIRTH_FIRST) state.pass = 'nodates';
-          const rows = await bnfPoetsBirthYear(y);
-          for (const r of rows) {
-            if (discover.stop) break;
-            if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark })) { discover.found++; added++; }
-          }
-        } else {
-          label = 'BnF : notices sans dates (poètes vivants ou mal documentés)';
-          ratio = (2 + state.offset / BNF_NODEATES_MAX) / 3;
-          state.offset = state.offset + BNF_NODEATES_STEP >= BNF_NODEATES_MAX ? 0 : state.offset + BNF_NODEATES_STEP;
-          if (state.offset === 0) state.pass = 'death';
-          const rows = await bnfPoetsNoDates(state.offset);
-          for (const r of rows) {
-            if (discover.stop) break;
-            if (addSuggestion(r.name, null, 'BnF — notice de poète', { bnfArk: r.ark })) { discover.found++; added++; }
-          }
-        }
+        ({ label, added, ratio } = await bnfStepOnce(state));
       } catch (err) {
         setDiscoverProgress('BnF : erreur (' + err.message + '), reprise dans 5 s…', 0);
         await sleep(5000);
@@ -1055,40 +1190,45 @@ async function runDiscoverBnf() {
 const WD_FIRST_YEAR = 1830;
 const WD_LAST_YEAR = 2005;
 
-async function runWikidataYearLoop(cfg) {
+async function wikidataYearStep(cfg) {
   let year = parseInt(localStorage.getItem(cfg.pointerKey) || cfg.first, 10);
   if (isNaN(year) || year < cfg.first || year > cfg.last) year = cfg.first;
+  const y = year;
+  const next = year >= cfg.last ? cfg.first : year + 1;
+  localStorage.setItem(cfg.pointerKey, String(next));
+  setDiscoverProgress(cfg.progress(y, 0, false), (y - cfg.first) / (cfg.last - cfg.first));
+  let total = 0;
+  for (const src of cfg.sources) {
+    if (discover.stop) break;
+    let rows = [];
+    try {
+      rows = await src.fn(y);
+    } catch (err) {
+      setDiscoverProgress(src.label(y) + ' : erreur (' + err.message + '), reprise dans 5 s…', 0);
+      await sleep(5000);
+      continue;
+    }
+    const seenQ = new Set();
+    for (const row of rows) {
+      if (discover.stop) break;
+      if (seenQ.has(row.qid)) continue;
+      seenQ.add(row.qid);
+      if (db.authors.some(a => a.wikidataId === row.qid)) continue;
+      if (addSuggestion(row.label, null, src.source(y), { wikidataId: row.qid })) discover.found++;
+    }
+    total += rows.length;
+  }
+  save();
+  renderSuggestions();
+  setDiscoverProgress(cfg.progress(y, total, true), (y - cfg.first) / (cfg.last - cfg.first));
+  return { y, total };
+}
+
+async function runWikidataYearLoop(cfg) {
   try {
     while (!discover.stop) {
-      const y = year;
-      year = year >= cfg.last ? cfg.first : year + 1;
-      localStorage.setItem(cfg.pointerKey, String(year));
-      setDiscoverProgress(cfg.progress(y, 0, false), (y - cfg.first) / (cfg.last - cfg.first));
-      let total = 0;
-      for (const src of cfg.sources) {
-        if (discover.stop) break;
-        let rows = [];
-        try {
-          rows = await src.fn(y);
-        } catch (err) {
-          setDiscoverProgress(src.label(y) + ' : erreur (' + err.message + '), reprise dans 5 s…', 0);
-          await sleep(5000);
-          continue;
-        }
-        const seenQ = new Set();
-        for (const row of rows) {
-          if (discover.stop) break;
-          if (seenQ.has(row.qid)) continue;
-          seenQ.add(row.qid);
-          if (db.authors.some(a => a.wikidataId === row.qid)) continue;
-          if (addSuggestion(row.label, null, src.source(y), { wikidataId: row.qid })) discover.found++;
-        }
-        total += rows.length;
-      }
-      save();
-      renderSuggestions();
-      setDiscoverProgress(cfg.progress(y, total, true), (y - cfg.first) / (cfg.last - cfg.first));
-      await sleep(total ? 1200 : 300);
+      await wikidataYearStep(cfg);
+      await sleep(1000);
     }
     setDiscoverProgress('Recherche continue arrêtée — ' + discover.found + ' suggestion(s) nouvelle(s). Elle reprendra où elle s\'est arrêtée.', 1);
   } catch (err) {
@@ -1097,8 +1237,8 @@ async function runWikidataYearLoop(cfg) {
   }
 }
 
-async function runDiscoverWikidata() {
-  await runWikidataYearLoop({
+function wdContinuousCfg() {
+  return {
     pointerKey: 'poesie_xxe_wd_year',
     first: WD_FIRST_YEAR,
     last: WD_LAST_YEAR,
@@ -1116,11 +1256,11 @@ async function runDiscoverWikidata() {
     ],
     progress: (y, total, done) =>
       'Wikidata : ' + total + ' poète(s) nés en ' + y + ' (articles FR + langue française) — ' + discover.found + ' suggestion(s) nouvelle(s)'
-  });
+  };
 }
 
-async function runDiscoverWikidataFrenchNat() {
-  await runWikidataYearLoop({
+function wdFrenchNatCfg() {
+  return {
     pointerKey: 'poesie_xxe_wd_frnat_year',
     first: WD_FIRST_YEAR,
     last: WD_LAST_YEAR,
@@ -1133,7 +1273,15 @@ async function runDiscoverWikidataFrenchNat() {
     ],
     progress: (y, total) =>
       'Wikidata (nationalité française) : ' + total + ' poète(s) nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)'
-  });
+  };
+}
+
+async function runDiscoverWikidata() {
+  await runWikidataYearLoop(wdContinuousCfg());
+}
+
+async function runDiscoverWikidataFrenchNat() {
+  await runWikidataYearLoop(wdFrenchNatCfg());
 }
 
 async function runDiscover() {
@@ -1223,6 +1371,73 @@ $('btn-discover').addEventListener('click', () => {
   if (discover.running) return;
   runDiscover();
 });
+
+const auto = { running: false, added: 0, enriched: 0 };
+
+async function runAutoPilot() {
+  if (auto.running || discover.running) return;
+  auto.running = true;
+  auto.added = 0;
+  auto.enriched = 0;
+  discover.stop = false;
+  $('btn-autopilot').disabled = true;
+  $('btn-stop').classList.remove('hidden');
+  $('discover-progress').classList.add('on');
+  let rot = 0;
+  try {
+    while (!discover.stop) {
+      const pend = pendingAuthors();
+      if (pend.length) {
+        for (const s of pend) { s.status = 'library'; s.autoAdded = true; }
+        auto.added += pend.length;
+        save();
+        renderSuggestions();
+        renderLibrary();
+        updatePendingBadge();
+      }
+      const targets = libraryAuthors().filter(a => !a.enrichedAt).slice(0, 4);
+      for (const t of targets) {
+        if (discover.stop) break;
+        setDiscoverProgress('Auto-pilote : enrichissement de ' + authorName(t) + '… (' + auto.added + ' ajouté(s), ' + auto.enriched + ' enrichi(s))', 0.5);
+        await enrichAuthor(t.id);
+        auto.enriched++;
+        renderLibrary();
+        await sleep(500);
+      }
+      if (discover.stop) break;
+      try {
+        if (rot % 3 === 0) {
+          const state = bnfLoadState();
+          const r = await bnfStepOnce(state);
+          localStorage.setItem('poesie_xxe_bnf', JSON.stringify(state));
+          save();
+          renderSuggestions();
+          setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
+        } else if (rot % 3 === 1) {
+          const r = await wikidataYearStep(wdFrenchNatCfg());
+          setDiscoverProgress('Auto-pilote — Wikidata nationalité française, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
+        } else {
+          const r = await wikidataYearStep(wdContinuousCfg());
+          setDiscoverProgress('Auto-pilote — Wikidata article FR, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
+        }
+      } catch (e) {
+        setDiscoverProgress('Auto-pilote : erreur (' + e.message + '), nouvelle tranche…', 0.2);
+        await sleep(3000);
+      }
+      rot++;
+      await sleep(900);
+    }
+    setDiscoverProgress('Auto-pilote arrêté — ' + auto.added + ' auteur(s) ajouté(s) et ' + auto.enriched + ' fiche(s) enrichie(s).', 1);
+  } finally {
+    auto.running = false;
+    $('btn-autopilot').disabled = false;
+    $('btn-stop').classList.add('hidden');
+    updatePendingBadge();
+  }
+}
+
+$('btn-autopilot').addEventListener('click', runAutoPilot);
+
 $('btn-stop').addEventListener('click', () => { discover.stop = true; });
 
 $('btn-name-search').addEventListener('click', async () => {
