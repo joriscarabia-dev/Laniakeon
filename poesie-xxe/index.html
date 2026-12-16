@@ -336,6 +336,57 @@ function save() { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
 function uid() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
+
+function isLatin(s) { return !/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(String(s || '')); }
+
+const AR_MAP = {
+  'ب':'b','ت':'t','ث':'th','ج':'dj','ح':'h','خ':'kh','د':'d','ذ':'dh','ر':'r','ز':'z',
+  'س':'s','ش':'ch','ص':'s','ض':'d','ط':'t','ظ':'z','ع':'a','غ':'gh','ف':'f','ق':'q',
+  'ك':'k','ل':'l','م':'m','ن':'n','ه':'h','ة':'a','ى':'a','ي':'i','و':'ou','ا':'a',
+  'أ':'a','إ':'i','آ':'a','ٱ':'a','ء':'','ؤ':'ou','ئ':'i','پ':'p','چ':'ch','ژ':'j','ڤ':'v','گ':'g'
+};
+const AR_COMMON = {
+  'محمد': 'Mohamed', 'أحمد': 'Ahmed', 'احمد': 'Ahmed', 'عبدالله': 'Abdallah',
+  'عبد الله': 'Abdallah', 'إبراهيم': 'Ibrahim', 'ابراهيم': 'Ibrahim',
+  'مصطفى': 'Moustapha', 'محمود': 'Mahmoud', 'الحسين': 'El-Hussein'
+};
+
+function translitArabicWord(w) {
+  const chars = Array.from(String(w || '').replace(/[\u064B-\u0655\u0640\u0670]/g, ''));
+  if (!chars.length) return '';
+  let out = '';
+  if (chars[0] === 'ا' && chars[1] === 'ل') { out = 'el-'; chars.splice(0, 2); }
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    let m = AR_MAP[c];
+    if (m === undefined) continue;
+    if (c === 'و' && i === 0) m = 'w';
+    if (c === 'ي' && i === 0) m = 'y';
+    out += m;
+    const next = chars[i + 1];
+    const nextM = next !== undefined ? AR_MAP[next] : undefined;
+    const curVowel = /^[aeiou]/.test(m);
+    const nextVowel = nextM !== undefined && /^[aeiou]/.test(nextM);
+    if (!curVowel && !nextVowel && i < chars.length - 1) out += 'a';
+  }
+  return out;
+}
+
+function translitArabic(name) {
+  const s = String(name || '').trim();
+  if (AR_COMMON[s]) return AR_COMMON[s];
+  return s.split(/\s+/).filter(Boolean).map(w => {
+    const lat = translitArabicWord(w);
+    return lat ? lat.replace(/(^|[-'])([a-zà-ÿ])/g, (_, p, c) => p + c.toUpperCase()) : w;
+  }).join(' ');
+}
+
+function displayName(a) {
+  const n = authorName(a);
+  if (isLatin(n)) return n;
+  const lat = a.nameLatin || translitArabic(n);
+  return lat && lat !== n ? lat + ' (' + n + ')' : n;
+}
 function datesLabel(a) {
   if (!a.birth && !a.death) return '';
   return (a.birth || '?') + ' – ' + (a.death || '?');
@@ -384,7 +435,7 @@ function renderLibrary() {
   const langSel = ($('in-lang') || {}).value || 'all';
   const list = $('author-list');
   const authors = libraryAuthors()
-    .filter(a => !filter || authorName(a).toLowerCase().includes(filter))
+    .filter(a => !filter || (displayName(a) + ' ' + authorName(a)).toLowerCase().includes(filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
     .sort((a, b) => {
       if (($('in-sort') || {}).value === 'date') {
@@ -406,7 +457,7 @@ function renderLibrary() {
     el.innerHTML =
       '<div class="avatar">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : esc(initials || '?')) + '</div>' +
       '<div class="meta">' +
-        '<div class="name">' + esc(authorName(a)) + '</div>' +
+        '<div class="name">' + esc(displayName(a)) + '</div>' +
         '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
         (a.enrichedAt ? '<span class="tag gold">bio & œuvres</span>' : '<span class="tag purple">à enrichir</span>') +
         (authorLangTag(a) !== 'other' ? '<span class="tag purple">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
@@ -448,9 +499,17 @@ $('in-lang').addEventListener('change', renderLibrary);
 let batchRunning = false, batchStop = false;
 $('btn-enrich-all').addEventListener('click', async () => {
   if (batchRunning) { batchStop = true; return; }
-  const targets = libraryAuthors();
+  const emptiness = a => {
+    const hasBio = !!(a.bio && String(a.bio).length > 40);
+    const hasWorks = (a.works || []).length > 0;
+    if (!a.enrichedAt && !hasBio && !hasWorks) return 0;
+    if (!a.enrichedAt) return 1;
+    if (!hasBio || !hasWorks) return 2;
+    return 3;
+  };
+  const targets = libraryAuthors().slice().sort((x, y) => emptiness(x) - emptiness(y));
   if (!targets.length) { toast('Votre base est vide.'); return; }
-  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nComptez environ 6 à 8 secondes par auteur (catalogue BnF complet inclus).')) return;
+  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nLes fiches sans aucune donnée sont traitées en premier.\nComptez environ 6 à 8 secondes par auteur.')) return;
   batchRunning = true;
   batchStop = false;
   const btn = $('btn-enrich-all');
@@ -603,7 +662,7 @@ function workVerdict(labels) {
 
 async function wikidataFacts(qid) {
   const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
-    '&ids=' + qid + '&props=claims|labels|descriptions&languages=fr|en|mul';
+    '&ids=' + qid + '&props=claims|labels|descriptions|aliases&languages=fr|en|mul';
   const data = await apiJSON(url);
   const entity = data.entities && data.entities[qid];
   if (!entity) return null;
@@ -654,6 +713,14 @@ async function wikidataFacts(qid) {
     const c = (claims[p] || []).find(x => x.mainsnak && x.mainsnak.datavalue && x.mainsnak.datavalue.value);
     ids[k] = c ? String(c.mainsnak.datavalue.value).replace(/[\s-]/g, '') : null;
   }
+  const nameCands = [];
+  for (const lang of ['fr', 'en', 'mul']) {
+    const lab = entity.labels && entity.labels[lang];
+    if (lab && lab.value) nameCands.push(lab.value);
+    const als = entity.aliases && entity.aliases[lang];
+    if (Array.isArray(als)) als.forEach(x => { if (x && x.value) nameCands.push(x.value); });
+  }
+  const latinName = nameCands.find(v => isLatin(v) && v.length > 2) || null;
   return {
     birth: wikidataYear((claims.P569 || [])[0] && (claims.P569[0].mainsnak.datavalue || {}).value),
     death: wikidataYear((claims.P570 || [])[0] && (claims.P570[0].mainsnak.datavalue || {}).value),
@@ -671,6 +738,7 @@ async function wikidataFacts(qid) {
     description: entity.descriptions
       ? ((entity.descriptions.fr || entity.descriptions.en || {}).value || null)
       : null,
+    latinName,
     ids
   };
 }
@@ -927,6 +995,7 @@ function authorityBio(a, facts) {  const parts = [];
 
 function applyFacts(a, facts) {
   if (!facts) return;
+  if (facts.latinName && !isLatin(authorName(a)) && !a.nameLatin) a.nameLatin = facts.latinName;
   if (facts.birth) a.birth = facts.birth;
   if (facts.death) a.death = facts.death;
   if (facts.occupations && facts.occupations.length) a.occupations = facts.occupations;
@@ -1331,6 +1400,7 @@ function addSuggestion(fullName, wikiTitle, source, extras) {
     id: uid(), first, last, fullName, wikiTitle: wikiTitle || null,
     status: 'pending', source: source || 'découverte', addedAt: Date.now()
   };
+  if (!isLatin(fullName)) entry.nameLatin = translitArabic(fullName);
   db.authors.push(Object.assign(entry, extras || {}));
   return entry;
 }
@@ -2003,7 +2073,7 @@ function renderSuggestions() {
     const el = document.createElement('div');
     el.className = 'card suggestion';
     el.innerHTML =
-      '<div class="name" style="font-size:16px">' + esc(authorName(a)) + '</div>' +
+      '<div class="name" style="font-size:16px">' + esc(displayName(a)) + '</div>' +
       '<div class="dates" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-top:2px">' +
         esc(a.source || '') + (a.wikiTitle ? ' — ' + esc(a.wikiTitle) : '') + '</div>' +
       '<div class="actions">' +
