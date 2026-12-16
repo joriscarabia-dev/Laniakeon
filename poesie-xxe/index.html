@@ -650,6 +650,7 @@ function wikiWorkTitle(raw) {
 const WORK_ART_RE = /(peintur|sculptur|estamp|s[ée]rigraphie|lithograph|exposition|architectur|catalogue|affiche|photographie|art abstrait|arts plastiques|beaux-arts|th[ée][âa]tr)/i;
 const FOREIGN_TITLE_RE = /\b(het|een|te|van|und|der|die|das|the|and|of|di|della)\b/i;
 const BNF_LANG_RE = /fre|fra|dut|nld|ger|eng|ita|spa|por|lat|dan|nor|swe|rus|cat|glg|ron|pol|flem/i;
+const COMPIL_TITLE_RE = /(anthologie|revue|journal|magazine|correspondance|lettres à|choix de (po[eè]mes|textes|pages)|textes choisis|choisis et pr[ée]sent[eé]s|[œo][e]?uvres? compl[èe]tes?|th[ée][âa]tre (complet|choisi)|int[ée]grale|pages choisies|m[ée]langes|traduits du|traduit du|bilingue)/i;
 
 function mergeWorks(items, poetryOnly) {
   const out = [];
@@ -662,7 +663,7 @@ function mergeWorks(items, poetryOnly) {
       if (it.verdict === 'prose') continue;
       if (!langOk(it.lang)) continue;
       if (it.source !== 'manual' && it.verdict !== 'poetic' &&
-        (FOREIGN_TITLE_RE.test(title) || WORK_ART_RE.test(title))) continue;
+        (FOREIGN_TITLE_RE.test(title) || WORK_ART_RE.test(title) || COMPIL_TITLE_RE.test(title))) continue;
       if (/\((?:[^)]*(?:roman|thé[âa]tre|essai|nouvelle|conte|drame|récit|comédie|tragédie)[^)]*)\)/i.test(title)) continue;
     }
     const k = normWorkKey(title);
@@ -670,7 +671,7 @@ function mergeWorks(items, poetryOnly) {
     if (k) seen.add(k);
     out.push({ title, year: (it && it.year) || null });
   }
-  return out.slice(0, 100);
+  return out.slice(0, 60);
 }
 
 async function wikidataAuthorWorks(qid) {
@@ -703,74 +704,6 @@ async function bnfAuthorWorks(ark) {
   for (const r of csvToRows(csv)) {
     const title = (r.title || '').trim();
     if (title && title.toLowerCase() !== 'title') out.push({ title, verdict: 'neutral', year: rawYear(r.date) });
-  }
-  return out;
-}
-
-async function bnfCatalogueWorks(fullName) {
-  const name = String(fullName || '').replace(/"/g, ' ').trim();
-  if (!name) return [];
-  const url = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&recordSchema=intermarcxchange&maximumRecords=100&query=' +
-    encodeURIComponent('bib.author all "' + name + '"');
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('HTTP ' + res.status);
-  const xml = new DOMParser().parseFromString(await res.text(), 'text/xml');
-  const out = [];
-  xml.querySelectorAll('record').forEach(rec => {
-    let title = '', year = null, cf008 = '', dewey = '';
-    const subjects = [];
-    rec.querySelectorAll('datafield').forEach(df => {
-      const tag = df.getAttribute('tag');
-      let firstA = '', subD = '', subI = '';
-      df.querySelectorAll('subfield').forEach(sf => {
-        const code = sf.getAttribute('code');
-        const text = (sf.textContent || '').trim();
-        if (code === 'a' && !firstA) firstA = text;
-        if (code === 'd' && !subD) subD = text;
-        if (code === 'i' && !subI) subI = text;
-      });
-      if (tag === '245' && !title) title = firstA;
-      if ((tag === '260' || tag === '264') && !year) year = rawYear(subD);
-      if (tag === '606' || tag === '608') { if (firstA) subjects.push(firstA); }
-      if (tag === '676' && subI) dewey = subI;
-    });
-    rec.querySelectorAll('controlfield').forEach(cf => {
-      if (cf.getAttribute('tag') === '008') cf008 = cf.textContent || '';
-    });
-    if (!year) year = rawYear(cf008.slice(0, 16));
-    const langM = cf008.match(BNF_LANG_RE);
-    const lang = langM ? langM[0] : null;
-    if (!title) return;
-    title = title.replace(/\s*\/\s*[^/]*$/, '').trim();
-    if (/\[(?:estampe|photographie|affiche|image|objet)/i.test(title)) return;
-    if (/(préface|introduction|présentation|avant-propos|propos de|illustrations?)\s+(de|par)\b/i.test(title)) return;
-    const subj = subjects.join(' ; ');
-    let verdict = 'neutral';
-    if (/po[eé]si|po[eè]me/i.test(subj)) verdict = 'poetic';
-    else if (subj && (WORK_PROSE_RE.test(subj) || WORK_ART_RE.test(subj))) verdict = 'prose';
-    else if (dewey && /^(80[89]|84[0-9])/.test(dewey)) verdict = 'poetic';
-    else if (dewey && /^(0[0-3]|7|9)/.test(dewey)) verdict = 'prose';
-    out.push({ title, verdict, lang, year });
-  });
-  return out;
-}
-
-async function googleBooksWorks(fullName) {
-  const name = String(fullName || '').replace(/"/g, ' ').trim();
-  if (!name) return [];
-  const url = 'https://www.googleapis.com/books/v1/volumes?q=' +
-    encodeURIComponent('inauthor:"' + name + '"') + '&maxResults=40&printType=books';
-  const data = await apiJSON(url);
-  const out = [];
-  for (const it of (data.items || [])) {
-    const v = it.volumeInfo || {};
-    const title = String(v.title || '').trim();
-    if (!title) continue;
-    const cats = (v.categories || []).join(' ; ');
-    let verdict = 'neutral';
-    if (/po[eé]try|po[eé]sie|po[eè]mes/i.test(cats)) verdict = 'poetic';
-    else if (cats && (WORK_PROSE_RE.test(cats) || WORK_ART_RE.test(cats))) verdict = 'prose';
-    out.push({ title, verdict, lang: v.language || null, year: rawYear(v.publishedDate) });
   }
   return out;
 }
@@ -872,7 +805,6 @@ async function enrichAuthor(id) {
         try {
           let items = (a.manualWorks || []).map(w => ({ title: w, verdict: 'poetic', year: (a.workYears || {})[w] || null, source: 'manual' }))
             .concat(await bnfAuthorWorks(a.bnfArk));
-          try { items = items.concat(await googleBooksWorks(authorName(a))); } catch (e) { /* Google Books indisponible */ }
           const kept = mergeWorks(items, a.poetryFilter !== 'all')
             .filter(x => !(a.ignoredWorks || []).includes(x.title) || (a.manualWorks || []).indexOf(x.title) >= 0);
           if (kept.length) {
@@ -932,10 +864,8 @@ async function enrichAuthor(id) {
     if (a.bnfArk) {
       try { workItems = workItems.concat(await bnfAuthorWorks(a.bnfArk)); } catch (e) { /* BnF indisponible */ }
     }
-    try { workItems = workItems.concat(await bnfCatalogueWorks(authorName(a))); } catch (e) { /* Catalogue BnF indisponible */ }
     const fromArticle = await wikiWorksFromArticle(a.wikiTitle || picked.title, lang, workItems.map(w => w.title), poetryOnly);
     workItems = workItems.concat(fromArticle);
-    try { workItems = workItems.concat(await googleBooksWorks(authorName(a))); } catch (e) { /* Google Books indisponible */ }
     const merged = mergeWorks(workItems, poetryOnly);
     const kept = merged.filter(x => !ignored.has(x.title) || manualTitles.indexOf(x.title) >= 0);
     if (kept.length) {
