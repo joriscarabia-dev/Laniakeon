@@ -12,6 +12,10 @@ données restent sur votre appareil (stockage local du navigateur).
   professions, photo, dates de naissance et de décès). Quand Wikidata ne liste pas assez
   d'œuvres, l'app lit la section « Œuvres » (ou « Œuvre poétique », « Bibliographie »…) de
   l'article Wikipédia, sous-sections comprises, et en extrait les titres et années.
+  Par défaut, seuls les **recueils poétiques** sont listés : les sous-sections romanesques
+  (romans, contes, théâtre, essais, correspondance…) sont écartées. Un interrupteur sur la
+  fiche (« Recueils poétiques uniquement / Toutes les œuvres ») change ce réglage auteur par
+  auteur et relance la recherche.
   La recherche distingue bien cet enrichissement de fiche de la découverte d'auteurs.
 - **Recherche d'auteurs** (onglet « Découvrir ») :
   - *en arrière-plan* : parcourt une catégorie Wikipédia de poètes (ex. « Poète français
