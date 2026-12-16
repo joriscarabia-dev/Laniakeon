@@ -189,6 +189,7 @@
 <header>
   <h1>Poètes du XX<sup>e</sup></h1>
   <span class="count" id="header-count"></span>
+  <span id="app-version" style="font-size:11px;color:var(--ink-dim);font-style:italic;margin-left:auto"></span>
 </header>
 
 <main>
@@ -316,6 +317,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
+const APP_VERSION = 'v11';
 let db = load();
 let detailId = null;
 let enrichBusy = false;
@@ -510,6 +512,10 @@ $('btn-enrich-all').addEventListener('click', async () => {
   const targets = libraryAuthors().slice().sort((x, y) => emptiness(x) - emptiness(y));
   if (!targets.length) { toast('Votre base est vide.'); return; }
   if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nLes fiches sans aucune donnée sont traitées en premier.\nComptez environ 6 à 8 secondes par auteur.')) return;
+  const emptyFirst = targets.filter(a => emptiness(a) === 0).length;
+  toast(emptyFirst
+    ? 'Priorité : ' + emptyFirst + ' fiche(s) sans aucune donnée traitée(s) en premier.'
+    : 'Aucune fiche vide — traitement dans l\u2019ordre de la base.');
   batchRunning = true;
   batchStop = false;
   const btn = $('btn-enrich-all');
@@ -2147,6 +2153,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 renderLibrary();
 renderSuggestions();
+$('app-version').textContent = 'version ' + APP_VERSION;
 </script>
 </body>
 </html>
