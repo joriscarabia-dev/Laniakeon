@@ -226,6 +226,7 @@
       </select>
     </div>
     <div id="author-list"></div>
+    <div id="dup-box" class="hidden"></div>
 
     <h2 class="sub">Sauvegarde</h2>
     <div class="btn-col">
@@ -234,6 +235,22 @@
       <button class="btn secondary" id="btn-export">⬇︎ Exporter ma base (JSON)</button>
       <button class="btn secondary" id="btn-import">⬆︎ Importer une base (JSON)</button>
       <input type="file" id="in-import" accept="application/json" class="hidden">
+    </div>
+
+    <h2 class="sub">Sauvegarde GitHub (versions de la base)</h2>
+    <div class="card">
+      <label class="fl" for="in-gh-repo">Dépôt et fichier de sauvegarde — chaque enregistrement crée une version (commit)</label>
+      <div class="row">
+        <input type="text" id="in-gh-repo" placeholder="joriscarabia-dev/Laniakeon">
+        <input type="text" id="in-gh-path" placeholder="poesie-xxe/data/base.json">
+      </div>
+      <label class="fl" for="in-gh-token">Jeton d'accès personnel (PAT) — reste sur votre appareil, jamais exporté. Créez un jeton « fin » limité à ce dépôt, permission Contents : lecture et écriture.</label>
+      <input type="password" id="in-gh-token" placeholder="github_pat_… ou ghp_…" autocomplete="off">
+      <div class="row" style="margin-top:10px">
+        <button class="btn secondary" id="btn-gh-save">☁ Enregistrer ma base sur GitHub</button>
+        <button class="btn secondary" id="btn-gh-load">↻ Restaurer la base publiée</button>
+      </div>
+      <div id="gh-status" style="font-size:12px;color:var(--ink-dim);font-style:italic;margin-top:6px"></div>
     </div>
   </section>
 
@@ -317,7 +334,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v11';
+const APP_VERSION = 'v12';
 let db = load();
 let detailId = null;
 let enrichBusy = false;
@@ -478,6 +495,7 @@ function renderLibrary() {
       lib.reduce((n, a) => n + (a.works || []).length, 0) + ' œuvre(s) · ' +
       lib.reduce((n, a) => n + (a.owned || []).length, 0) + ' possédée(s)'
     : '';
+  renderDuplicates();
 }
 
 $('btn-add').addEventListener('click', () => {
@@ -614,6 +632,254 @@ $('in-import').addEventListener('change', e => {
   };
   reader.readAsText(file);
 });
+
+/* ================= Sauvegarde GitHub ================= */
+
+function ghCfg() {
+  return {
+    repo: (localStorage.getItem('poesie_xxe_gh_repo') || 'joriscarabia-dev/Laniakeon').trim(),
+    path: (localStorage.getItem('poesie_xxe_gh_path') || 'poesie-xxe/data/base.json').trim(),
+    token: (localStorage.getItem('poesie_xxe_gh_token') || '').trim()
+  };
+}
+
+function ghStatus(text) {
+  const el = $('gh-status');
+  if (el) el.textContent = text || '';
+}
+
+function ghInitInputs() {
+  const c = ghCfg();
+  $('in-gh-repo').value = c.repo;
+  $('in-gh-path').value = c.path;
+  $('in-gh-token').value = c.token;
+  const last = localStorage.getItem('poesie_xxe_gh_last');
+  ghStatus(last ? 'Dernier enregistrement : ' + last : '');
+}
+
+$('in-gh-repo').addEventListener('change', () => { localStorage.setItem('poesie_xxe_gh_repo', $('in-gh-repo').value.trim()); });
+$('in-gh-path').addEventListener('change', () => { localStorage.setItem('poesie_xxe_gh_path', $('in-gh-path').value.trim()); });
+$('in-gh-token').addEventListener('change', () => { localStorage.setItem('poesie_xxe_gh_token', $('in-gh-token').value.trim()); toast('Jeton m\u00e9moris\u00e9 sur cet appareil uniquement.'); });
+
+function ghHeaders() {
+  return { Authorization: 'Bearer ' + ghCfg().token, Accept: 'application/vnd.github+json' };
+}
+
+function utf8ToB64(str) {
+  return btoa(unescape(encodeURIComponent(str)));
+}
+
+function b64ToUtf8(b64) {
+  return decodeURIComponent(escape(atob(b64.replace(/\n/g, ''))));
+}
+
+$('btn-gh-save').addEventListener('click', async () => {
+  const c = ghCfg();
+  if (!c.token) { toast('Renseignez d\u2019abord votre jeton GitHub (PAT).'); return; }
+  const btn = $('btn-gh-save');
+  btn.disabled = true;
+  ghStatus('Enregistrement en cours\u2026');
+  try {
+    let sha = null;
+    const getUrl = 'https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main';
+    const g = await fetch(getUrl, { headers: ghHeaders() });
+    if (g.ok) sha = (await g.json()).sha;
+    const body = {
+      message: 'Sauvegarde de la base \u00ab Po\u00e8tes du XXe \u00bb \u2014 ' + db.authors.length + ' auteur(s), ' +
+        db.authors.reduce((n, a) => n + (a.works || []).length, 0) + ' \u0153uvre(s)',
+      content: utf8ToB64(JSON.stringify(db)),
+      branch: 'main'
+    };
+    if (sha) body.sha = sha;
+    const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path, {
+      method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders()),
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error('HTTP ' + res.status + (err.message ? ' \u2014 ' + err.message : ''));
+    }
+    const when = new Date().toLocaleString('fr-FR');
+    localStorage.setItem('poesie_xxe_gh_last', when);
+    ghStatus('Enregistr\u00e9 sur GitHub le ' + when + ' (' + db.authors.length + ' auteur(s)).');
+    toast('Base enregistr\u00e9e sur GitHub \u2014 nouvelle version dans le d\u00e9p\u00f4t.');
+  } catch (err) {
+    ghStatus('\u00c9chec de l\u2019enregistrement : ' + err.message);
+    toast('Erreur GitHub : ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('btn-gh-load').addEventListener('click', async () => {
+  const c = ghCfg();
+  const mode = prompt('Charger la base depuis GitHub ?\nTapez R = remplacer toute la base par la version publi\u00e9e.\nTapez F = fusionner (vos donn\u00e9es actuelles sont conserv\u00e9es).\nAutre ou vide = annuler.');
+  if (mode !== 'R' && mode !== 'F') return;
+  const btn = $('btn-gh-load');
+  btn.disabled = true;
+  ghStatus('Restauration en cours\u2026');
+  try {
+    const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main', { headers: ghHeaders() });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' \u2014 fichier introuvable ?');
+    const data = await res.json();
+    const parsed = JSON.parse(b64ToUtf8(data.content || ''));
+    if (!Array.isArray(parsed.authors)) throw new Error('format inattendu');
+    let added = 0;
+    if (mode === 'R') {
+      db = parsed;
+    } else {
+      for (const raw of parsed.authors) {
+        if (!findExisting(authorName(raw))) {
+          db.authors.push(Object.assign({}, raw, { id: uid(), status: 'library', addedAt: Date.now() }));
+          added++;
+        }
+      }
+    }
+    save();
+    renderLibrary();
+    renderSuggestions();
+    updatePendingBadge();
+    renderDuplicates();
+    ghStatus('Restaur\u00e9 : ' + db.authors.length + ' auteur(s).');
+    toast(mode === 'R' ? 'Base remplac\u00e9e \u2014 ' + db.authors.length + ' auteur(s).' : 'Fusion : ' + added + ' nouvel(s) auteur(s).');
+  } catch (err) {
+    ghStatus('\u00c9chec de la restauration : ' + err.message);
+    toast('Erreur GitHub : ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ================= Fusion des doublons ================= */
+
+function normNameKey(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
+}
+
+function duplicatePairs() {
+  const lib = libraryAuthors();
+  let dismissed = [];
+  try { dismissed = JSON.parse(localStorage.getItem('poesie_xxe_dup_dismissed') || '[]'); } catch (e) { dismissed = []; }
+  const dismissedSet = new Set(dismissed);
+  const idsOf = a => [a.bnfArk && 'bnf:' + a.bnfArk, a.wikidataId && 'wd:' + a.wikidataId,
+    a.isniId && 'isni:' + a.isniId, a.viafId && 'viaf:' + a.viafId].filter(Boolean);
+  const pairs = [];
+  for (let i = 0; i < lib.length; i++) {
+    for (let j = i + 1; j < lib.length; j++) {
+      const a = lib[i], b = lib[j];
+      if (dismissedSet.has([a.id, b.id].sort().join('|'))) continue;
+      const ida = idsOf(a), idb = idsOf(b);
+      let reason = null;
+      if (ida.some(x => idb.indexOf(x) >= 0)) reason = 'm\u00eame notice d\u2019autorit\u00e9';
+      const na = normNameKey(authorName(a)), nb = normNameKey(authorName(b));
+      const la = a.nameLatin ? normNameKey(a.nameLatin) : null;
+      const lb = b.nameLatin ? normNameKey(b.nameLatin) : null;
+      if (!reason && na && na === nb && na.length >= 5) {
+        const ba = a.birth || null, bb = b.birth || null;
+        if (!ba || !bb || ba === bb) reason = 'm\u00eame nom, dates compatibles';
+      }
+      if (!reason && ((la && la === nb && la.length >= 5) || (lb && lb === na && lb.length >= 5))) reason = 'm\u00eame auteur (translitt\u00e9ration)';
+      if (reason) pairs.push({ a, b, reason });
+    }
+  }
+  return pairs;
+}
+
+function renderDuplicates() {
+  const box = $('dup-box');
+  if (!box) return;
+  const pairs = duplicatePairs();
+  if (!pairs.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  box.innerHTML = '<h2 class="sub">Doublons possibles (' + pairs.length + ')</h2>' + pairs.map((p, i) =>
+    '<div class="card" style="padding:10px;margin-bottom:8px">' +
+      '<div style="font-size:14px">' + esc(displayName(p.a)) + ' <span style="color:var(--ink-dim)">\u2248</span> ' + esc(displayName(p.b)) + '</div>' +
+      '<div style="font-size:12px;color:var(--ink-dim);font-style:italic;margin:2px 0 6px">' + esc(p.reason) + '</div>' +
+      '<div class="row">' +
+        '<button class="btn small" data-mrg="' + i + '">Fusionner</button>' +
+        '<button class="btn secondary small" data-dsm="' + i + '">Ignorer cette paire</button>' +
+      '</div>' +
+    '</div>').join('');
+  box.querySelectorAll('[data-mrg]').forEach(btn => btn.addEventListener('click', () => {
+    const p = pairs[parseInt(btn.getAttribute('data-mrg'), 10)];
+    if (p) mergeAuthorsPair(p.a, p.b);
+  }));
+  box.querySelectorAll('[data-dsm]').forEach(btn => btn.addEventListener('click', () => {
+    const p = pairs[parseInt(btn.getAttribute('data-dsm'), 10)];
+    if (!p) return;
+    let d = [];
+    try { d = JSON.parse(localStorage.getItem('poesie_xxe_dup_dismissed') || '[]'); } catch (e) { d = []; }
+    d.push([p.a.id, p.b.id].sort().join('|'));
+    localStorage.setItem('poesie_xxe_dup_dismissed', JSON.stringify(d));
+    renderDuplicates();
+  }));
+}
+
+function mergeAuthorsPair(a, b) {
+  if (!confirm('Fusionner \u00ab ' + displayName(b) + ' \u00bb dans \u00ab ' + displayName(a) + ' \u00bb ?\nBio, \u0153uvres, \u0153uvres poss\u00e9d\u00e9es et \u00e9cart\u00e9es seront r\u00e9unies.')) return;
+  const uniq = arr => Array.from(new Set(arr || []));
+  a.works = uniq((a.works || []).concat(b.works || []));
+  a.workYears = Object.assign({}, b.workYears || {}, a.workYears || {});
+  a.owned = uniq((a.owned || []).concat(b.owned || []));
+  a.ignoredWorks = uniq((a.ignoredWorks || []).concat(b.ignoredWorks || []));
+  a.manualWorks = uniq((a.manualWorks || []).concat(b.manualWorks || []));
+  a.bio = a.bio || b.bio;
+  a.description = a.description || b.description;
+  a.occupations = (a.occupations && a.occupations.length) ? a.occupations : b.occupations;
+  a.birth = a.birth || b.birth;
+  a.death = a.death || b.death;
+  a.imageUrl = a.imageUrl || b.imageUrl;
+  a.wikiUrl = a.wikiUrl || b.wikiUrl;
+  a.wikiTitle = a.wikiTitle || b.wikiTitle;
+  a.wikidataId = a.wikidataId || b.wikidataId;
+  a.bnfArk = a.bnfArk || b.bnfArk;
+  a.isniId = a.isniId || b.isniId;
+  a.viafId = a.viafId || b.viafId;
+  a.locId = a.locId || b.locId;
+  a.gndId = a.gndId || b.gndId;
+  a.langNote = a.langNote || b.langNote;
+  a.enrichLang = a.enrichLang || b.enrichLang;
+  a.nameLatin = a.nameLatin || b.nameLatin;
+  a.enrichedAt = Math.max(a.enrichedAt || 0, b.enrichedAt || 0);
+  if (b.status === 'library') a.status = 'library';
+  db.authors = db.authors.filter(x => x.id !== b.id);
+  save();
+  renderLibrary();
+  renderSuggestions();
+  updatePendingBadge();
+  toast('Fusion effectu\u00e9e : ' + displayName(a) + ' \u2014 ' + (a.works || []).length + ' \u0153uvre(s).');
+}
+
+/* ================= File d'enrichissement \u00e0 la validation ================= */
+
+const enrichQueue = [];
+const enrichQueued = new Set();
+let enrichQueueRunning = false;
+
+function enqueueEnrich(id) {
+  if (enrichQueued.has(id)) return;
+  enrichQueued.add(id);
+  enrichQueue.push(id);
+  pumpEnrichQueue();
+}
+
+async function pumpEnrichQueue() {
+  if (enrichQueueRunning) return;
+  enrichQueueRunning = true;
+  try {
+    while (enrichQueue.length && !batchRunning) {
+      const id = enrichQueue.shift();
+      try { await enrichAuthor(id); } catch (e) { /* fiche suivante */ }
+      enrichQueued.delete(id);
+      renderLibrary();
+      renderSuggestions();
+    }
+  } finally {
+    enrichQueueRunning = false;
+  }
+}
+
 
 /* ================= Wikipédia / Wikidata ================= */
 
@@ -2092,7 +2358,10 @@ function renderSuggestions() {
       save();
       renderSuggestions();
       renderLibrary();
-      toast(authorName(a) + ' ajouté à votre base.');
+      updatePendingBadge();
+      renderDuplicates();
+      toast(displayName(a) + ' ajouté à votre base — bio & œuvres en recherche…');
+      enqueueEnrich(a.id);
     });
     el.querySelector('[data-act="edit"]').addEventListener('click', () => {
       const name = prompt('Nom complet de l\'auteur :', a.fullName || authorName(a));
@@ -2153,6 +2422,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 renderLibrary();
 renderSuggestions();
+ghInitInputs();
 $('app-version').textContent = 'version ' + APP_VERSION;
 </script>
 </body>
