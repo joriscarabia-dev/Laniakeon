@@ -648,16 +648,21 @@ function wikiWorkTitle(raw) {
 }
 
 const WORK_ART_RE = /(peintur|sculptur|estamp|s[ée]rigraphie|lithograph|exposition|architectur|catalogue|affiche|photographie|art abstrait|arts plastiques|beaux-arts|th[ée][âa]tr)/i;
+const FOREIGN_TITLE_RE = /\b(het|een|te|van|und|der|die|das|the|and|of|di|della)\b/i;
+const BNF_LANG_RE = /fre|fra|dut|nld|ger|eng|ita|spa|por|lat|dan|nor|swe|rus|cat|glg|ron|pol|flem/i;
 
 function mergeWorks(items, poetryOnly) {
   const out = [];
   const seen = new Set();
+  const langOk = l => !l || /^(fre|fra|fr)$/i.test(String(l)) || /français|french/i.test(String(l));
   for (const it of items) {
     let title = cleanWorkText(String(it && it.title || ''));
     if (!title) continue;
     if (poetryOnly) {
       if (it.verdict === 'prose') continue;
-      if (WORK_ART_RE.test(title) && it.verdict !== 'poetic' && it.source !== 'manual') continue;
+      if (!langOk(it.lang)) continue;
+      if (it.source !== 'manual' && it.verdict !== 'poetic' &&
+        (FOREIGN_TITLE_RE.test(title) || WORK_ART_RE.test(title))) continue;
       if (/\((?:[^)]*(?:roman|thé[âa]tre|essai|nouvelle|conte|drame|récit|comédie|tragédie)[^)]*)\)/i.test(title)) continue;
     }
     const k = normWorkKey(title);
@@ -670,8 +675,8 @@ function mergeWorks(items, poetryOnly) {
 
 async function wikidataAuthorWorks(qid) {
   const query =
-    'SELECT ?work ?workLabel ?gLabel ?cLabel ?date WHERE { ?work wdt:P50 wd:' + qid + ' .' +
-    ' OPTIONAL { ?work wdt:P136 ?g } OPTIONAL { ?work wdt:P31 ?c } OPTIONAL { ?work wdt:P577 ?date }' +
+    'SELECT ?work ?workLabel ?gLabel ?cLabel ?lLabel ?date WHERE { ?work wdt:P50 wd:' + qid + ' .' +
+    ' OPTIONAL { ?work wdt:P136 ?g } OPTIONAL { ?work wdt:P31 ?c } OPTIONAL { ?work wdt:P407 ?l } OPTIONAL { ?work wdt:P577 ?date }' +
     ' SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT 250';
   const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
   const out = [];
@@ -681,6 +686,7 @@ async function wikidataAuthorWorks(qid) {
     out.push({
       title,
       verdict: workVerdict([b.gLabel && b.gLabel.value, b.cLabel && b.cLabel.value]),
+      lang: (b.lLabel && b.lLabel.value) || null,
       year: b.date ? rawYear(b.date.value) : null
     });
   }
@@ -704,25 +710,68 @@ async function bnfAuthorWorks(ark) {
 async function bnfCatalogueWorks(fullName) {
   const name = String(fullName || '').replace(/"/g, ' ').trim();
   if (!name) return [];
-  const url = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&recordSchema=dc&maximumRecords=100&query=' +
+  const url = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&recordSchema=intermarcxchange&maximumRecords=100&query=' +
     encodeURIComponent('bib.author all "' + name + '"');
   const res = await fetch(url);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const xml = new DOMParser().parseFromString(await res.text(), 'text/xml');
   const out = [];
   xml.querySelectorAll('record').forEach(rec => {
-    let title = '', date = '';
-    rec.querySelectorAll('*').forEach(el => {
-      if (el.localName === 'title' && !title) title = (el.textContent || '').trim();
-      else if (el.localName === 'date' && !date) date = (el.textContent || '').trim();
+    let title = '', year = null, cf008 = '', dewey = '';
+    const subjects = [];
+    rec.querySelectorAll('datafield').forEach(df => {
+      const tag = df.getAttribute('tag');
+      let firstA = '', subD = '', subI = '';
+      df.querySelectorAll('subfield').forEach(sf => {
+        const code = sf.getAttribute('code');
+        const text = (sf.textContent || '').trim();
+        if (code === 'a' && !firstA) firstA = text;
+        if (code === 'd' && !subD) subD = text;
+        if (code === 'i' && !subI) subI = text;
+      });
+      if (tag === '245' && !title) title = firstA;
+      if ((tag === '260' || tag === '264') && !year) year = rawYear(subD);
+      if (tag === '606' || tag === '608') { if (firstA) subjects.push(firstA); }
+      if (tag === '676' && subI) dewey = subI;
     });
-    title = title.replace(/\s*\/\s*[^/]*$/, '').trim();
+    rec.querySelectorAll('controlfield').forEach(cf => {
+      if (cf.getAttribute('tag') === '008') cf008 = cf.textContent || '';
+    });
+    if (!year) year = rawYear(cf008.slice(0, 16));
+    const langM = cf008.match(BNF_LANG_RE);
+    const lang = langM ? langM[0] : null;
     if (!title) return;
+    title = title.replace(/\s*\/\s*[^/]*$/, '').trim();
     if (/\[(?:estampe|photographie|affiche|image|objet)/i.test(title)) return;
     if (/(préface|introduction|présentation|avant-propos|propos de|illustrations?)\s+(de|par)\b/i.test(title)) return;
-    const verdict = WORK_ART_RE.test(title) ? 'prose' : 'neutral';
-    out.push({ title, verdict, year: rawYear(date) || rawYear(title) });
+    const subj = subjects.join(' ; ');
+    let verdict = 'neutral';
+    if (/po[eé]si|po[eè]me/i.test(subj)) verdict = 'poetic';
+    else if (subj && (WORK_PROSE_RE.test(subj) || WORK_ART_RE.test(subj))) verdict = 'prose';
+    else if (dewey && /^(80[89]|84[0-9])/.test(dewey)) verdict = 'poetic';
+    else if (dewey && /^(0[0-3]|7|9)/.test(dewey)) verdict = 'prose';
+    out.push({ title, verdict, lang, year });
   });
+  return out;
+}
+
+async function googleBooksWorks(fullName) {
+  const name = String(fullName || '').replace(/"/g, ' ').trim();
+  if (!name) return [];
+  const url = 'https://www.googleapis.com/books/v1/volumes?q=' +
+    encodeURIComponent('inauthor:"' + name + '"') + '&maxResults=40&printType=books';
+  const data = await apiJSON(url);
+  const out = [];
+  for (const it of (data.items || [])) {
+    const v = it.volumeInfo || {};
+    const title = String(v.title || '').trim();
+    if (!title) continue;
+    const cats = (v.categories || []).join(' ; ');
+    let verdict = 'neutral';
+    if (/po[eé]try|po[eé]sie|po[eè]mes/i.test(cats)) verdict = 'poetic';
+    else if (cats && (WORK_PROSE_RE.test(cats) || WORK_ART_RE.test(cats))) verdict = 'prose';
+    out.push({ title, verdict, lang: v.language || null, year: rawYear(v.publishedDate) });
+  }
   return out;
 }
 
@@ -821,9 +870,11 @@ async function enrichAuthor(id) {
       let rebuilt = false;
       if (a.bnfArk) {
         try {
-          const bw = mergeWorks((a.manualWorks || []).map(w => ({ title: w, verdict: 'poetic', year: (a.workYears || {})[w] || null, source: 'manual' }))
-            .concat(await bnfAuthorWorks(a.bnfArk)), a.poetryFilter !== 'all');
-          const kept = bw.filter(x => !(a.ignoredWorks || []).includes(x.title) || (a.manualWorks || []).indexOf(x.title) >= 0);
+          let items = (a.manualWorks || []).map(w => ({ title: w, verdict: 'poetic', year: (a.workYears || {})[w] || null, source: 'manual' }))
+            .concat(await bnfAuthorWorks(a.bnfArk));
+          try { items = items.concat(await googleBooksWorks(authorName(a))); } catch (e) { /* Google Books indisponible */ }
+          const kept = mergeWorks(items, a.poetryFilter !== 'all')
+            .filter(x => !(a.ignoredWorks || []).includes(x.title) || (a.manualWorks || []).indexOf(x.title) >= 0);
           if (kept.length) {
             a.works = kept.map(x => x.title);
             const yrs = {};
@@ -884,6 +935,7 @@ async function enrichAuthor(id) {
     try { workItems = workItems.concat(await bnfCatalogueWorks(authorName(a))); } catch (e) { /* Catalogue BnF indisponible */ }
     const fromArticle = await wikiWorksFromArticle(a.wikiTitle || picked.title, lang, workItems.map(w => w.title), poetryOnly);
     workItems = workItems.concat(fromArticle);
+    try { workItems = workItems.concat(await googleBooksWorks(authorName(a))); } catch (e) { /* Google Books indisponible */ }
     const merged = mergeWorks(workItems, poetryOnly);
     const kept = merged.filter(x => !ignored.has(x.title) || manualTitles.indexOf(x.title) >= 0);
     if (kept.length) {
@@ -936,7 +988,9 @@ function renderDetail(id) {
   if (!a) return;
   const body = $('detail-body');
   const years = a.workYears || {};
+  const sortMode = localStorage.getItem('poesie_xxe_works_sort') || 'year';
   const works = (a.works || []).slice().sort((x, y) => {
+    if (sortMode === 'alpha') return x.localeCompare(y, 'fr');
     const yx = years[x], yy = years[y];
     if (yx && yy && yx !== yy) return parseInt(yx, 10) - parseInt(yy, 10);
     if (yx && !yy) return -1;
@@ -962,7 +1016,11 @@ function renderDetail(id) {
     '<h2 class="sub">Œuvres poétiques' + (works.length ? ' (' + works.length + ')' : '') +
       ((a.owned && a.owned.length) ? ' — <span style="color:var(--ok)">' + a.owned.length + ' possédée(s)</span>' : '') + '</h2>' +
     (works.length
-      ? '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-bottom:8px">Triées par année puis alphabétique. Touchez une œuvre pour la marquer « possédée » ✓, ou ✕ pour l\'écarter définitivement.</p>' +
+      ? '<div class="row" style="margin-bottom:8px"><select id="in-works-sort" style="font-size:14px">' +
+          '<option value="year">Tri : par année</option>' +
+          '<option value="alpha">Tri : A → Z</option>' +
+        '</select></div>' +
+        '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-bottom:8px">Touchez une œuvre pour la marquer « possédée » ✓, ou ✕ pour l\'écarter définitivement.</p>' +
         '<ul class="works-list">' + works.map(w =>
           '<li data-w="' + esc(w) + '"' + ((a.owned || []).indexOf(w) >= 0 ? ' class="owned"' : '') + '>' +
             '<span class="wk-t">' + esc(w) + (years[w] ? ' <span style="color:var(--ink-dim);font-size:12px">· ' + esc(years[w]) + '</span>' : '') + '</span>' +
@@ -1019,6 +1077,14 @@ function renderDetail(id) {
     renderDetail(id);
     toast('Œuvre écartée — elle ne reviendra pas aux prochaines recherches.');
   }));
+  const wsort = $('in-works-sort');
+  if (wsort) {
+    wsort.value = sortMode;
+    wsort.addEventListener('change', () => {
+      localStorage.setItem('poesie_xxe_works_sort', wsort.value);
+      renderDetail(id);
+    });
+  }
   const addWork = () => {
     const a = db.authors.find(x => x.id === id);
     if (!a) return;
