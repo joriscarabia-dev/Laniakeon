@@ -375,14 +375,31 @@ $('in-filter').addEventListener('input', renderLibrary);
 
 /* ================= Export / Import ================= */
 
-$('btn-export').addEventListener('click', () => {
-  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+$('btn-export').addEventListener('click', async () => {
+  const json = JSON.stringify(db, null, 2);
+  const filename = 'poetes-xxe-' + new Date().toISOString().slice(0, 10) + '.json';
+  const file = new File([json], filename, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({
+        files: [file],
+        title: 'Base « Poètes du XXe siècle »'
+      });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+  const blob = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'poetes-xxe-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.download = filename;
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Base exportée : ' + filename);
 });
 
 $('btn-import').addEventListener('click', () => $('in-import').click());

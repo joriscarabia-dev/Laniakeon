@@ -17,7 +17,9 @@ données restent sur votre appareil (stockage local du navigateur).
   - *par nom* : cherche un auteur précis sur Wikipédia.
   Les résultats arrivent dans une file de **suggestions à valider** (valider, modifier le
   nom, ignorer). Rien n'entre dans votre base sans votre validation.
-- **Export / import JSON** de toute la base.
+- **Export / import JSON** de toute la base. Sur téléphone, l'export ouvre la feuille de
+  partage native (Fichiers, Mail, AirDrop, messageries…) ; sur ordinateur, le fichier est
+  téléchargé.
 
 ## Installation sur le téléphone
 
