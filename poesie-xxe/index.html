@@ -334,7 +334,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v12';
+const APP_VERSION = 'v13';
 let db = load();
 let detailId = null;
 let enrichBusy = false;
@@ -1050,6 +1050,8 @@ function wikiWorkTitle(raw) {
 }
 
 const WORK_ART_RE = /(peintur|sculptur|estamp|s[ée]rigraphie|lithograph|exposition|architectur|catalogue|affiche|photographie|art abstrait|arts plastiques|beaux-arts|th[ée][âa]tr)/i;
+const REF_SOURCE_RE = /(b[ée]n[ée]zit|grove art|base l[ée]onore|l[ée]onore|kunstindeks|british museum|mus[ée]e d'orsay|mus[ée]e du louvre|mus[ée]e rodin|dictionnaire (critique|biographique|des peintres|des sculpteurs|des auteurs)|encyclop[eé]die|idref|worldcat|viaf|isni\b|biblioth[èe]que nationale|base de donn[ée]es|archives nationales|site officiel|dictionnaire amandel|deutsche biographie|dictionary of|slub|sudoc|worldcat|opus musicum|rilm|grove dictionary)/i;
+const SCULPT_MEDIUM_RE = /(\bstatue\b|\bstatues\b|\bbronze\b|\bmarbre\b|\bpl[âa]tre\b|\bbuste\b|\bbas-relief\b|\bm[ée]daillon\b|\bfresque\b|\baquarelle\b|\bdesin\b|\bdessin\b|\bgravure\b|\bpeinture\b|\bterracotta\b|\bpierre de\b|\bbois polychrome\b)/i;
 const FOREIGN_TITLE_RE = /\b(het|een|te|van|und|der|die|das|the|and|of|di|della)\b/i;
 const BNF_LANG_RE = /fre|fra|dut|nld|ger|eng|ita|spa|por|lat|dan|nor|swe|rus|cat|glg|ron|pol|flem/i;
 const COMPIL_TITLE_RE = /(anthologie|revue|journal|magazine|correspondance|lettres à|choix de (po[eè]mes|textes|pages)|textes choisis|choisis et pr[ée]sent[eé]s|[œo][e]?uvres? compl[èe]tes?|th[ée][âa]tre (complet|choisi)|int[ée]grale|pages choisies|m[ée]langes|traduits du|traduit du|bilingue)/i;
@@ -1065,7 +1067,8 @@ function mergeWorks(items, poetryOnly) {
       if (it.verdict === 'prose') continue;
       if (!langOk(it.lang)) continue;
       if (it.source !== 'manual' && it.verdict !== 'poetic' &&
-        (FOREIGN_TITLE_RE.test(title) || WORK_ART_RE.test(title) || COMPIL_TITLE_RE.test(title))) continue;
+        (FOREIGN_TITLE_RE.test(title) || WORK_ART_RE.test(title) || COMPIL_TITLE_RE.test(title) ||
+         REF_SOURCE_RE.test(title) || SCULPT_MEDIUM_RE.test(title))) continue;
       if (/\((?:[^)]*(?:roman|thé[âa]tre|essai|nouvelle|conte|drame|récit|comédie|tragédie)[^)]*)\)/i.test(title)) continue;
     }
     const k = normWorkKey(title);
@@ -1175,13 +1178,26 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
         const clone = li.cloneNode(true);
         clone.querySelectorAll('ul, ol').forEach(x => x.remove());
         const raw = clone.textContent || '';
+        if (REF_SOURCE_RE.test(raw) || (poetryOnlyOn && !sec.strong && SCULPT_MEDIUM_RE.test(raw))) return;
         let t = cleanWorkText(raw);
         if (t && poetryOnlyOn && !sec.strong) {
           const head = t.replace(/\s*[:：,;].*$/, '');
           if (proseRe.test(head) && !strongRe.test(head) && !/^[«"']/.test(head)) return;
         }
         if (!t) return;
-        const wt = wikiWorkTitle(raw) || t;
+        let wt = wikiWorkTitle(raw) || t;
+        if (poetryOnlyOn && !sec.strong) {
+          const iT = clone.querySelector('i');
+          const quote = t.match(/^[«"']([^»"']{3,})[»"']/);
+          if (iT && iT.textContent.trim().length >= 3) {
+            wt = iT.textContent.replace(/\s+/g, ' ').trim();
+          } else if (quote) {
+            wt = quote[1].trim();
+          } else {
+            return;
+          }
+          if (!cleanWorkText(wt)) return;
+        }
         works.push({ title: wt, verdict: sec.strong ? 'poetic' : 'neutral', year: rawYear(raw) });
       });
     }
