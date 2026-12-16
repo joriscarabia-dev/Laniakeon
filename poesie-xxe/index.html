@@ -223,10 +223,8 @@
       <select id="in-category">
         <option value="Catégorie:Poète français du XXe siècle">Poètes français du XXe siècle (catégorie Wikipédia)</option>
         <option value="Catégorie:Poète de langue française">Poètes de langue française (catégorie Wikipédia)</option>
-        <option value="Catégorie:Poète français du XIXe siècle">Poètes français du XIXe siècle (catégorie Wikipédia)</option>
-        <option value="Catégorie:Poète français">Poètes français — toutes époques (catégorie Wikipédia)</option>
-        <option value="wikidata:continuous">Poètes avec article Wikipédia FR + langue française — continu (Wikidata)</option>
-        <option value="wikidata:arabic">Poètes de langue arabe — continu (Wikidata)</option>
+        <option value="wikidata:continuous">Wikidata — poètes avec article Wikipédia FR + langue française — continu</option>
+        <option value="wikidata:french-nat">Wikidata — poètes de nationalité française, même sans article — continu</option>
         <option value="bnf:continuous">BnF — notices de poètes, rares et inconnus compris — continu</option>
       </select>
       <label class="fl" for="in-custom-cat">…ou une catégorie Wikipédia personnalisée</label>
@@ -240,14 +238,15 @@
         <div class="progress-text" id="discover-text"></div>
       </div>
       <p style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
-        La recherche parcourt la source choisie : pour une catégorie Wikipédia, les pages
-        puis les sous-catégories sur deux niveaux ; pour le mode continu Wikidata, les poètes
-        ayant un article Wikipédia francophone puis les poètes de langue française (P1412),
-        année de naissance après année ; pour le mode langue arabe, les poètes de langue
-        arabe ; pour le mode BnF, les 16 000+ notices de poètes de la Bibliothèque nationale
-        de France — une mine de poètes rares et introuvables ailleurs. Tout tourne aussi
-        longtemps que vous laissez tourner, reprend où il s'était arrêté, et chaque auteur
-        déjà dans votre base est écarté. Le bouton ■ arrête la recherche.
+        Sources dédiées aux poètes français et francophones du XXe siècle. Pour une
+        catégorie Wikipédia, les pages puis les sous-catégories sur deux niveaux ; pour les
+        modes continu Wikidata, les poètes nés année après année — avec un article Wikipédia
+        francophone et la langue française (P1412), ou de nationalité française (P27) même
+        sans article, pour les poètes les moins connus ; pour le mode BnF, les 16 000+ notices
+        de poètes de la Bibliothèque nationale de France — une mine de poètes rares et
+        introuvables ailleurs. Tout tourne aussi longtemps que vous laissez tourner, reprend
+        où il s'était arrêté, et chaque auteur déjà dans votre base est écarté. Le bouton ■
+        arrête la recherche.
       </p>
     </div>
 
@@ -889,16 +888,14 @@ async function wikidataPoetsBornIntl(year) {
   return out;
 }
 
-async function wikidataPoetsByLang(year, langQid) {
+async function wikidataPoetsFrenchNat(year) {
   const query =
     'SELECT ?item ?label WHERE {' +
-    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P27 wd:Q142 .' +
     ' FILTER(YEAR(?birth) = ' + year + ')' +
-    ' ?item wdt:P1412 wd:' + langQid + ' .' +
-    ' ?item wikibase:sitelinks ?sl . FILTER(?sl >= 1)' +
     ' ?item rdfs:label ?label .' +
-    ' FILTER(LANG(?label) = "fr" || LANG(?label) = "en" || LANG(?label) = "ar")' +
-    '} LIMIT 60';
+    ' FILTER(LANG(?label) = "fr")' +
+    '} LIMIT 200';
   const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
   const out = [];
   for (const b of ((data.results && data.results.bindings) || [])) {
@@ -1122,20 +1119,20 @@ async function runDiscoverWikidata() {
   });
 }
 
-async function runDiscoverWikidataArabic() {
+async function runDiscoverWikidataFrenchNat() {
   await runWikidataYearLoop({
-    pointerKey: 'poesie_xxe_wd_ar_year',
+    pointerKey: 'poesie_xxe_wd_frnat_year',
     first: WD_FIRST_YEAR,
     last: WD_LAST_YEAR,
     sources: [
       {
-        fn: y => wikidataPoetsByLang(y, 'Q13955'),
-        label: y => 'Wikidata : poètes de langue arabe nés en ' + y,
-        source: y => 'Wikidata — langue arabe, nés en ' + y
+        fn: wikidataPoetsFrenchNat,
+        label: y => 'Wikidata : poètes de nationalité française nés en ' + y,
+        source: y => 'Wikidata — nationalité française, nés en ' + y
       }
     ],
     progress: (y, total) =>
-      'Wikidata (langue arabe) : ' + total + ' poète(s) nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)'
+      'Wikidata (nationalité française) : ' + total + ' poète(s) nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)'
   });
 }
 
@@ -1153,8 +1150,8 @@ async function runDiscover() {
       await runDiscoverWikidata();
       return;
     }
-    if (category === 'wikidata:arabic') {
-      await runDiscoverWikidataArabic();
+    if (category === 'wikidata:french-nat') {
+      await runDiscoverWikidataFrenchNat();
       return;
     }
     if (category === 'bnf:continuous') {
