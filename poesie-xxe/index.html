@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Poètes du XXe siècle</title>
+<meta name="description" content="Base personnelle d'auteurs de poésie du XXe siècle : saisie, bios, œuvres et découverte d'auteurs.">
+<meta name="theme-color" content="#171226">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Poètes XXe">
+<style>
+  :root {
+    --bg: #171226;
+    --bg2: #1f1834;
+    --card: #241b3d;
+    --card2: #2c2250;
+    --ink: #f2ecff;
+    --ink-dim: #b3a8d4;
+    --accent: #d4a94e;
+    --accent2: #8f7bd8;
+    --danger: #e06a6a;
+    --ok: #6ac08a;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    font-family: Georgia, 'Times New Roman', serif;
+    background: linear-gradient(160deg, var(--bg) 0%, var(--bg2) 100%);
+    color: var(--ink);
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    padding: calc(env(safe-area-inset-top, 0px) + 16px) 18px 10px;
+    display: flex; align-items: baseline; gap: 10px;
+    border-bottom: 1px solid rgba(212,169,78,.25);
+  }
+  header h1 { font-size: 20px; font-weight: normal; letter-spacing: .5px; }
+  header .count { color: var(--accent); font-size: 13px; font-style: italic; }
+  main { flex: 1; overflow-y: auto; padding: 14px 14px 90px; }
+  section.view { display: none; }
+  section.view.active { display: block; }
+
+  nav.tabs {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 50;
+    display: flex;
+    background: rgba(23,18,38,.97);
+    border-top: 1px solid rgba(212,169,78,.25);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  nav.tabs button {
+    flex: 1; padding: 12px 4px 10px; background: none; border: none;
+    color: var(--ink-dim); font-family: inherit; font-size: 14px;
+    display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer;
+  }
+  nav.tabs button .ic { font-size: 19px; line-height: 1; }
+  nav.tabs button.active { color: var(--accent); }
+  nav.tabs button .badge {
+    position: absolute; margin-left: 34px; margin-top: -2px;
+    background: var(--accent); color: #171226; border-radius: 999px;
+    font-size: 11px; padding: 1px 6px; font-family: sans-serif;
+  }
+
+  h2.sub {
+    font-size: 15px; font-weight: normal; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 1.5px; margin: 18px 0 10px;
+  }
+  h2.sub:first-child { margin-top: 4px; }
+
+  .card {
+    background: var(--card); border-radius: var(--radius);
+    padding: 14px; margin-bottom: 10px;
+    border: 1px solid rgba(143,123,216,.18);
+  }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+
+  input[type="text"], select, textarea {
+    width: 100%; padding: 11px 12px; border-radius: 10px;
+    border: 1px solid rgba(143,123,216,.35);
+    background: var(--bg2); color: var(--ink);
+    font-family: inherit; font-size: 16px;
+    appearance: none; -webkit-appearance: none;
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  label.fl { display: block; font-size: 12px; color: var(--ink-dim); margin: 8px 0 4px; letter-spacing: .5px; }
+
+  button.btn {
+    padding: 12px 16px; border-radius: 10px; border: none;
+    font-family: inherit; font-size: 15px; cursor: pointer;
+    background: var(--accent); color: #171226; font-weight: bold;
+  }
+  button.btn.secondary {
+    background: var(--card2); color: var(--ink);
+    border: 1px solid rgba(212,169,78,.4); font-weight: normal;
+  }
+  button.btn.small { padding: 7px 11px; font-size: 13px; border-radius: 8px; }
+  button.btn.danger { background: none; border: 1px solid var(--danger); color: var(--danger); font-weight: normal; }
+  button.btn:disabled { opacity: .45; }
+  .btn-col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+
+  .author-card { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  .author-card .avatar {
+    width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+    background: var(--card2); border: 1px solid rgba(212,169,78,.4);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--accent); font-size: 17px; overflow: hidden;
+  }
+  .author-card .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .author-card .meta { flex: 1; min-width: 0; }
+  .author-card .name { font-size: 16px; }
+  .author-card .dates { font-size: 12.5px; color: var(--ink-dim); font-style: italic; margin-top: 2px; }
+  .tag {
+    display: inline-block; font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+    font-family: sans-serif; letter-spacing: .4px; margin-top: 5px; margin-right: 4px;
+  }
+  .tag.gold { background: rgba(212,169,78,.18); color: var(--accent); }
+  .tag.purple { background: rgba(143,123,216,.18); color: var(--accent2); }
+
+  .suggestion { border-left: 3px solid var(--accent2); }
+  .suggestion .actions { display: flex; gap: 8px; margin-top: 10px; }
+
+  .progress-wrap { margin: 10px 0; display: none; }
+  .progress-wrap.on { display: block; }
+  .progress-bar { height: 6px; background: var(--bg2); border-radius: 999px; overflow: hidden; }
+  .progress-bar > div { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width .3s; }
+  .progress-text { font-size: 12.5px; color: var(--ink-dim); margin-top: 6px; font-family: sans-serif; }
+
+  .detail-overlay {
+    position: fixed; inset: 0; z-index: 100;
+    background: var(--bg); overflow-y: auto;
+    padding: calc(env(safe-area-inset-top, 0px) + 14px) 16px 30px;
+    display: none;
+  }
+  .detail-overlay.open { display: block; }
+  .detail-overlay .close-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .detail-overlay h3 { font-size: 22px; font-weight: normal; }
+  .detail-overlay .dates { color: var(--ink-dim); font-style: italic; margin: 4px 0 12px; }
+  .detail-photo { width: 100%; max-height: 260px; object-fit: cover; border-radius: var(--radius); margin-bottom: 12px; display: none; }
+  .detail-photo.show { display: block; }
+  .bio { line-height: 1.65; font-size: 15.5px; color: var(--ink); white-space: pre-line; }
+  .works-list { list-style: none; }
+  .works-list li {
+    padding: 9px 2px; border-bottom: 1px solid rgba(143,123,216,.15); font-size: 15px;
+  }
+  .works-list li::before { content: '❧ '; color: var(--accent); }
+  .empty {
+    text-align: center; color: var(--ink-dim); font-style: italic;
+    padding: 26px 10px; font-size: 14.5px;
+  }
+  .src-links { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .src-links a { color: var(--accent2); font-size: 13.5px; text-decoration: none; border-bottom: 1px dotted var(--accent2); }
+  .toast {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); z-index: 200;
+    background: var(--card2); border: 1px solid var(--accent);
+    color: var(--ink); padding: 10px 18px; border-radius: 999px;
+    font-size: 14px; max-width: 88%; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity .25s;
+  }
+  .toast.show { opacity: 1; }
+  .spinner {
+    display: inline-block; width: 15px; height: 15px; vertical-align: -2px;
+    border: 2px solid rgba(212,169,78,.3); border-top-color: var(--accent);
+    border-radius: 50%; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Poètes du XX<sup>e</sup></h1>
+  <span class="count" id="header-count"></span>
+</header>
+
+<main>
+  <!-- ============ BIBLIOTHÈQUE ============ -->
+  <section class="view active" id="view-library">
+    <h2 class="sub">Ajouter un auteur</h2>
+    <div class="card">
+      <div class="row">
+        <div>
+          <label class="fl" for="in-first">Prénom</label>
+          <input type="text" id="in-first" placeholder="Paul" autocomplete="off">
+        </div>
+        <div>
+          <label class="fl" for="in-last">Nom</label>
+          <input type="text" id="in-last" placeholder="Éluard" autocomplete="off">
+        </div>
+      </div>
+      <button class="btn" style="width:100%;margin-top:12px" id="btn-add">Ajouter à ma base</button>
+    </div>
+
+    <h2 class="sub">Ma base d'auteurs</h2>
+    <input type="text" id="in-filter" placeholder="Filtrer…" style="margin-bottom:10px">
+    <div id="author-list"></div>
+
+    <h2 class="sub">Sauvegarde</h2>
+    <div class="btn-col">
+      <button class="btn secondary" id="btn-export">⬇︎ Exporter ma base (JSON)</button>
+      <button class="btn secondary" id="btn-import">⬆︎ Importer une base (JSON)</button>
+      <input type="file" id="in-import" accept="application/json" class="hidden">
+    </div>
+  </section>
+
+  <!-- ============ DÉCOUVRIR ============ -->
+  <section class="view" id="view-discover">
+    <h2 class="sub">Recherche d'auteurs — en arrière-plan</h2>
+    <div class="card">
+      <label class="fl" for="in-category">Parcourir une catégorie Wikipédia de poètes</label>
+      <select id="in-category">
+        <option value="Catégorie:Poète français du XXe siècle">Poètes français du XXe siècle</option>
+        <option value="Catégorie:Poète de langue française">Poètes de langue française</option>
+        <option value="Catégorie:Poète français du XIXe siècle">Poètes français du XIXe siècle</option>
+        <option value="Catégorie:Poète français">Poètes français (toutes époques)</option>
+      </select>
+      <label class="fl" for="in-custom-cat">…ou une catégorie personnalisée</label>
+      <input type="text" id="in-custom-cat" placeholder="Catégorie:…">
+      <div class="btn-col">
+        <button class="btn" id="btn-discover">✦ Lancer la recherche en arrière-plan</button>
+        <button class="btn danger hidden" id="btn-stop">■ Arrêter la recherche</button>
+      </div>
+      <div class="progress-wrap" id="discover-progress">
+        <div class="progress-bar"><div id="discover-bar"></div></div>
+        <div class="progress-text" id="discover-text"></div>
+      </div>
+      <p style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
+        La recherche parcourt la catégorie page par page, écarte les auteurs déjà dans votre base
+        et dépose les autres dans les suggestions ci-dessous. Vous pouvez changer d'onglet pendant ce temps.
+      </p>
+    </div>
+
+    <h2 class="sub">Recherche d'auteurs — par nom</h2>
+    <div class="card">
+      <input type="text" id="in-name-search" placeholder="Nom d'auteur sur Wikipédia…" autocomplete="off">
+      <button class="btn secondary" style="width:100%;margin-top:10px" id="btn-name-search">Chercher sur Wikipédia</button>
+    </div>
+
+    <h2 class="sub">Suggestions à valider <span id="pending-count" style="font-family:sans-serif;font-size:12px"></span></h2>
+    <div id="suggestion-list"></div>
+    <div class="btn-col hidden" id="btn-clear-pending-wrap">
+      <button class="btn danger" id="btn-clear-pending">Tout ignorer</button>
+    </div>
+  </section>
+</main>
+
+<!-- ============ FICHE DÉTAIL ============ -->
+<div class="detail-overlay" id="detail">
+  <div class="close-bar">
+    <button class="btn secondary small" id="btn-detail-back">← Retour</button>
+    <button class="btn danger small" id="btn-detail-delete">Supprimer</button>
+  </div>
+  <div id="detail-body"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<nav class="tabs">
+  <button class="active" data-tab="library"><span class="ic">✒︎</span>Bibliothèque</button>
+  <button data-tab="discover" id="tab-discover"><span class="ic">✦</span>Découvrir<span class="badge hidden" id="tab-badge">0</span></button>
+</nav>
+
+<script>
+'use strict';
+
+/* ================= État & stockage ================= */
+
+const STORE_KEY = 'poesie_xxe_v1';
+let db = load();
+let detailId = null;
+let enrichBusy = false;
+
+const discover = { running: false, stop: false, total: 0, done: 0, found: 0 };
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (Array.isArray(d.authors)) return d;
+    }
+  } catch (e) { console.warn('Base illisible, nouvelle base', e); }
+  return { authors: [] };
+}
+function save() { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+function uid() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+
+function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
+function datesLabel(a) {
+  if (!a.birth && !a.death) return '';
+  return (a.birth || '?') + ' – ' + (a.death || '?');
+}
+function libraryAuthors() { return db.authors.filter(a => a.status === 'library'); }
+function pendingAuthors() { return db.authors.filter(a => a.status === 'pending'); }
+function findExisting(name) {
+  const n = name.toLowerCase().replace(/\s+/g, ' ').trim();
+  return db.authors.find(a =>
+    (authorName(a) || '').toLowerCase().replace(/\s+/g, ' ').trim() === n ||
+    (a.wikiTitle || '').toLowerCase().replace(/_/g, ' ').trim() === n);
+}
+
+/* ================= UI génériques ================= */
+
+const $ = id => document.getElementById(id);
+function toast(msg, ms = 2600) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), ms);
+}
+function switchTab(name) {
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('section.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
+  main.scrollTo({ top: 0 });
+}
+const main = document.querySelector('main');
+document.querySelectorAll('nav.tabs button').forEach(b =>
+  b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+/* ================= Bibliothèque ================= */
+
+function renderLibrary() {
+  const filter = $('in-filter').value.trim().toLowerCase();
+  const list = $('author-list');
+  const authors = libraryAuthors()
+    .filter(a => !filter || authorName(a).toLowerCase().includes(filter))
+    .sort((a, b) => authorName(a).localeCompare(authorName(b), 'fr'));
+  list.innerHTML = '';
+  if (!authors.length) {
+    list.innerHTML = '<div class="empty">' + (filter
+      ? 'Aucun auteur ne correspond à ce filtre.'
+      : 'Votre base est vide. Ajoutez un auteur ci-dessus, ou laissez l\'onglet Découvrir vous en proposer.') + '</div>';
+  }
+  for (const a of authors) {
+    const el = document.createElement('div');
+    el.className = 'card author-card';
+    const initials = (a.first ? a.first[0] : '') + (a.last ? a.last[0] : '');
+    el.innerHTML =
+      '<div class="avatar">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : esc(initials || '?')) + '</div>' +
+      '<div class="meta">' +
+        '<div class="name">' + esc(authorName(a)) + '</div>' +
+        '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
+        (a.enrichedAt ? '<span class="tag gold">bio & œuvres</span>' : '<span class="tag purple">à enrichir</span>') +
+      '</div>';
+    el.addEventListener('click', () => openDetail(a.id));
+    list.appendChild(el);
+  }
+  $('header-count').textContent = libraryAuthors().length
+    ? libraryAuthors().length + ' auteur' + (libraryAuthors().length > 1 ? 's' : '')
+    : '';
+}
+
+$('btn-add').addEventListener('click', () => {
+  const first = $('in-first').value.trim();
+  const last = $('in-last').value.trim();
+  if (!first && !last) { toast('Indiquez au moins un prénom ou un nom.'); return; }
+  if (findExisting(first + ' ' + last)) { toast('Cet auteur est déjà dans votre base.'); return; }
+  db.authors.push({ id: uid(), first, last, status: 'library', addedAt: Date.now() });
+  save();
+  $('in-first').value = ''; $('in-last').value = '';
+  renderLibrary();
+  toast(first + ' ' + last + ' ajouté à votre base.');
+});
+
+$('in-filter').addEventListener('input', renderLibrary);
+
+/* ================= Export / Import ================= */
+
+$('btn-export').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'poetes-xxe-' + new Date().toISOString().slice(0, 10) + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
+
+$('btn-import').addEventListener('click', () => $('in-import').click());
+$('in-import').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const d = JSON.parse(reader.result);
+      if (!Array.isArray(d.authors)) throw new Error('format');
+      let added = 0;
+      for (const a of d.authors) {
+        if (!findExisting(authorName(a))) {
+          db.authors.push(Object.assign({ id: uid(), status: 'library', addedAt: Date.now() }, a, { id: uid() }));
+          added++;
+        }
+      }
+      save();
+      renderLibrary();
+      toast(added + ' auteur(s) importé(s).');
+    } catch (err) {
+      toast('Fichier illisible : JSON attendu exporté par cette app.');
+    }
+    e.target.value = '';
+  };
+  reader.readAsText(file);
+});
+
+/* ================= Wikipédia / Wikidata ================= */
+
+async function apiJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+async function wikiSearch(query, lang = 'fr') {
+  const url = 'https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&format=json&origin=*' +
+    '&srlimit=8&srsearch=' + encodeURIComponent(query);
+  const data = await apiJSON(url);
+  return data.query.search.map(r => ({ title: r.title, snippet: r.snippet.replace(/<[^>]+>/g, '') }));
+}
+
+async function wikiSummary(title, lang = 'fr') {
+  const url = 'https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title);
+  try { return await apiJSON(url); } catch (e) { return null; }
+}
+
+function wikidataYear(claim) {
+  if (!claim || !claim.time) return null;
+  const m = claim.time.match(/^([+-])(\d{4})/);
+  return m ? (m[1] === '-' ? '-' : '') + m[2] : null;
+}
+
+async function wikidataFacts(qid) {
+  const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
+    '&ids=' + qid + '&props=claims|labels&languages=fr|en|mul';
+  const data = await apiJSON(url);
+  const entity = data.entities && data.entities[qid];
+  if (!entity) return null;
+  const claims = entity.claims || {};
+  const labels = {};
+  const itemIds = new Set();
+  for (const p of ['P800', 'P106']) {
+    (claims[p] || []).forEach(c => {
+      const id = c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
+      if (id) itemIds.add(id);
+    });
+  }
+  if (itemIds.size) {
+    try {
+      const labUrl = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
+        '&ids=' + encodeURIComponent([...itemIds].join('|')) + '&props=labels&languages=fr|en|mul';
+      const labData = await apiJSON(labUrl);
+      for (const [id, ent] of Object.entries(labData.entities || {})) {
+        const lab = (ent.labels && (ent.labels.fr || ent.labels.en || ent.labels['mul-zh'] || ent.labels.mul)) || {};
+        labels[id] = lab.value || id;
+      }
+    } catch (e) { /* libellés indisponibles : œuvres affichées par identifiant */ }
+  }
+  const imageClaim = (claims.P18 || []).find(c => c.mainsnak && c.mainsnak.datavalue);
+  const imageFile = imageClaim ? imageClaim.mainsnak.datavalue.value : null;
+  return {
+    birth: wikidataYear((claims.P569 || [])[0] && (claims.P569[0].mainsnak.datavalue || {}).value),
+    death: wikidataYear((claims.P570 || [])[0] && (claims.P570[0].mainsnak.datavalue || {}).value),
+    works: (claims.P800 || []).map(c => {
+      const id = c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
+      return id ? (labels[id] || id) : null;
+    }).filter(Boolean),
+    occupations: (claims.P106 || []).map(c => {
+      const id = c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id;
+      return id ? (labels[id] || null) : null;
+    }).filter(Boolean),
+    imageUrl: imageFile
+      ? 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(imageFile) + '?width=500'
+      : null
+  };
+}
+
+/* ================= Recherche de bios et d'œuvres (fiche) ================= */
+
+async function enrichAuthor(id) {
+  const a = db.authors.find(x => x.id === id);
+  if (!a || enrichBusy) return;
+  enrichBusy = true;
+  try {
+    const query = authorName(a);
+    toast('Recherche de « ' + query + ' » sur Wikipédia…');
+    let results = await wikiSearch(query, 'fr');
+    let lang = 'fr';
+    if (!results.length) {
+      results = await wikiSearch(query, 'en');
+      lang = 'en';
+    }
+    if (!results.length) { toast('Aucune page Wikipédia trouvée pour cet auteur.'); return; }
+
+    let summary = null, facts = null, picked = null;
+    for (const r of results.slice(0, 3)) {
+      summary = await wikiSummary(r.title, lang);
+      if (summary && summary.type === 'standard' && summary.extract) { picked = r; break; }
+      summary = null;
+    }
+    if (!summary) { toast('Pas de biographie exploitable sur Wikipédia.'); return; }
+
+    if (summary.wikibase_item) {
+      try { facts = await wikidataFacts(summary.wikibase_item); } catch (e) { facts = null; }
+    }
+
+    a.wikiTitle = summary.titles ? summary.titles.normalized : picked.title;
+    a.wikiUrl = summary.content_urls && summary.content_urls.desktop
+      ? summary.content_urls.desktop.page
+      : 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(picked.title);
+    a.wikidataId = summary.wikibase_item || null;
+    a.bio = summary.extract || '';
+    a.description = summary.description || '';
+    if (facts) {
+      if (facts.birth) a.birth = facts.birth;
+      if (facts.death) a.death = facts.death;
+      if (facts.works.length) a.works = Array.from(new Set((a.works || []).concat(facts.works)));
+      if (facts.occupations.length) a.occupations = facts.occupations;
+      if (facts.imageUrl) a.imageUrl = facts.imageUrl;
+    }
+    a.enrichedAt = Date.now();
+    a.enrichLang = lang;
+    save();
+    renderLibrary();
+    if (detailId === id) renderDetail(id);
+    toast('Fiche mise à jour depuis Wikipédia' + (lang === 'en' ? ' (EN)' : '') + '.');
+  } catch (err) {
+    console.warn(err);
+    toast('Erreur pendant la recherche : ' + err.message);
+  } finally {
+    enrichBusy = false;
+  }
+}
+
+/* ================= Fiche détail ================= */
+
+function openDetail(id) {
+  detailId = id;
+  renderDetail(id);
+  $('detail').classList.add('open');
+  $('detail').scrollTop = 0;
+}
+$('btn-detail-back').addEventListener('click', () => {
+  $('detail').classList.remove('open');
+  detailId = null;
+});
+$('btn-detail-delete').addEventListener('click', () => {
+  const a = db.authors.find(x => x.id === detailId);
+  if (!a) return;
+  if (!confirm('Supprimer ' + authorName(a) + ' de la base ?')) return;
+  db.authors = db.authors.filter(x => x.id !== detailId);
+  save();
+  $('detail').classList.remove('open');
+  detailId = null;
+  renderLibrary();
+  renderSuggestions();
+  toast('Auteur supprimé.');
+});
+
+function renderDetail(id) {
+  const a = db.authors.find(x => x.id === id);
+  if (!a) return;
+  const body = $('detail-body');
+  const works = a.works || [];
+  body.innerHTML =
+    '<h3>' + esc(authorName(a)) + '</h3>' +
+    '<div class="dates">' + esc(datesLabel(a)) +
+      (a.description ? ' — ' + esc(a.description) : '') + '</div>' +
+    (a.imageUrl ? '<img class="detail-photo show" src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : '') +
+    '<div class="btn-col">' +
+      '<button class="btn" id="btn-enrich"><span class="ic">☰</span> Rechercher bio & œuvres sur Wikipédia</button>' +
+    '</div>' +
+    (a.occupations && a.occupations.length
+      ? '<div style="margin:12px 0 4px">' + a.occupations.map(o => '<span class="tag purple">' + esc(o) + '</span>').join('') + '</div>'
+      : '') +
+    '<h2 class="sub">Biographie</h2>' +
+    (a.bio ? '<p class="bio">' + esc(a.bio) + '</p>' : '<div class="empty">Aucune bio pour l\'instant. Utilisez « Rechercher bio & œuvres ».</div>') +
+    '<h2 class="sub">Œuvres poétiques' + (works.length ? ' (' + works.length + ')' : '') + '</h2>' +
+    (works.length
+      ? '<ul class="works-list">' + works.map(w => '<li>' + esc(w) + '</li>').join('') + '</ul>'
+      : '<div class="empty">Aucune œuvre répertoriée pour l\'instant.</div>') +
+    '<div class="src-links">' +
+      (a.wikiUrl ? '<a href="' + esc(a.wikiUrl) + '" target="_blank" rel="noopener">Article Wikipédia ↗</a>' : '') +
+      (a.wikidataId ? '<a href="https://www.wikidata.org/wiki/' + esc(a.wikidataId) + '" target="_blank" rel="noopener">Wikidata ↗</a>' : '') +
+    '</div>';
+  $('btn-enrich').addEventListener('click', () => {
+    const btn = $('btn-enrich');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Recherche en cours…';
+    enrichAuthor(id).finally(() => renderDetail(id));
+  });
+}
+
+/* ================= Recherche d'auteurs (découverte) ================= */
+
+async function wikiCategoryMembers(category) {
+  const members = [];
+  let cont = '';
+  do {
+    const url = 'https://fr.wikipedia.org/w/api.php?action=query&list=categorymembers&format=json&origin=*' +
+      '&cmtitle=' + encodeURIComponent(category) + '&cmtype=page&cmlimit=50' +
+      (cont ? '&cmcontinue=' + encodeURIComponent(cont) : '');
+    const data = await apiJSON(url);
+    (data.query.categorymembers || []).forEach(m => members.push(m.title));
+    cont = data.continue ? data.continue.cmcontinue : '';
+  } while (cont && !discover.stop);
+  return members;
+}
+
+function addSuggestion(fullName, wikiTitle, source) {
+  if (findExisting(fullName) || (wikiTitle && db.authors.some(a => a.wikiTitle === wikiTitle))) return false;
+  const parts = fullName.split(/\s+/);
+  const last = parts.length > 1 ? parts[parts.length - 1] : '';
+  const first = parts.length > 1 ? parts.slice(0, -1).join(' ') : fullName;
+  db.authors.push({
+    id: uid(), first, last, fullName, wikiTitle: wikiTitle || null,
+    status: 'pending', source: source || 'découverte', addedAt: Date.now()
+  });
+  return true;
+}
+
+function setDiscoverProgress(text, ratio) {
+  $('discover-text').textContent = text;
+  $('discover-bar').style.width = Math.round((ratio || 0) * 100) + '%';
+}
+
+async function runDiscover() {
+  const custom = $('in-custom-cat').value.trim();
+  const category = custom || $('in-category').value;
+  discover.running = true;
+  discover.stop = false;
+  discover.found = 0;
+  $('btn-discover').disabled = true;
+  $('btn-stop').classList.remove('hidden');
+  $('discover-progress').classList.add('on');
+  try {
+    setDiscoverProgress('Consultation de « ' + category.replace(/^Catégorie:/, '') + ' »…', 0);
+    const members = await wikiCategoryMembers(category);
+    if (discover.stop) { setDiscoverProgress('Recherche arrêtée.', 1); return; }
+    if (!members.length) { setDiscoverProgress('Catégorie vide ou introuvable sur Wikipédia.', 1); return; }
+    discover.total = members.length;
+    discover.done = 0;
+    const CHUNK = 5;
+    for (let i = 0; i < members.length; i += CHUNK) {
+      if (discover.stop) break;
+      const slice = members.slice(i, i + CHUNK);
+      for (const title of slice) {
+        discover.done++;
+        if (findExisting(title)) continue;
+        if (addSuggestion(title.replace(/\s*\([^)]*\)\s*$/, ''), title, category.replace(/^Catégorie:/, ''))) discover.found++;
+      }
+      setDiscoverProgress(discover.done + ' / ' + discover.total + ' pages parcourues — ' + discover.found + ' suggestion(s)', discover.done / discover.total);
+      save();
+      renderSuggestions();
+      await new Promise(r => setTimeout(r, 350));
+    }
+    setDiscoverProgress(discover.stop
+      ? 'Arrêtée à ' + discover.done + ' / ' + discover.total + '.'
+      : 'Terminée : ' + discover.found + ' nouvel(s) auteur(s) proposé(s).', 1);
+  } catch (err) {
+    console.warn(err);
+    setDiscoverProgress('Erreur : ' + err.message, 0);
+    toast('Erreur pendant la recherche d\'auteurs : ' + err.message);
+  } finally {
+    discover.running = false;
+    $('btn-discover').disabled = false;
+    $('btn-stop').classList.add('hidden');
+    updatePendingBadge();
+  }
+}
+
+$('btn-discover').addEventListener('click', () => {
+  if (discover.running) return;
+  runDiscover();
+});
+$('btn-stop').addEventListener('click', () => { discover.stop = true; });
+
+$('btn-name-search').addEventListener('click', async () => {
+  const q = $('in-name-search').value.trim();
+  if (!q) return;
+  const btn = $('btn-name-search');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Recherche…';
+  try {
+    const results = await wikiSearch(q + ' poète', 'fr');
+    const alt = results.length ? [] : await wikiSearch(q, 'fr');
+    const all = results.concat(alt);
+    let added = 0;
+    for (const r of all) {
+      if (addSuggestion(r.title.replace(/\s*\([^)]*\)\s*$/, ''), r.title, 'recherche « ' + q + ' »')) added++;
+    }
+    renderSuggestions();
+    toast(added ? added + ' résultat(s) ajouté(s) aux suggestions.' : 'Aucun nouvel auteur trouvé (ou déjà connu).');
+  } catch (err) {
+    toast('Erreur de recherche : ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Chercher sur Wikipédia';
+  }
+});
+
+/* ================= Suggestions à valider ================= */
+
+function renderSuggestions() {
+  const list = $('suggestion-list');
+  const pend = pendingAuthors();
+  list.innerHTML = '';
+  if (!pend.length) {
+    list.innerHTML = '<div class="empty">Aucune suggestion en attente. Lancez une recherche ci-dessus.</div>';
+  }
+  for (const a of pend) {
+    const el = document.createElement('div');
+    el.className = 'card suggestion';
+    el.innerHTML =
+      '<div class="name" style="font-size:16px">' + esc(authorName(a)) + '</div>' +
+      '<div class="dates" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-top:2px">' +
+        esc(a.source || '') + (a.wikiTitle ? ' — ' + esc(a.wikiTitle) : '') + '</div>' +
+      '<div class="actions">' +
+        '<button class="btn small" data-act="accept">✓ Valider</button>' +
+        '<button class="btn secondary small" data-act="edit">✎ Modifier</button>' +
+        '<button class="btn danger small" data-act="reject">Ignorer</button>' +
+      '</div>';
+    el.querySelector('[data-act="accept"]').addEventListener('click', () => {
+      a.status = 'library';
+      save();
+      renderSuggestions();
+      renderLibrary();
+      toast(authorName(a) + ' ajouté à votre base.');
+    });
+    el.querySelector('[data-act="edit"]').addEventListener('click', () => {
+      const name = prompt('Nom complet de l\'auteur :', a.fullName || authorName(a));
+      if (name === null) return;
+      const parts = name.trim().split(/\s+/);
+      a.fullName = name.trim();
+      a.last = parts.length > 1 ? parts[parts.length - 1] : '';
+      a.first = parts.length > 1 ? parts.slice(0, -1).join(' ') : name.trim();
+      save();
+      renderSuggestions();
+    });
+    el.querySelector('[data-act="reject"]').addEventListener('click', () => {
+      db.authors = db.authors.filter(x => x.id !== a.id);
+      save();
+      renderSuggestions();
+    });
+    list.appendChild(el);
+  }
+  $('btn-clear-pending-wrap').classList.toggle('hidden', !pend.length);
+  updatePendingBadge();
+}
+
+function updatePendingBadge() {
+  const n = pendingAuthors().length;
+  const badge = $('tab-badge');
+  badge.textContent = n;
+  badge.classList.toggle('hidden', !n);
+}
+
+$('btn-clear-pending').addEventListener('click', () => {
+  if (!confirm('Ignorer toutes les suggestions en attente ?')) return;
+  db.authors = db.authors.filter(a => a.status !== 'pending');
+  save();
+  renderSuggestions();
+  toast('Suggestions ignorées.');
+});
+
+/* ================= Utilitaires ================= */
+
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/* ================= Service worker & démarrage ================= */
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+renderLibrary();
+renderSuggestions();
+</script>
+</body>
+</html>

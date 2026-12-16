@@ -1,0 +1,44 @@
+# Poètes du XXe siècle
+
+Petite application web installable (PWA) pour constituer votre base personnelle d'auteurs
+de poésie du XXe siècle, sur votre téléphone. Aucun serveur, aucune base distante : vos
+données restent sur votre appareil (stockage local du navigateur).
+
+## Fonctionnalités
+
+- **Bibliothèque** : saisie des prénoms et noms d'auteurs, liste, filtre, fiche détaillée.
+- **Recherche de bios et d'œuvres** (bouton « Rechercher bio & œuvres » sur chaque fiche) :
+  interroge Wikipédia (biographie, dates, description) et Wikidata (œuvres notables,
+  professions, photo, dates de naissance et de décès). La recherche distingue bien cette
+  enrichissement de fiche de la découverte d'auteurs.
+- **Recherche d'auteurs** (onglet « Découvrir ») :
+  - *en arrière-plan* : parcourt une catégorie Wikipédia de poètes (ex. « Poète français
+    du XXe siècle »), page par page, avec barre de progression et bouton d'arrêt ;
+  - *par nom* : cherche un auteur précis sur Wikipédia.
+  Les résultats arrivent dans une file de **suggestions à valider** (valider, modifier le
+  nom, ignorer). Rien n'entre dans votre base sans votre validation.
+- **Export / import JSON** de toute la base.
+
+## Installation sur le téléphone
+
+L'application doit être servie en HTTPS pour être installable (service worker). Le plus
+simple : activer **GitHub Pages** sur ce dépôt (Settings → Pages, branche `main`,
+dossier racine), puis ouvrir sur le téléphone :
+
+```
+https://<votre-compte>.github.io/Laniakeon/poesie-xxe/
+```
+
+Puis « Ajouter à l'écran d'accueil » :
+- **iOS / Safari** : bouton Partager → « Sur l'écran d'accueil ».
+- **Android / Chrome** : menu ⋮ → « Installer l'application » ou « Ajouter à l'écran d'accueil ».
+
+Pour tester en local : `python3 -m http.server 8000` dans ce dossier puis
+<http://localhost:8000/> (les API Wikipédia autorisent les appels directs du navigateur).
+
+## Fichiers
+
+- `index.html` — l'application complète (interface, logique, styles).
+- `manifest.webmanifest` — déclaration PWA.
+- `sw.js` — service worker (cache l'interface, les appels Wikipédia passent par le réseau).
+- `icons/` + `make_icons.py` — icônes générées (relancer `python3 make_icons.py` pour les régénérer).
