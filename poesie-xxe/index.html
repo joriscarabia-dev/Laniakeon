@@ -254,6 +254,11 @@
         <button class="btn" id="btn-discover">✦ Lancer la recherche en arrière-plan</button>
         <button class="btn danger hidden" id="btn-stop">■ Arrêter la recherche</button>
       </div>
+      <p style="font-size:12px;color:var(--ink-dim);font-style:italic;margin:8px 0 0">
+        Les sources continues mémorisent leur position : si l'app est suspendue (écran éteint, autre application),
+        la recherche reprend automatiquement là où elle en était dès votre retour. Tant que l'app reste ouverte,
+        l'écran est maintenu allumé quand le téléphone le permet.
+      </p>
       <div class="progress-wrap" id="discover-progress">
         <div class="progress-bar"><div id="discover-bar"></div></div>
         <div class="progress-text" id="discover-text"></div>
@@ -1652,12 +1657,45 @@ async function runDiscoverWikidataArabic() {
   await runWikidataYearLoop(wdArabicCfg());
 }
 
-async function runDiscover() {
-  const custom = $('in-custom-cat').value.trim();
-  const category = custom || $('in-category').value;
+let wakeLock = null;
+async function requestWakeLock() {
+  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* non supporté (iOS) */ }
+}
+function releaseWakeLock() {
+  try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) { /* déjà libéré */ }
+}
+
+function saveRunFlag(mode, category) {
+  try { localStorage.setItem('poesie_xxe_run', JSON.stringify({ mode, category: category || null })); } catch (e) { /* stockage plein */ }
+}
+function clearRunFlag() {
+  try { localStorage.removeItem('poesie_xxe_run'); } catch (e) { /* rien à faire */ }
+}
+function savedRun() {
+  try { return JSON.parse(localStorage.getItem('poesie_xxe_run') || 'null'); } catch (e) { return null; }
+}
+
+function tryAutoResume() {
+  if (discover.running || auto.running || batchRunning) return;
+  const r = savedRun();
+  if (!r) return;
+  if (r.mode === 'autopilot') {
+    toast('Reprise automatique de l\u2019Auto-pilote là où il s\u2019était arrêté…');
+    runAutoPilot();
+  } else if (r.mode === 'discover' && r.category) {
+    toast('Reprise automatique de la recherche en arrière-plan…');
+    runDiscover(r.category);
+  }
+}
+
+async function runDiscover(forceCategory) {
+  const custom = $('in-custom-cat') ? $('in-custom-cat').value.trim() : '';
+  const category = forceCategory || custom || $('in-category').value;
   discover.running = true;
   discover.stop = false;
   discover.found = 0;
+  saveRunFlag('discover', category);
+  requestWakeLock();
   $('btn-discover').disabled = true;
   $('btn-stop').classList.remove('hidden');
   $('discover-progress').classList.add('on');
@@ -1679,6 +1717,11 @@ async function runDiscover() {
       return;
     }
     setDiscoverProgress('Consultation de « ' + category.replace(/^Catégorie:/, '') + ' »…', 0);
+    const seenKey = 'poesie_xxe_cat_seen_' + category.replace(/\W+/g, '_').slice(0, 40);
+    let seenArr = [];
+    try { seenArr = JSON.parse(localStorage.getItem(seenKey) || '[]'); } catch (e) { seenArr = []; }
+    const seenSet = new Set(Array.isArray(seenArr) ? seenArr : []);
+    const seenSave = () => { try { localStorage.setItem(seenKey, JSON.stringify(Array.from(seenSet).slice(-3000))); } catch (e) { /* stockage plein */ } };
     const members = await wikiCategoryMembers(category);
     if (discover.stop) { setDiscoverProgress('Recherche arrêtée.', 1); return; }
     if (!members.length) { setDiscoverProgress('Catégorie vide ou introuvable sur Wikipédia.', 1); return; }
@@ -1690,9 +1733,11 @@ async function runDiscover() {
       const slice = members.slice(i, i + CHUNK);
       for (const title of slice) {
         discover.done++;
-        if (findExisting(title)) continue;
+        if (findExisting(title) || seenSet.has(title)) continue;
+        seenSet.add(title);
         if (addSuggestion(title, title, category.replace(/^Catégorie:/, ''))) discover.found++;
       }
+      seenSave();
       setDiscoverProgress(discover.done + ' / ' + discover.total + ' pages parcourues — ' + discover.found + ' suggestion(s)', discover.done / discover.total);
       save();
       renderSuggestions();
@@ -1714,16 +1759,20 @@ async function runDiscover() {
         const subs = await wikiCategoryMembers(sub);
         for (const title of subs) {
           discover.done++;
-          if (findExisting(title)) continue;
+          if (findExisting(title) || seenSet.has(title)) continue;
+          seenSet.add(title);
           if (addSuggestion(title, title, sub.replace(/^Catégorie:/, ''))) discover.found++;
         }
+        seenSave();
         setDiscoverProgress('Sous-catégories (2 niveaux) : ' + processed + ' / ' + subcats.length + ' — ' + discover.found + ' suggestion(s)',
           discover.total ? Math.min(1, discover.done / Math.max(discover.total, discover.done)) : 1);
         save();
         renderSuggestions();
         await new Promise(r => setTimeout(r, 350));
       }
+      seenSave();
     }
+    if (!discover.stop) { try { localStorage.removeItem(seenKey); } catch (e) { /* rien à faire */ } }
     setDiscoverProgress(discover.stop
       ? 'Arrêtée : ' + discover.found + ' suggestion(s) nouvelle(s).'
       : 'Terminée (pages + sous-catégories) : ' + discover.found + ' nouvel(s) auteur(s) proposé(s).', 1);
@@ -1733,6 +1782,8 @@ async function runDiscover() {
     toast('Erreur pendant la recherche d\'auteurs : ' + err.message);
   } finally {
     discover.running = false;
+    clearRunFlag();
+    releaseWakeLock();
     $('btn-discover').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
@@ -1752,6 +1803,8 @@ async function runAutoPilot() {
   auto.added = 0;
   auto.enriched = 0;
   discover.stop = false;
+  saveRunFlag('autopilot', null);
+  requestWakeLock();
   $('btn-autopilot').disabled = true;
   $('btn-stop').classList.remove('hidden');
   $('discover-progress').classList.add('on');
@@ -1805,6 +1858,8 @@ async function runAutoPilot() {
     setDiscoverProgress('Auto-pilote arrêté — ' + auto.added + ' auteur(s) ajouté(s) et ' + auto.enriched + ' fiche(s) enrichie(s).', 1);
   } finally {
     auto.running = false;
+    clearRunFlag();
+    releaseWakeLock();
     $('btn-autopilot').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
@@ -1814,6 +1869,14 @@ async function runAutoPilot() {
 $('btn-autopilot').addEventListener('click', runAutoPilot);
 
 $('btn-stop').addEventListener('click', () => { discover.stop = true; });
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (wakeLock && navigator.wakeLock) requestWakeLock();
+    setTimeout(tryAutoResume, 600);
+  }
+});
+window.addEventListener('load', () => setTimeout(tryAutoResume, 1200));
 
 $('btn-name-search').addEventListener('click', async () => {
   const q = $('in-name-search').value.trim();
