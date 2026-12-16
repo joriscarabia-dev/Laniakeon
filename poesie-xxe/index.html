@@ -807,16 +807,59 @@ async function wikidataFactsSafe(qid) {
   try { return await wikidataFacts(qid); } catch (e) { return null; }
 }
 
-async function wikidataEntityByArk(ark) {
-  const val = String(ark || '').replace(/^cb/i, '');
-  const query = 'SELECT ?item WHERE { ?item wdt:P268 "' + val + '" } LIMIT 1';
+async function wikidataEntityByProp(prop, value) {
+  const query = 'SELECT ?item WHERE { ?item wdt:' + prop + ' "' + value + '" } LIMIT 1';
   const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
   const b = ((data.results && data.results.bindings) || [])[0];
   return b ? (b.item.value.split('/').pop()) : null;
 }
 
-function authorityBio(a, facts) {
-  const parts = [];
+async function wikidataEntityByArk(ark) {
+  return wikidataEntityByProp('P268', String(ark || '').replace(/^cb/i, ''));
+}
+
+function bioLangOrder(a) {
+  if (a.langNote === 'ar') return ['ar', 'es', 'de', 'it', 'pt', 'ru'];
+  return ['es', 'de', 'it', 'pt', 'ru'];
+}
+
+async function wikiBioFromSitelinks(qid, order) {
+  try {
+    const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&ids=' + qid + '&props=sitelinks';
+    const data = await apiJSON(url);
+    const links = (data.entities && data.entities[qid] && data.entities[qid].sitelinks) || {};
+    for (const lang of order) {
+      const link = links[lang + 'wiki'];
+      if (!link || !link.title) continue;
+      const s = await wikiSummary(link.title, lang);
+      if (s && s.extract) return { lang, summary: s, title: link.title };
+    }
+  } catch (e) { /* Wikidata indisponible */ }
+  return null;
+}
+
+const LOC_OCC_FR = { Poet: 'poète', Author: 'écrivain', Translator: 'traducteur', Professor: 'professeur', Novelist: 'romancier', Essayist: 'essayiste', Journalist: 'journaliste', Critic: 'critique', Dramatist: 'dramaturge' };
+
+async function locOccupations(locId) {
+  try {
+    const data = await apiJSON('https://id.loc.gov/authorities/' + locId + '.json');
+    const occ = [];
+    for (const node of (Array.isArray(data) ? data : [])) {
+      const types = node['@type'] || [];
+      if (types.indexOf('http://www.loc.gov/mads/rdf/v1#Occupation') < 0) continue;
+      const lab = node['http://www.w3.org/2000/01/rdf-schema#label'];
+      const v = lab && lab[0] && lab[0]['@value'];
+      if (v) {
+        const fr = LOC_OCC_FR[v] || v.toLowerCase();
+        if (occ.indexOf(fr) < 0) occ.push(fr);
+      }
+    }
+    return occ;
+  } catch (e) { /* LoC indisponible */ }
+  return [];
+}
+
+function authorityBio(a, facts) {  const parts = [];
   const desc = (facts && facts.description) || a.description;
   if (desc) parts.push(desc + '.');
   if (facts && facts.occupations && facts.occupations.length)
@@ -881,8 +924,15 @@ async function reanalyzeWorks(id) {
   enrichBusy = true;
   try {
     toast('Ré-analyse des œuvres de ' + authorName(a) + '…');
-    if (!a.wikidataId && a.bnfArk) {
-      try { const qid = await wikidataEntityByArk(a.bnfArk); if (qid) a.wikidataId = qid; } catch (e) { /* Wikidata indisponible */ }
+    if (!a.wikidataId) {
+      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId]]) {
+        if (!val) continue;
+        try {
+          const clean = String(val).replace(/[\s-]/g, '');
+          const qid = prop === 'P268' ? await wikidataEntityByArk(clean) : await wikidataEntityByProp(prop, clean);
+          if (qid) { a.wikidataId = qid; break; }
+        } catch (e) { /* Wikidata indisponible */ }
+      }
     }
     await recomputeWorks(a);
     a.enrichedAt = a.enrichedAt || Date.now();
@@ -913,22 +963,48 @@ async function enrichAuthor(id) {
       lang = 'en';
     }
     if (!results.length && a.wikidataId) facts = await wikidataFactsSafe(a.wikidataId);
-    if (!results.length && !facts && a.bnfArk) {
-      try {
-        const qid = await wikidataEntityByArk(a.bnfArk);
-        if (qid) { a.wikidataId = qid; facts = await wikidataFactsSafe(qid); }
-      } catch (e) { /* Wikidata indisponible */ }
+    if (!results.length && !facts) {
+      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId]]) {
+        if (!val) continue;
+        try {
+          const clean = String(val).replace(/[\s-]/g, '');
+          const qid = prop === 'P268' ? await wikidataEntityByArk(clean) : await wikidataEntityByProp(prop, clean);
+          if (qid) {
+            a.wikidataId = a.wikidataId || qid;
+            facts = await wikidataFactsSafe(qid);
+            if (facts) break;
+          }
+        } catch (e) { /* Wikidata indisponible */ }
+      }
     }
     if (!results.length) {
       applyFacts(a, facts);
+      if (a.locId && facts && !(facts.occupations || []).length) {
+        const loc = await locOccupations(a.locId);
+        if (loc.length) a.occupations = loc;
+      }
       if (facts && (facts.description || (facts.occupations && facts.occupations.length) || facts.birth || facts.death)) {
-        a.bio = authorityBio(a, facts);
+        let usedFallbackBio = false;
+        if (a.wikidataId) {
+          const alt = await wikiBioFromSitelinks(a.wikidataId, bioLangOrder(a));
+          if (alt) {
+            a.bio = alt.summary.extract;
+            if (alt.summary.description) a.description = alt.summary.description;
+            if (alt.summary.content_urls && alt.summary.content_urls.desktop) a.wikiUrl = alt.summary.content_urls.desktop.page;
+            a.wikiTitle = alt.title;
+            a.enrichLang = alt.lang;
+            usedFallbackBio = true;
+          }
+        }
+        if (!usedFallbackBio) a.bio = authorityBio(a, facts);
         a.enrichedAt = Date.now();
         await recomputeWorks(a);
         save();
         renderLibrary();
         if (detailId === id) renderDetail(id);
-        toast('Aucun article Wikipédia — fiche complétée depuis les notices d’autorité (BnF, Wikidata).');
+        toast(usedFallbackBio
+          ? 'Aucun article Wikipédia FR — bio trouvée via les liens interwiki (' + (a.enrichLang || '?').toUpperCase() + ') et les notices d\u2019autorité.'
+          : 'Aucun article Wikipédia — fiche complétée depuis les notices d\u2019autorité (BnF, Wikidata).');
         return;
       }
       let rebuilt = false;
@@ -1462,7 +1538,7 @@ async function wikidataYearStep(cfg) {
       if (seenQ.has(row.qid)) continue;
       seenQ.add(row.qid);
       if (db.authors.some(a => a.wikidataId === row.qid)) continue;
-      if (addSuggestion(row.label, null, src.source(y), { wikidataId: row.qid })) discover.found++;
+      if (addSuggestion(row.label, null, src.source(y), Object.assign({ wikidataId: row.qid }, cfg.extras || {}))) discover.found++;
     }
     total += rows.length;
   }
@@ -1529,6 +1605,7 @@ function wdArabicCfg() {
     pointerKey: 'poesie_xxe_wd_ar_year',
     first: WD_FIRST_YEAR,
     last: WD_LAST_YEAR,
+    extras: { langNote: 'ar' },
     sources: [
       {
         fn: y => wikidataPoetsByLangYear(y, 'Q13955', 'ar'),

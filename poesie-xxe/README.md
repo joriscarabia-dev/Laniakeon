@@ -44,7 +44,16 @@ données restent sur votre appareil (stockage local du navigateur).
   **suggestions à valider** (valider, modifier le nom, ignorer, filtrer). Rien n'entre dans
   votre base sans votre validation.
 - **Notices d'autorité** : chaque fiche affiche les identifiants VIAF, ISNI, BnF, LoC et GND
-  extraits de Wikidata, avec liens cliquables.
+  extraits de Wikidata, avec liens cliquables. Lors de l'enrichissement, la chaîne d'autorité
+  est suivie automatiquement : notice BnF → ISNI → VIAF permettent de retrouver l'entité
+  Wikidata (et donc bios, dates, photo, œuvres) même sans article Wikipédia. La bibliothèque
+  du Congrès (LoC, appelable directement) fournit aussi les professions (« Poet »…). VIAF et
+  GND bloquent les appels directs du navigateur (CORS) : leurs fiches restent accessibles en
+  liens, et leurs données parviennent à l'app via Wikidata qui les agrège.
+- **Bio en d'autres langues** : si ni la Wikipédia francophone ni l'anglophone n'ont d'article,
+  l'app suit les liens interwiki de Wikidata (arabe, espagnol, allemand, italien, portugais,
+  russe) pour extraire une biographie — priorité à la Wikipédia arabe pour les poètes découverts
+  comme de langue arabe — et lit la section œuvres de cet article.
 - **Ré-analyse des œuvres** : sur chaque fiche (« ⟳ Ré-analyser les œuvres ») ou pour toute
   la base (« ⟳ Ré-analyser toutes les œuvres » dans l'onglet Bibliothèque), les listes
   d'œuvres sont reconstruites à zéro avec les filtres actuels — corrige notamment les fiches
