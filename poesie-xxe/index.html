@@ -252,11 +252,13 @@
       <div class="btn-col">
         <button class="btn" id="btn-autopilot" style="background:linear-gradient(135deg,#b8860b,#d4a017);color:#fff">⚡ Auto-pilote — trouver et enrichir tout seul</button>
         <button class="btn" id="btn-discover">✦ Lancer la recherche en arrière-plan</button>
+        <button class="btn secondary hidden" id="btn-resume-run">▶ Reprendre là où la recherche s'était arrêtée</button>
         <button class="btn danger hidden" id="btn-stop">■ Arrêter la recherche</button>
       </div>
       <p style="font-size:12px;color:var(--ink-dim);font-style:italic;margin:8px 0 0">
-        Les sources continues mémorisent leur position : si l'app est suspendue (écran éteint, autre application),
-        la recherche reprend automatiquement là où elle en était dès votre retour. Tant que l'app reste ouverte,
+        Les sources continues mémorisent leur position : si l'app est interrompue (écran éteint, autre application),
+        relancez simplement la recherche ou l'Auto-pilote — ou utilisez le bouton « Reprendre » — ils reprennent
+        exactement là où ils s'étaient arrêtés. Rien ne redémarre tout seul. Tant que l'app reste ouverte,
         l'écran est maintenu allumé quand le téléphone le permet.
       </p>
       <div class="progress-wrap" id="discover-progress">
@@ -939,31 +941,33 @@ function applyFacts(a, facts) {
 }
 
 async function recomputeWorks(a, opts) {
+  if (!discover.running && !auto.running && !batchRunning) { discover.stop = false; batchStop = false; }
+  const stopping = () => discover.stop || batchStop;
   const poetryOnly = a.poetryFilter !== 'all';
   const ignored = new Set(a.ignoredWorks || []);
   const manualTitles = a.manualWorks || [];
   let workItems = manualTitles.map(w => ({ title: w, verdict: 'poetic', year: (a.workYears || {})[w] || null, source: 'manual' }));
-  if (a.wikidataId) {
+  if (a.wikidataId && !stopping()) {
     try { workItems = workItems.concat(await wikidataAuthorWorks(a.wikidataId)); } catch (e) { /* Wikidata indisponible */ }
   }
-  if (a.bnfArk) {
+  if (a.bnfArk && !stopping()) {
     try { workItems = workItems.concat(await bnfAuthorWorks(a.bnfArk)); } catch (e) { /* BnF indisponible */ }
   }
   let wikiTitle = opts && opts.wikiTitle ? opts.wikiTitle : a.wikiTitle;
   let lang = opts && opts.lang ? opts.lang : (a.enrichLang || 'fr');
-  if (!wikiTitle) {
+  if (!wikiTitle && !stopping()) {
     try {
       const res = await wikiSearch(authorName(a) + ' poète', 'fr');
       if (res.length) { wikiTitle = res[0].title; lang = 'fr'; }
     } catch (e) { /* Wikipédia indisponible */ }
   }
-  if (wikiTitle) {
+  if (wikiTitle && !stopping()) {
     try {
       const fromArticle = await wikiWorksFromArticle(wikiTitle, lang, workItems.map(w => w.title), poetryOnly);
       workItems = workItems.concat(fromArticle);
     } catch (e) { /* Wikipédia indisponible */ }
   }
-  if (poetryOnly) {
+  if (poetryOnly && !stopping()) {
     let catVerdicts = null;
     try { catVerdicts = await bnfCatalogueVerdicts(authorName(a)); } catch (e) { /* catalogue indisponible */ }
     if (catVerdicts && Object.keys(catVerdicts).length) {
@@ -1018,6 +1022,7 @@ async function reanalyzeWorks(id) {
 async function enrichAuthor(id) {
   const a = db.authors.find(x => x.id === id);
   if (!a || enrichBusy) return;
+  if (!discover.running && !auto.running && !batchRunning) { discover.stop = false; batchStop = false; }
   enrichBusy = true;
   try {
     const query = authorName(a);
@@ -1718,16 +1723,28 @@ function savedRun() {
   try { return JSON.parse(localStorage.getItem('poesie_xxe_run') || 'null'); } catch (e) { return null; }
 }
 
-function tryAutoResume() {
-  if (discover.running || auto.running || batchRunning) return;
+function resumeLabel(category) {
+  const labels = {
+    'bnf:continuous': 'BnF — notices de poètes',
+    'wikidata:french-nat': 'Wikidata — nationalité française',
+    'wikidata:continuous': 'Wikidata — langue française',
+    'wikidata:arabic': 'Wikidata — langue arabe'
+  };
+  return labels[category] || String(category || '').replace(/^Catégorie:/, '');
+}
+
+function updateResumeButton() {
+  const btn = $('btn-resume-run');
+  if (!btn) return;
   const r = savedRun();
-  if (!r) return;
-  if (r.mode === 'autopilot') {
-    toast('Reprise automatique de l\u2019Auto-pilote là où il s\u2019était arrêté…');
-    runAutoPilot();
-  } else if (r.mode === 'discover' && r.category) {
-    toast('Reprise automatique de la recherche en arrière-plan…');
-    runDiscover(r.category);
+  const idle = !discover.running && !auto.running && !batchRunning;
+  if (r && idle) {
+    btn.classList.remove('hidden');
+    btn.innerHTML = r.mode === 'autopilot'
+      ? '▶ Reprendre l\u2019Auto-pilote là où il s\u2019était arrêté'
+      : '▶ Reprendre la recherche — ' + esc(resumeLabel(r.category));
+  } else {
+    btn.classList.add('hidden');
   }
 }
 
@@ -1830,12 +1847,21 @@ async function runDiscover(forceCategory) {
     $('btn-discover').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
+    updateResumeButton();
   }
 }
 
 $('btn-discover').addEventListener('click', () => {
   if (discover.running) return;
   runDiscover();
+});
+
+$('btn-resume-run').addEventListener('click', () => {
+  if (discover.running || auto.running || batchRunning) return;
+  const r = savedRun();
+  if (!r) return;
+  if (r.mode === 'autopilot') runAutoPilot();
+  else if (r.category) runDiscover(r.category);
 });
 
 const auto = { running: false, added: 0, enriched: 0 };
@@ -1906,20 +1932,21 @@ async function runAutoPilot() {
     $('btn-autopilot').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
+    updateResumeButton();
   }
 }
 
 $('btn-autopilot').addEventListener('click', runAutoPilot);
 
-$('btn-stop').addEventListener('click', () => { discover.stop = true; });
+$('btn-stop').addEventListener('click', () => { discover.stop = true; batchStop = true; clearRunFlag(); });
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
-    if (wakeLock && navigator.wakeLock) requestWakeLock();
-    setTimeout(tryAutoResume, 600);
+    if ((discover.running || auto.running) && navigator.wakeLock) requestWakeLock();
+    updateResumeButton();
   }
 });
-window.addEventListener('load', () => setTimeout(tryAutoResume, 1200));
+window.addEventListener('load', updateResumeButton);
 
 $('btn-name-search').addEventListener('click', async () => {
   const q = $('in-name-search').value.trim();
