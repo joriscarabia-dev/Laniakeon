@@ -45,11 +45,13 @@ données restent sur votre appareil (stockage local du navigateur).
   s'étaient arrêtées** au lancement suivant. Les résultats arrivent dans une file de
   **suggestions à valider** (valider, modifier le nom, ignorer, filtrer). Rien n'entre dans
   votre base sans votre validation.
-- **Reprise après suspension** : si le système suspend l'app (écran éteint, autre
-  application), la recherche en arrière-plan et l'Auto-pilote **reprennent automatiquement
-  là où ils en étaient** dès le retour dans l'app (mémorisation permanente de la position :
-  année Wikidata en cours, notice BnF en cours, pages de catégorie déjà traitées). Pendant
-  une recherche, l'app tente de maintenir l'écran allumé (Wake Lock, Android).
+- **Reprise après interruption** : si le système suspend l'app (écran éteint, autre
+  application), la position de la recherche est mémorisée en permanence (année Wikidata en
+  cours, notice BnF en cours, pages de catégorie déjà traitées). Rien ne redémarre tout seul :
+  relancez la recherche ou l'Auto-pilote — ou touchez le bouton « ▶ Reprendre » — ils
+  reprennent exactement où ils s'étaient arrêtés. Pendant une recherche, l'app tente de
+  maintenir l'écran allumé (Wake Lock, Android), et le bouton « ■ Arrêter » interrompt
+  immédiatement le travail en cours.
 - **Notices d'autorité** : chaque fiche affiche les identifiants VIAF, ISNI, BnF, LoC et GND
   extraits de Wikidata, avec liens cliquables. Lors de l'enrichissement, la chaîne d'autorité
   est suivie automatiquement : notice BnF → ISNI → VIAF permettent de retrouver l'entité

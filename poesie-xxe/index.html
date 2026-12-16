@@ -252,11 +252,13 @@
       <div class="btn-col">
         <button class="btn" id="btn-autopilot" style="background:linear-gradient(135deg,#b8860b,#d4a017);color:#fff">⚡ Auto-pilote — trouver et enrichir tout seul</button>
         <button class="btn" id="btn-discover">✦ Lancer la recherche en arrière-plan</button>
+        <button class="btn secondary hidden" id="btn-resume-run">▶ Reprendre là où la recherche s'était arrêtée</button>
         <button class="btn danger hidden" id="btn-stop">■ Arrêter la recherche</button>
       </div>
       <p style="font-size:12px;color:var(--ink-dim);font-style:italic;margin:8px 0 0">
-        Les sources continues mémorisent leur position : si l'app est suspendue (écran éteint, autre application),
-        la recherche reprend automatiquement là où elle en était dès votre retour. Tant que l'app reste ouverte,
+        Les sources continues mémorisent leur position : si l'app est interrompue (écran éteint, autre application),
+        relancez simplement la recherche ou l'Auto-pilote — ou utilisez le bouton « Reprendre » — ils reprennent
+        exactement là où ils s'étaient arrêtés. Rien ne redémarre tout seul. Tant que l'app reste ouverte,
         l'écran est maintenu allumé quand le téléphone le permet.
       </p>
       <div class="progress-wrap" id="discover-progress">
@@ -334,6 +336,57 @@ function save() { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
 function uid() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
+
+function isLatin(s) { return !/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(String(s || '')); }
+
+const AR_MAP = {
+  'ب':'b','ت':'t','ث':'th','ج':'dj','ح':'h','خ':'kh','د':'d','ذ':'dh','ر':'r','ز':'z',
+  'س':'s','ش':'ch','ص':'s','ض':'d','ط':'t','ظ':'z','ع':'a','غ':'gh','ف':'f','ق':'q',
+  'ك':'k','ل':'l','م':'m','ن':'n','ه':'h','ة':'a','ى':'a','ي':'i','و':'ou','ا':'a',
+  'أ':'a','إ':'i','آ':'a','ٱ':'a','ء':'','ؤ':'ou','ئ':'i','پ':'p','چ':'ch','ژ':'j','ڤ':'v','گ':'g'
+};
+const AR_COMMON = {
+  'محمد': 'Mohamed', 'أحمد': 'Ahmed', 'احمد': 'Ahmed', 'عبدالله': 'Abdallah',
+  'عبد الله': 'Abdallah', 'إبراهيم': 'Ibrahim', 'ابراهيم': 'Ibrahim',
+  'مصطفى': 'Moustapha', 'محمود': 'Mahmoud', 'الحسين': 'El-Hussein'
+};
+
+function translitArabicWord(w) {
+  const chars = Array.from(String(w || '').replace(/[\u064B-\u0655\u0640\u0670]/g, ''));
+  if (!chars.length) return '';
+  let out = '';
+  if (chars[0] === 'ا' && chars[1] === 'ل') { out = 'el-'; chars.splice(0, 2); }
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i];
+    let m = AR_MAP[c];
+    if (m === undefined) continue;
+    if (c === 'و' && i === 0) m = 'w';
+    if (c === 'ي' && i === 0) m = 'y';
+    out += m;
+    const next = chars[i + 1];
+    const nextM = next !== undefined ? AR_MAP[next] : undefined;
+    const curVowel = /^[aeiou]/.test(m);
+    const nextVowel = nextM !== undefined && /^[aeiou]/.test(nextM);
+    if (!curVowel && !nextVowel && i < chars.length - 1) out += 'a';
+  }
+  return out;
+}
+
+function translitArabic(name) {
+  const s = String(name || '').trim();
+  if (AR_COMMON[s]) return AR_COMMON[s];
+  return s.split(/\s+/).filter(Boolean).map(w => {
+    const lat = translitArabicWord(w);
+    return lat ? lat.replace(/(^|[-'])([a-zà-ÿ])/g, (_, p, c) => p + c.toUpperCase()) : w;
+  }).join(' ');
+}
+
+function displayName(a) {
+  const n = authorName(a);
+  if (isLatin(n)) return n;
+  const lat = a.nameLatin || translitArabic(n);
+  return lat && lat !== n ? lat + ' (' + n + ')' : n;
+}
 function datesLabel(a) {
   if (!a.birth && !a.death) return '';
   return (a.birth || '?') + ' – ' + (a.death || '?');
@@ -382,7 +435,7 @@ function renderLibrary() {
   const langSel = ($('in-lang') || {}).value || 'all';
   const list = $('author-list');
   const authors = libraryAuthors()
-    .filter(a => !filter || authorName(a).toLowerCase().includes(filter))
+    .filter(a => !filter || (displayName(a) + ' ' + authorName(a)).toLowerCase().includes(filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
     .sort((a, b) => {
       if (($('in-sort') || {}).value === 'date') {
@@ -404,7 +457,7 @@ function renderLibrary() {
     el.innerHTML =
       '<div class="avatar">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : esc(initials || '?')) + '</div>' +
       '<div class="meta">' +
-        '<div class="name">' + esc(authorName(a)) + '</div>' +
+        '<div class="name">' + esc(displayName(a)) + '</div>' +
         '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
         (a.enrichedAt ? '<span class="tag gold">bio & œuvres</span>' : '<span class="tag purple">à enrichir</span>') +
         (authorLangTag(a) !== 'other' ? '<span class="tag purple">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
@@ -446,9 +499,17 @@ $('in-lang').addEventListener('change', renderLibrary);
 let batchRunning = false, batchStop = false;
 $('btn-enrich-all').addEventListener('click', async () => {
   if (batchRunning) { batchStop = true; return; }
-  const targets = libraryAuthors();
+  const emptiness = a => {
+    const hasBio = !!(a.bio && String(a.bio).length > 40);
+    const hasWorks = (a.works || []).length > 0;
+    if (!a.enrichedAt && !hasBio && !hasWorks) return 0;
+    if (!a.enrichedAt) return 1;
+    if (!hasBio || !hasWorks) return 2;
+    return 3;
+  };
+  const targets = libraryAuthors().slice().sort((x, y) => emptiness(x) - emptiness(y));
   if (!targets.length) { toast('Votre base est vide.'); return; }
-  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nComptez environ 6 à 8 secondes par auteur (catalogue BnF complet inclus).')) return;
+  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nLes fiches sans aucune donnée sont traitées en premier.\nComptez environ 6 à 8 secondes par auteur.')) return;
   batchRunning = true;
   batchStop = false;
   const btn = $('btn-enrich-all');
@@ -601,7 +662,7 @@ function workVerdict(labels) {
 
 async function wikidataFacts(qid) {
   const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
-    '&ids=' + qid + '&props=claims|labels|descriptions&languages=fr|en|mul';
+    '&ids=' + qid + '&props=claims|labels|descriptions|aliases&languages=fr|en|mul';
   const data = await apiJSON(url);
   const entity = data.entities && data.entities[qid];
   if (!entity) return null;
@@ -652,6 +713,14 @@ async function wikidataFacts(qid) {
     const c = (claims[p] || []).find(x => x.mainsnak && x.mainsnak.datavalue && x.mainsnak.datavalue.value);
     ids[k] = c ? String(c.mainsnak.datavalue.value).replace(/[\s-]/g, '') : null;
   }
+  const nameCands = [];
+  for (const lang of ['fr', 'en', 'mul']) {
+    const lab = entity.labels && entity.labels[lang];
+    if (lab && lab.value) nameCands.push(lab.value);
+    const als = entity.aliases && entity.aliases[lang];
+    if (Array.isArray(als)) als.forEach(x => { if (x && x.value) nameCands.push(x.value); });
+  }
+  const latinName = nameCands.find(v => isLatin(v) && v.length > 2) || null;
   return {
     birth: wikidataYear((claims.P569 || [])[0] && (claims.P569[0].mainsnak.datavalue || {}).value),
     death: wikidataYear((claims.P570 || [])[0] && (claims.P570[0].mainsnak.datavalue || {}).value),
@@ -669,6 +738,7 @@ async function wikidataFacts(qid) {
     description: entity.descriptions
       ? ((entity.descriptions.fr || entity.descriptions.en || {}).value || null)
       : null,
+    latinName,
     ids
   };
 }
@@ -925,6 +995,7 @@ function authorityBio(a, facts) {  const parts = [];
 
 function applyFacts(a, facts) {
   if (!facts) return;
+  if (facts.latinName && !isLatin(authorName(a)) && !a.nameLatin) a.nameLatin = facts.latinName;
   if (facts.birth) a.birth = facts.birth;
   if (facts.death) a.death = facts.death;
   if (facts.occupations && facts.occupations.length) a.occupations = facts.occupations;
@@ -939,31 +1010,33 @@ function applyFacts(a, facts) {
 }
 
 async function recomputeWorks(a, opts) {
+  if (!discover.running && !auto.running && !batchRunning) { discover.stop = false; batchStop = false; }
+  const stopping = () => discover.stop || batchStop;
   const poetryOnly = a.poetryFilter !== 'all';
   const ignored = new Set(a.ignoredWorks || []);
   const manualTitles = a.manualWorks || [];
   let workItems = manualTitles.map(w => ({ title: w, verdict: 'poetic', year: (a.workYears || {})[w] || null, source: 'manual' }));
-  if (a.wikidataId) {
+  if (a.wikidataId && !stopping()) {
     try { workItems = workItems.concat(await wikidataAuthorWorks(a.wikidataId)); } catch (e) { /* Wikidata indisponible */ }
   }
-  if (a.bnfArk) {
+  if (a.bnfArk && !stopping()) {
     try { workItems = workItems.concat(await bnfAuthorWorks(a.bnfArk)); } catch (e) { /* BnF indisponible */ }
   }
   let wikiTitle = opts && opts.wikiTitle ? opts.wikiTitle : a.wikiTitle;
   let lang = opts && opts.lang ? opts.lang : (a.enrichLang || 'fr');
-  if (!wikiTitle) {
+  if (!wikiTitle && !stopping()) {
     try {
       const res = await wikiSearch(authorName(a) + ' poète', 'fr');
       if (res.length) { wikiTitle = res[0].title; lang = 'fr'; }
     } catch (e) { /* Wikipédia indisponible */ }
   }
-  if (wikiTitle) {
+  if (wikiTitle && !stopping()) {
     try {
       const fromArticle = await wikiWorksFromArticle(wikiTitle, lang, workItems.map(w => w.title), poetryOnly);
       workItems = workItems.concat(fromArticle);
     } catch (e) { /* Wikipédia indisponible */ }
   }
-  if (poetryOnly) {
+  if (poetryOnly && !stopping()) {
     let catVerdicts = null;
     try { catVerdicts = await bnfCatalogueVerdicts(authorName(a)); } catch (e) { /* catalogue indisponible */ }
     if (catVerdicts && Object.keys(catVerdicts).length) {
@@ -1018,6 +1091,7 @@ async function reanalyzeWorks(id) {
 async function enrichAuthor(id) {
   const a = db.authors.find(x => x.id === id);
   if (!a || enrichBusy) return;
+  if (!discover.running && !auto.running && !batchRunning) { discover.stop = false; batchStop = false; }
   enrichBusy = true;
   try {
     const query = authorName(a);
@@ -1326,6 +1400,7 @@ function addSuggestion(fullName, wikiTitle, source, extras) {
     id: uid(), first, last, fullName, wikiTitle: wikiTitle || null,
     status: 'pending', source: source || 'découverte', addedAt: Date.now()
   };
+  if (!isLatin(fullName)) entry.nameLatin = translitArabic(fullName);
   db.authors.push(Object.assign(entry, extras || {}));
   return entry;
 }
@@ -1718,16 +1793,28 @@ function savedRun() {
   try { return JSON.parse(localStorage.getItem('poesie_xxe_run') || 'null'); } catch (e) { return null; }
 }
 
-function tryAutoResume() {
-  if (discover.running || auto.running || batchRunning) return;
+function resumeLabel(category) {
+  const labels = {
+    'bnf:continuous': 'BnF — notices de poètes',
+    'wikidata:french-nat': 'Wikidata — nationalité française',
+    'wikidata:continuous': 'Wikidata — langue française',
+    'wikidata:arabic': 'Wikidata — langue arabe'
+  };
+  return labels[category] || String(category || '').replace(/^Catégorie:/, '');
+}
+
+function updateResumeButton() {
+  const btn = $('btn-resume-run');
+  if (!btn) return;
   const r = savedRun();
-  if (!r) return;
-  if (r.mode === 'autopilot') {
-    toast('Reprise automatique de l\u2019Auto-pilote là où il s\u2019était arrêté…');
-    runAutoPilot();
-  } else if (r.mode === 'discover' && r.category) {
-    toast('Reprise automatique de la recherche en arrière-plan…');
-    runDiscover(r.category);
+  const idle = !discover.running && !auto.running && !batchRunning;
+  if (r && idle) {
+    btn.classList.remove('hidden');
+    btn.innerHTML = r.mode === 'autopilot'
+      ? '▶ Reprendre l\u2019Auto-pilote là où il s\u2019était arrêté'
+      : '▶ Reprendre la recherche — ' + esc(resumeLabel(r.category));
+  } else {
+    btn.classList.add('hidden');
   }
 }
 
@@ -1830,12 +1917,21 @@ async function runDiscover(forceCategory) {
     $('btn-discover').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
+    updateResumeButton();
   }
 }
 
 $('btn-discover').addEventListener('click', () => {
   if (discover.running) return;
   runDiscover();
+});
+
+$('btn-resume-run').addEventListener('click', () => {
+  if (discover.running || auto.running || batchRunning) return;
+  const r = savedRun();
+  if (!r) return;
+  if (r.mode === 'autopilot') runAutoPilot();
+  else if (r.category) runDiscover(r.category);
 });
 
 const auto = { running: false, added: 0, enriched: 0 };
@@ -1906,20 +2002,21 @@ async function runAutoPilot() {
     $('btn-autopilot').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
+    updateResumeButton();
   }
 }
 
 $('btn-autopilot').addEventListener('click', runAutoPilot);
 
-$('btn-stop').addEventListener('click', () => { discover.stop = true; });
+$('btn-stop').addEventListener('click', () => { discover.stop = true; batchStop = true; clearRunFlag(); });
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
-    if (wakeLock && navigator.wakeLock) requestWakeLock();
-    setTimeout(tryAutoResume, 600);
+    if ((discover.running || auto.running) && navigator.wakeLock) requestWakeLock();
+    updateResumeButton();
   }
 });
-window.addEventListener('load', () => setTimeout(tryAutoResume, 1200));
+window.addEventListener('load', updateResumeButton);
 
 $('btn-name-search').addEventListener('click', async () => {
   const q = $('in-name-search').value.trim();
@@ -1976,7 +2073,7 @@ function renderSuggestions() {
     const el = document.createElement('div');
     el.className = 'card suggestion';
     el.innerHTML =
-      '<div class="name" style="font-size:16px">' + esc(authorName(a)) + '</div>' +
+      '<div class="name" style="font-size:16px">' + esc(displayName(a)) + '</div>' +
       '<div class="dates" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-top:2px">' +
         esc(a.source || '') + (a.wikiTitle ? ' — ' + esc(a.wikiTitle) : '') + '</div>' +
       '<div class="actions">' +
