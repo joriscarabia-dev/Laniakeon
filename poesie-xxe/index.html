@@ -250,6 +250,7 @@
     </div>
 
     <h2 class="sub">Suggestions à valider <span id="pending-count" style="font-family:sans-serif;font-size:12px"></span></h2>
+    <input type="text" id="in-suggestion-filter" placeholder="Rechercher parmi les suggestions…" style="margin-bottom:10px">
     <div id="suggestion-list"></div>
     <div class="btn-col hidden" id="btn-clear-pending-wrap">
       <button class="btn danger" id="btn-clear-pending">Tout ignorer</button>
@@ -823,13 +824,31 @@ $('btn-name-search').addEventListener('click', async () => {
 
 /* ================= Suggestions à valider ================= */
 
+function suggestionFilterValue() {
+  const input = $('in-suggestion-filter');
+  return input ? input.value.trim().toLowerCase() : '';
+}
+
+function suggestionMatches(a, filter) {
+  if (!filter) return true;
+  return (authorName(a) || '').toLowerCase().includes(filter) ||
+    (a.fullName || '').toLowerCase().includes(filter) ||
+    (a.wikiTitle || '').toLowerCase().replace(/_/g, ' ').includes(filter) ||
+    (a.source || '').toLowerCase().includes(filter);
+}
+
 function renderSuggestions() {
   const list = $('suggestion-list');
-  const pend = pendingAuthors();
+  const filter = suggestionFilterValue();
+  const allPending = pendingAuthors();
+  const pend = allPending.filter(a => suggestionMatches(a, filter));
   list.innerHTML = '';
-  if (!pend.length) {
+  if (!allPending.length) {
     list.innerHTML = '<div class="empty">Aucune suggestion en attente. Lancez une recherche ci-dessus.</div>';
+  } else if (!pend.length) {
+    list.innerHTML = '<div class="empty">Aucune suggestion ne correspond à « ' + esc(filter) + ' » (' + allPending.length + ' en attente au total).</div>';
   }
+  $('pending-count').textContent = filter && allPending.length ? pend.length + ' / ' + allPending.length : '';
   for (const a of pend) {
     const el = document.createElement('div');
     el.className = 'card suggestion';
@@ -877,12 +896,19 @@ function updatePendingBadge() {
   badge.classList.toggle('hidden', !n);
 }
 
+$('in-suggestion-filter').addEventListener('input', renderSuggestions);
+
 $('btn-clear-pending').addEventListener('click', () => {
-  if (!confirm('Ignorer toutes les suggestions en attente ?')) return;
-  db.authors = db.authors.filter(a => a.status !== 'pending');
+  const filter = suggestionFilterValue();
+  const targets = pendingAuthors().filter(a => suggestionMatches(a, filter));
+  if (!targets.length) return;
+  const scope = filter ? 'les ' + targets.length + ' suggestion(s) affichée(s)' : 'toutes les suggestions en attente (' + targets.length + ')';
+  if (!confirm('Ignorer ' + scope + ' ?')) return;
+  const ids = new Set(targets.map(a => a.id));
+  db.authors = db.authors.filter(a => !ids.has(a.id));
   save();
   renderSuggestions();
-  toast('Suggestions ignorées.');
+  toast(targets.length + ' suggestion(s) ignorée(s).');
 });
 
 /* ================= Utilitaires ================= */
