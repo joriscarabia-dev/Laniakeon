@@ -21,10 +21,12 @@ données restent sur votre appareil (stockage local du navigateur).
   - *catégories Wikipédia en arrière-plan* : parcourt les pages d'une catégorie (ex. « Poète
     français du XXe siècle ») puis ses **sous-catégories sur deux niveaux** (80 maximum par
     lancement), avec barre de progression et bouton d'arrêt ;
-  - *élargissement continu (Wikidata)* : « Tous les poètes du monde » — base Wikidata
-    interrogée année de naissance après année (1830 → 2005, en boucle), avec **deux passes**
-    par année : les poètes ayant un article Wikipédia francophone, puis les poètes
-    internationaux sans article français (au moins 3 éditions linguistiques) ;
+  - *élargissement continu (Wikidata)* : « Poètes avec article Wikipédia FR + langue
+    française » — base Wikidata interrogée année de naissance après année (1830 → 2005, en
+    boucle), avec **deux passes** par année : les poètes ayant un article Wikipédia
+    francophone, puis les poètes de **langue française** (propriété P1412) sans article FR ;
+  - *langue arabe* : « Poètes de langue arabe » — même balayage annuel, restreint aux poètes
+    de langue arabe (P1412 = arabe), y compris ceux sans article en français ;
   - **BnF en continu** : « BnF — notices de poètes » — les 16 000+ notices de poètes de
     data.bnf.fr (le catalogue d'autorité de la Bibliothèque nationale de France), balayées en
     trois passes tournantes : par année de décès (1900 → 2010), par année de naissance
