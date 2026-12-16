@@ -876,6 +876,11 @@ function bnfArk(uri) {
   return m ? m[1] : null;
 }
 
+function yearOf(v) {
+  const m = String(v || '').match(/(\d{4})/);
+  return m ? m[1] : null;
+}
+
 const BNF_POET_FILTER = 'FILTER(regex(str(?info), "^Poète"))';
 const BNF_PERSON = '?person a foaf:Person ; <http://rdaregistry.info/Elements/a/#P50113> ?info ; foaf:name ?name . ' + BNF_POET_FILTER;
 
