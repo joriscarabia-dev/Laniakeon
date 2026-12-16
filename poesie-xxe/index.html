@@ -221,7 +221,9 @@
         <option value="Catégorie:Poète de langue française">Poètes de langue française (catégorie Wikipédia)</option>
         <option value="Catégorie:Poète français du XIXe siècle">Poètes français du XIXe siècle (catégorie Wikipédia)</option>
         <option value="Catégorie:Poète français">Poètes français — toutes époques (catégorie Wikipédia)</option>
-        <option value="wikidata:continuous">Tous les poètes du monde — élargissement continu (Wikidata)</option>
+        <option value="wikidata:continuous">Poètes avec article Wikipédia FR + langue française — continu (Wikidata)</option>
+        <option value="wikidata:arabic">Poètes de langue arabe — continu (Wikidata)</option>
+        <option value="bnf:continuous">BnF — notices de poètes, rares et inconnus compris — continu</option>
       </select>
       <label class="fl" for="in-custom-cat">…ou une catégorie Wikipédia personnalisée</label>
       <input type="text" id="in-custom-cat" placeholder="Catégorie:…">
@@ -235,11 +237,13 @@
       </div>
       <p style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
         La recherche parcourt la source choisie : pour une catégorie Wikipédia, les pages
-        puis les sous-catégories ; pour le mode continu, la base Wikidata de tous les poètes
-        possédant un article Wikipédia francophone, année de naissance après année de
-        naissance, aussi longtemps que vous laissez tourner. Les auteurs déjà dans votre base
-        sont écartés, les autres arrivent dans les suggestions ci-dessous. Vous pouvez changer
-        d'onglet ou fermer la fiche pendant ce temps ; le bouton ■ arrête la recherche.
+        puis les sous-catégories sur deux niveaux ; pour le mode continu Wikidata, les poètes
+        ayant un article Wikipédia francophone puis les poètes de langue française (P1412),
+        année de naissance après année ; pour le mode langue arabe, les poètes de langue
+        arabe ; pour le mode BnF, les 16 000+ notices de poètes de la Bibliothèque nationale
+        de France — une mine de poètes rares et introuvables ailleurs. Tout tourne aussi
+        longtemps que vous laissez tourner, reprend où il s'était arrêté, et chaque auteur
+        déjà dans votre base est écarté. Le bouton ■ arrête la recherche.
       </p>
     </div>
 
@@ -463,7 +467,7 @@ function wikidataYear(claim) {
 
 async function wikidataFacts(qid) {
   const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*' +
-    '&ids=' + qid + '&props=claims|labels&languages=fr|en|mul';
+    '&ids=' + qid + '&props=claims|labels|descriptions&languages=fr|en|mul';
   const data = await apiJSON(url);
   const entity = data.entities && data.entities[qid];
   if (!entity) return null;
@@ -502,6 +506,9 @@ async function wikidataFacts(qid) {
     }).filter(Boolean),
     imageUrl: imageFile
       ? 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(imageFile) + '?width=500'
+      : null,
+    description: entity.descriptions
+      ? ((entity.descriptions.fr || entity.descriptions.en || {}).value || null)
       : null
   };
 }
@@ -580,6 +587,7 @@ async function enrichAuthor(id) {
   enrichBusy = true;
   try {
     const query = authorName(a);
+    let facts = null;
     toast('Recherche de « ' + query + ' » sur Wikipédia…');
     let results = await wikiSearch(query, 'fr');
     let lang = 'fr';
@@ -587,9 +595,27 @@ async function enrichAuthor(id) {
       results = await wikiSearch(query, 'en');
       lang = 'en';
     }
+    if (!results.length && a.wikidataId) {
+      try { facts = await wikidataFacts(a.wikidataId); } catch (e) { facts = null; }
+      if (facts && (facts.birth || facts.death || facts.description ||
+        (facts.occupations && facts.occupations.length) || (facts.works && facts.works.length))) {
+        if (facts.birth) a.birth = facts.birth;
+        if (facts.death) a.death = facts.death;
+        if (facts.occupations && facts.occupations.length) a.occupations = facts.occupations;
+        if (facts.imageUrl) a.imageUrl = facts.imageUrl;
+        if (facts.works && facts.works.length) a.works = Array.from(new Set((a.works || []).concat(facts.works)));
+        if (facts.description) a.description = facts.description;
+        a.enrichedAt = Date.now();
+        save();
+        renderLibrary();
+        if (detailId === id) renderDetail(id);
+        toast('Fiche complétée depuis Wikidata (aucun article Wikipédia trouvé).');
+        return;
+      }
+    }
     if (!results.length) { toast('Aucune page Wikipédia trouvée pour cet auteur.'); return; }
 
-    let summary = null, facts = null, picked = null;
+    let summary = null, picked = null;
     for (const r of results.slice(0, 3)) {
       summary = await wikiSummary(r.title, lang);
       if (summary && summary.type === 'standard' && summary.extract) { picked = r; break; }
@@ -687,6 +713,7 @@ function renderDetail(id) {
     '<div class="src-links">' +
       (a.wikiUrl ? '<a href="' + esc(a.wikiUrl) + '" target="_blank" rel="noopener">Article Wikipédia ↗</a>' : '') +
       (a.wikidataId ? '<a href="https://www.wikidata.org/wiki/' + esc(a.wikidataId) + '" target="_blank" rel="noopener">Wikidata ↗</a>' : '') +
+      (a.bnfArk ? '<a href="https://data.bnf.fr/ark:/12148/' + esc(a.bnfArk) + '" target="_blank" rel="noopener">Notice BnF ↗</a>' : '') +
     '</div>';
   $('btn-enrich').addEventListener('click', () => {
     const btn = $('btn-enrich');
@@ -768,42 +795,269 @@ function setDiscoverProgress(text, ratio) {
   $('discover-bar').style.width = Math.round((ratio || 0) * 100) + '%';
 }
 
+async function wikidataPoetsBornIntl(year) {
+  const query =
+    'SELECT ?item ?label WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' ?item wdt:P1412 wd:Q150 .' +
+    ' ?item wikibase:sitelinks ?sl . FILTER(?sl >= 1)' +
+    ' ?item rdfs:label ?label .' +
+    ' FILTER(LANG(?label) = "fr")' +
+    '} LIMIT 60';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = (b.item && b.item.value || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    if (qid && label) out.push({ qid, label });
+  }
+  return out;
+}
+
+async function wikidataPoetsByLang(year, langQid) {
+  const query =
+    'SELECT ?item ?label WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' ?item wdt:P1412 wd:' + langQid + ' .' +
+    ' ?item wikibase:sitelinks ?sl . FILTER(?sl >= 1)' +
+    ' ?item rdfs:label ?label .' +
+    ' FILTER(LANG(?label) = "fr" || LANG(?label) = "en" || LANG(?label) = "ar")' +
+    '} LIMIT 60';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = (b.item && b.item.value || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    if (qid && label) out.push({ qid, label });
+  }
+  return out;
+}
+
+function parseCsvLine(line) {
+  const out = [];
+  let cur = '', inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inQ) {
+      if (c === '"') {
+        if (line[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = false;
+      } else cur += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ',') { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+function csvToRows(text) {
+  const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) return [];
+  const headers = parseCsvLine(lines[0]);
+  return lines.slice(1).map(line => {
+    const cells = parseCsvLine(line);
+    const row = {};
+    headers.forEach((h, i) => { row[h] = (cells[i] || '').trim(); });
+    return row;
+  });
+}
+
+async function bnfSparql(query) {
+  const res = await fetch('https://data.bnf.fr/sparql?format=text%2Fcsv&query=' + encodeURIComponent(query));
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.text();
+}
+
+function bnfArk(uri) {
+  const m = String(uri || '').match(/ark:\/12148\/(cb\d+[a-z0-9]+)/i);
+  return m ? m[1] : null;
+}
+
+const BNF_POET_FILTER = 'FILTER(regex(str(?info), "^Poète"))';
+const BNF_PERSON = '?person a foaf:Person ; <http://rdaregistry.info/Elements/a/#P50113> ?info ; foaf:name ?name . ' + BNF_POET_FILTER;
+
+async function bnfPoetsDeathYear(y) {
+  const csv = await bnfSparql(
+    'SELECT ?person ?name ?birth ?death WHERE { ' + BNF_PERSON +
+    ' ?person <http://vocab.org/bio/0.1/death> ?death . FILTER(STRSTARTS(STR(?death), "' + y + '"))' +
+    ' OPTIONAL { ?person <http://vocab.org/bio/0.1/birth> ?birth } } LIMIT 80');
+  return csvToRows(csv).map(r => ({
+    ark: bnfArk(r.person), name: r.name, birth: yearOf(r.birth), death: yearOf(r.death)
+  })).filter(r => r.name && (r.death || '0') >= 1900);
+}
+
+async function bnfPoetsBirthYear(y) {
+  const csv = await bnfSparql(
+    'SELECT ?person ?name ?birth ?death WHERE { ' + BNF_PERSON +
+    ' ?person <http://vocab.org/bio/0.1/birth> ?birth . FILTER(STRSTARTS(STR(?birth), "' + y + '"))' +
+    ' OPTIONAL { ?person <http://vocab.org/bio/0.1/death> ?death } } LIMIT 80');
+  return csvToRows(csv).map(r => ({
+    ark: bnfArk(r.person), name: r.name, birth: yearOf(r.birth), death: yearOf(r.death)
+  })).filter(r => r.name && (r.death || '9999') >= 1900);
+}
+
+async function bnfPoetsNoDates(offset) {
+  const csv = await bnfSparql(
+    'SELECT ?person ?name WHERE { ' + BNF_PERSON +
+    ' FILTER NOT EXISTS { ?person <http://vocab.org/bio/0.1/birth> ?b }' +
+    ' FILTER NOT EXISTS { ?person <http://vocab.org/bio/0.1/death> ?d }' +
+    ' } LIMIT 60 OFFSET ' + offset);
+  return csvToRows(csv).map(r => ({ ark: bnfArk(r.person), name: r.name, birth: null, death: null }))
+    .filter(r => r.name);
+}
+
+const BNF_DEATH_FIRST = 1900, BNF_DEATH_LAST = 2010;
+const BNF_BIRTH_FIRST = 1840, BNF_BIRTH_LAST = 2005;
+const BNF_NODEATES_STEP = 60, BNF_NODEATES_MAX = 9600;
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function runDiscoverBnf() {
+  let state;
+  try { state = JSON.parse(localStorage.getItem('poesie_xxe_bnf') || 'null'); } catch (e) { state = null; }
+  if (!state || ['death', 'birth', 'nodates'].indexOf(state.pass) < 0) {
+    state = { pass: 'death', deathYear: BNF_DEATH_FIRST, birthYear: BNF_BIRTH_FIRST, offset: 0 };
+  }
+  try {
+    while (!discover.stop) {
+      let label = '', added = 0, ratio = 0;
+      try {
+        if (state.pass === 'death') {
+          const y = state.deathYear;
+          label = 'BnF : poètes morts en ' + y;
+          ratio = (y - BNF_DEATH_FIRST) / (BNF_DEATH_LAST - BNF_DEATH_FIRST) / 3;
+          state.deathYear = y >= BNF_DEATH_LAST ? BNF_DEATH_FIRST : y + 1;
+          if (state.deathYear === BNF_DEATH_FIRST) state.pass = 'birth';
+          const rows = await bnfPoetsDeathYear(y);
+          for (const r of rows) {
+            if (discover.stop) break;
+            if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark })) { discover.found++; added++; }
+          }
+        } else if (state.pass === 'birth') {
+          const y = state.birthYear;
+          label = 'BnF : poètes nés en ' + y;
+          ratio = (1 + (y - BNF_BIRTH_FIRST) / (BNF_BIRTH_LAST - BNF_BIRTH_FIRST)) / 3;
+          state.birthYear = y >= BNF_BIRTH_LAST ? BNF_BIRTH_FIRST : y + 1;
+          if (state.birthYear === BNF_BIRTH_FIRST) state.pass = 'nodates';
+          const rows = await bnfPoetsBirthYear(y);
+          for (const r of rows) {
+            if (discover.stop) break;
+            if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark })) { discover.found++; added++; }
+          }
+        } else {
+          label = 'BnF : notices sans dates (poètes vivants ou mal documentés)';
+          ratio = (2 + state.offset / BNF_NODEATES_MAX) / 3;
+          state.offset = state.offset + BNF_NODEATES_STEP >= BNF_NODEATES_MAX ? 0 : state.offset + BNF_NODEATES_STEP;
+          if (state.offset === 0) state.pass = 'death';
+          const rows = await bnfPoetsNoDates(state.offset);
+          for (const r of rows) {
+            if (discover.stop) break;
+            if (addSuggestion(r.name, null, 'BnF — notice de poète', { bnfArk: r.ark })) { discover.found++; added++; }
+          }
+        }
+      } catch (err) {
+        setDiscoverProgress('BnF : erreur (' + err.message + '), reprise dans 5 s…', 0);
+        await sleep(5000);
+        continue;
+      }
+      localStorage.setItem('poesie_xxe_bnf', JSON.stringify(state));
+      save();
+      renderSuggestions();
+      setDiscoverProgress(label + ' — ' + discover.found + ' suggestion(s) nouvelle(s) (' + added + ' ici)', Math.min(1, ratio));
+      await sleep(added ? 1200 : 400);
+    }
+    setDiscoverProgress('Recherche BnF arrêtée — ' + discover.found + ' suggestion(s) nouvelle(s). Elle reprendra où elle s\'est arrêtée.', 1);
+  } catch (err) {
+    console.warn(err);
+    setDiscoverProgress('Erreur : ' + err.message, 0);
+  }
+}
+
 const WD_FIRST_YEAR = 1830;
 const WD_LAST_YEAR = 2005;
 
-async function runDiscoverWikidata() {
-  let year = parseInt(localStorage.getItem('poesie_xxe_wd_year') || WD_FIRST_YEAR, 10);
-  if (isNaN(year) || year < WD_FIRST_YEAR || year > WD_LAST_YEAR) year = WD_FIRST_YEAR;
+async function runWikidataYearLoop(cfg) {
+  let year = parseInt(localStorage.getItem(cfg.pointerKey) || cfg.first, 10);
+  if (isNaN(year) || year < cfg.first || year > cfg.last) year = cfg.first;
   try {
     while (!discover.stop) {
       const y = year;
-      year = year >= WD_LAST_YEAR ? WD_FIRST_YEAR : year + 1;
-      localStorage.setItem('poesie_xxe_wd_year', String(year));
-      setDiscoverProgress('Wikidata : poètes nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)',
-        (y - WD_FIRST_YEAR) / (WD_LAST_YEAR - WD_FIRST_YEAR));
-      let rows = [];
-      try {
-        rows = await wikidataPoetsBorn(y);
-      } catch (err) {
-        setDiscoverProgress('Wikidata : erreur (' + err.message + '), reprise dans 5 s…', 0);
-        await new Promise(r => setTimeout(r, 5000));
-        continue;
-      }
-      for (const row of rows) {
+      year = year >= cfg.last ? cfg.first : year + 1;
+      localStorage.setItem(cfg.pointerKey, String(year));
+      setDiscoverProgress(cfg.progress(y, 0, false), (y - cfg.first) / (cfg.last - cfg.first));
+      let total = 0;
+      for (const src of cfg.sources) {
         if (discover.stop) break;
-        if (addSuggestion(row.label, null, 'Wikidata — poètes nés en ' + y, { wikidataId: row.qid })) discover.found++;
+        let rows = [];
+        try {
+          rows = await src.fn(y);
+        } catch (err) {
+          setDiscoverProgress(src.label(y) + ' : erreur (' + err.message + '), reprise dans 5 s…', 0);
+          await sleep(5000);
+          continue;
+        }
+        const seenQ = new Set();
+        for (const row of rows) {
+          if (discover.stop) break;
+          if (seenQ.has(row.qid)) continue;
+          seenQ.add(row.qid);
+          if (db.authors.some(a => a.wikidataId === row.qid)) continue;
+          if (addSuggestion(row.label, null, src.source(y), { wikidataId: row.qid })) discover.found++;
+        }
+        total += rows.length;
       }
       save();
       renderSuggestions();
-      setDiscoverProgress('Wikidata : ' + rows.length + ' poète(s) nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)',
-        (y - WD_FIRST_YEAR) / (WD_LAST_YEAR - WD_FIRST_YEAR));
-      await new Promise(r => setTimeout(r, rows.length ? 1200 : 300));
+      setDiscoverProgress(cfg.progress(y, total, true), (y - cfg.first) / (cfg.last - cfg.first));
+      await sleep(total ? 1200 : 300);
     }
     setDiscoverProgress('Recherche continue arrêtée — ' + discover.found + ' suggestion(s) nouvelle(s). Elle reprendra où elle s\'est arrêtée.', 1);
   } catch (err) {
     console.warn(err);
     setDiscoverProgress('Erreur : ' + err.message, 0);
   }
+}
+
+async function runDiscoverWikidata() {
+  await runWikidataYearLoop({
+    pointerKey: 'poesie_xxe_wd_year',
+    first: WD_FIRST_YEAR,
+    last: WD_LAST_YEAR,
+    sources: [
+      {
+        fn: wikidataPoetsBorn,
+        label: y => 'Wikidata : poètes nés en ' + y,
+        source: y => 'Wikidata — poètes nés en ' + y
+      },
+      {
+        fn: wikidataPoetsBornIntl,
+        label: y => 'Wikidata : poètes de langue française nés en ' + y,
+        source: y => 'Wikidata — langue française, nés en ' + y
+      }
+    ],
+    progress: (y, total, done) =>
+      'Wikidata : ' + total + ' poète(s) nés en ' + y + ' (articles FR + langue française) — ' + discover.found + ' suggestion(s) nouvelle(s)'
+  });
+}
+
+async function runDiscoverWikidataArabic() {
+  await runWikidataYearLoop({
+    pointerKey: 'poesie_xxe_wd_ar_year',
+    first: WD_FIRST_YEAR,
+    last: WD_LAST_YEAR,
+    sources: [
+      {
+        fn: y => wikidataPoetsByLang(y, 'Q13955'),
+        label: y => 'Wikidata : poètes de langue arabe nés en ' + y,
+        source: y => 'Wikidata — langue arabe, nés en ' + y
+      }
+    ],
+    progress: (y, total) =>
+      'Wikidata (langue arabe) : ' + total + ' poète(s) nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)'
+  });
 }
 
 async function runDiscover() {
@@ -818,6 +1072,14 @@ async function runDiscover() {
   try {
     if (category === 'wikidata:continuous') {
       await runDiscoverWikidata();
+      return;
+    }
+    if (category === 'wikidata:arabic') {
+      await runDiscoverWikidataArabic();
+      return;
+    }
+    if (category === 'bnf:continuous') {
+      await runDiscoverBnf();
       return;
     }
     setDiscoverProgress('Consultation de « ' + category.replace(/^Catégorie:/, '') + ' »…', 0);
@@ -841,12 +1103,17 @@ async function runDiscover() {
       await new Promise(r => setTimeout(r, 350));
     }
     if (!discover.stop) {
-      const subcats = await wikiCategorySubcats(category);
-      setDiscoverProgress('Élargissement : ' + subcats.length + ' sous-catégorie(s)…', 1);
+      const topSubcats = await wikiCategorySubcats(category);
+      const pool = topSubcats.slice(0, 30);
+      for (const sub of topSubcats.slice(0, 15)) {
+        if (discover.stop || pool.length >= 80) break;
+        try { pool.push(...(await wikiCategorySubcats(sub))); } catch (e) { /* sous-niveau ignoré */ }
+      }
+      const subcats = Array.from(new Set(pool)).slice(0, 80);
+      setDiscoverProgress('Élargissement : ' + subcats.length + ' sous-catégorie(s) sur 2 niveaux…', 1);
       let processed = 0;
       for (const sub of subcats) {
         if (discover.stop) break;
-        if (processed >= 30) break;
         processed++;
         const subs = await wikiCategoryMembers(sub);
         for (const title of subs) {
@@ -854,7 +1121,7 @@ async function runDiscover() {
           if (findExisting(title)) continue;
           if (addSuggestion(title, title, sub.replace(/^Catégorie:/, ''))) discover.found++;
         }
-        setDiscoverProgress('Sous-catégories : ' + processed + ' / ' + subcats.length + ' — ' + discover.found + ' suggestion(s)',
+        setDiscoverProgress('Sous-catégories (2 niveaux) : ' + processed + ' / ' + subcats.length + ' — ' + discover.found + ' suggestion(s)',
           discover.total ? Math.min(1, discover.done / Math.max(discover.total, discover.done)) : 1);
         save();
         renderSuggestions();

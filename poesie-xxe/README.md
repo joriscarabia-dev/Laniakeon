@@ -19,16 +19,28 @@ données restent sur votre appareil (stockage local du navigateur).
   La recherche distingue bien cet enrichissement de fiche de la découverte d'auteurs.
 - **Recherche d'auteurs** (onglet « Découvrir ») :
   - *catégories Wikipédia en arrière-plan* : parcourt les pages d'une catégorie (ex. « Poète
-    français du XXe siècle ») puis, automatiquement, ses **sous-catégories** (30 maximum par
+    français du XXe siècle ») puis ses **sous-catégories sur deux niveaux** (80 maximum par
     lancement), avec barre de progression et bouton d'arrêt ;
-  - *élargissement continu (Wikidata)* : option « Tous les poètes du monde » — la base
-    Wikidata est interrogée année de naissance après année (1830 → 2005, en boucle) et ne
-    renvoie que les poètes possédant un article Wikipédia francophone ; la recherche tourne
-    en continu jusqu'à ce que vous l'arrêtiez et reprend où elle s'était arrêtée au
-    lancement suivant ;
+  - *élargissement continu (Wikidata)* : « Poètes avec article Wikipédia FR + langue
+    française » — base Wikidata interrogée année de naissance après année (1830 → 2005, en
+    boucle), avec **deux passes** par année : les poètes ayant un article Wikipédia
+    francophone, puis les poètes de **langue française** (propriété P1412) sans article FR ;
+  - *langue arabe* : « Poètes de langue arabe » — même balayage annuel, restreint aux poètes
+    de langue arabe (P1412 = arabe), y compris ceux sans article en français ;
+  - **BnF en continu** : « BnF — notices de poètes » — les 16 000+ notices de poètes de
+    data.bnf.fr (le catalogue d'autorité de la Bibliothèque nationale de France), balayées en
+    trois passes tournantes : par année de décès (1900 → 2010), par année de naissance
+    (1840 → 2005, pour les poètes vivants), puis les notices sans dates. C'est la source la
+    plus riche pour les **poètes rares et introuvables ailleurs** ; chaque suggestion porte
+    son lien « Notice BnF » et ses dates quand la notice les donne ;
+  - *enrichissement sans article Wikipédia* : les suggestions internationales sans page
+    Wikipédia sont complétées directement depuis Wikidata (dates, professions, œuvres, photo,
+    description) ;
   - *par nom* : cherche un auteur précis sur Wikipédia.
-  Les résultats arrivent dans une file de **suggestions à valider** (valider, modifier le
-  nom, ignorer). Rien n'entre dans votre base sans votre validation.
+  Toutes les recherches continues tournent jusqu'à l'arrêt manuel et **reprend où elles
+  s'étaient arrêtées** au lancement suivant. Les résultats arrivent dans une file de
+  **suggestions à valider** (valider, modifier le nom, ignorer, filtrer). Rien n'entre dans
+  votre base sans votre validation.
 - **Export / import JSON** de toute la base. Sur téléphone, l'export ouvre la feuille de
   partage native (Fichiers, Mail, AirDrop, messageries…) ; sur ordinateur, le fichier est
   téléchargé.
