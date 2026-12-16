@@ -500,6 +500,72 @@ async function wikidataFacts(qid) {
   };
 }
 
+function cleanWorkText(s) {
+  s = String(s).replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ')
+    .replace(/^[\s•·*—–-]+/, '').trim();
+  if (s.length < 3 || s.length > 160) return '';
+  if (/^(↑|←|erreur de référence|modifier|annexes?)/i.test(s)) return '';
+  if (/^((19|20)\d{2}|[ivxlcdm]+)$/i.test(s)) return '';
+  if (!/[a-zà-ÿ]{3,}/i.test(s)) return '';
+  return s;
+}
+
+async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
+  const seen = new Set((existing || []).map(w => w.toLowerCase()));
+  try {
+    const secData = await apiJSON('https://' + lang + '.wikipedia.org/w/api.php?action=parse&format=json&origin=*&redirects=1&prop=sections&page=' + encodeURIComponent(title));
+    const sections = (secData.parse && secData.parse.sections) || [];
+    const plain = s => s.line.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim();
+    const worksRe = /^(les\s+|la\s+|principales?\s+|principaux\s+|selected\s+|collected\s+|complete\s+)?(œuvres?|oeuvres?|ouvrages?|po[eè]mes?|recueils?|bibliographie|publications|works|poems|writings)/i;
+    const badRe = /^(notes|références|references|sources|annexes|voir aussi|liens externes|bibliographie (consacrée|critique|sur)|ouvrages (critiques|collectifs)|catalogues|iconographie|discographie|filmographie|hommages|études|sur l'[œo]euvre|articles)/i;
+    const strongRe = /(poétique|po[eè]me|recueil|poésie|poems|poetic|poetry)/i;
+    const proseRe = /^(romans?|nouvelles?|contes?|thé[âa]tre|drames?|essais?|correspondance|traductions?|traduction|journaux?|souvenirs|mémoires|memoirs|récits?|chroniques?|pi[èe]ces?|novels?|short stories|plays|essays|letters|translations?|journals?|diaries)/i;
+    const poetryOnlyOn = poetryOnly !== false;
+    let candidates = sections.filter(s => worksRe.test(plain(s)) && !badRe.test(plain(s)));
+    if (!candidates.length) return [];
+    let start = candidates.find(s => strongRe.test(plain(s))) || candidates[0];
+    if (poetryOnlyOn && !strongRe.test(plain(start))) {
+      const poetic = candidates.find(s => strongRe.test(plain(s)));
+      if (poetic) start = poetic;
+    }
+    const startStrong = strongRe.test(plain(start));
+    const startIndex = parseInt(start.index, 10);
+    const indexes = [startIndex];
+    for (const s of sections) {
+      if (parseInt(s.index, 10) <= startIndex || s.toclevel <= start.toclevel) continue;
+      if (poetryOnlyOn && proseRe.test(plain(s)) && !strongRe.test(plain(s))) continue;
+      indexes.push(parseInt(s.index, 10));
+    }
+    const works = [];
+    for (const idx of indexes.slice(0, 15)) {
+      if (works.length >= 60) break;
+      const d = await apiJSON('https://' + lang + '.wikipedia.org/w/api.php?action=parse&format=json&origin=*&redirects=1&prop=text&section=' + idx + '&page=' + encodeURIComponent(title));
+      const html = d.parse && d.parse.text && d.parse.text['*'];
+      if (!html) continue;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.querySelectorAll('#toc, .navbox, .mw-editsection, .reflist, .references, sup.reference, .noprint, .mw-references-wrap').forEach(x => x.remove());
+      doc.querySelectorAll('li').forEach(li => {
+        const clone = li.cloneNode(true);
+        clone.querySelectorAll('ul, ol').forEach(x => x.remove());
+        let t = cleanWorkText(clone.textContent || '');
+        if (t && poetryOnlyOn && !startStrong && proseRe.test(t) && !strongRe.test(t) && !/^[«"']/.test(t)) {
+          const trimmed = t.replace(/\s*[:：].*$/, '');
+          if (proseRe.test(trimmed) && trimmed.split(/\s+/).length <= 4) return;
+        }
+        if (t) works.push(t);
+      });
+    }
+    return works.filter(w => {
+      const k = w.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, 60);
+  } catch (err) {
+    return [];
+  }
+}
+
 /* ================= Recherche de bios et d'œuvres (fiche) ================= */
 
 async function enrichAuthor(id) {
@@ -539,10 +605,15 @@ async function enrichAuthor(id) {
     if (facts) {
       if (facts.birth) a.birth = facts.birth;
       if (facts.death) a.death = facts.death;
-      if (facts.works.length) a.works = Array.from(new Set((a.works || []).concat(facts.works)));
       if (facts.occupations.length) a.occupations = facts.occupations;
       if (facts.imageUrl) a.imageUrl = facts.imageUrl;
     }
+    let works = Array.from(new Set((a.works || []).concat(facts ? facts.works : [])));
+    if (works.length < 3) {
+      const fromArticle = await wikiWorksFromArticle(a.wikiTitle || picked.title, lang, works, a.poetryFilter !== 'all');
+      works = works.concat(fromArticle);
+    }
+    if (works.length) a.works = works;
     a.enrichedAt = Date.now();
     a.enrichLang = lang;
     save();
@@ -594,6 +665,9 @@ function renderDetail(id) {
     (a.imageUrl ? '<img class="detail-photo show" src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : '') +
     '<div class="btn-col">' +
       '<button class="btn" id="btn-enrich"><span class="ic">☰</span> Rechercher bio & œuvres sur Wikipédia</button>' +
+      '<button class="btn secondary" id="btn-poetry-toggle">' +
+        (a.poetryFilter !== 'all' ? '✓ Recueils poétiques uniquement' : '☐ Toutes les œuvres (romans, théâtre… incluse)') +
+      '</button>' +
     '</div>' +
     (a.occupations && a.occupations.length
       ? '<div style="margin:12px 0 4px">' + a.occupations.map(o => '<span class="tag purple">' + esc(o) + '</span>').join('') + '</div>'
@@ -612,6 +686,16 @@ function renderDetail(id) {
     const btn = $('btn-enrich');
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Recherche en cours…';
+    enrichAuthor(id).finally(() => renderDetail(id));
+  });
+  $('btn-poetry-toggle').addEventListener('click', () => {
+    const a = db.authors.find(x => x.id === id);
+    if (!a) return;
+    a.poetryFilter = a.poetryFilter === 'all' ? 'poetry' : 'all';
+    save();
+    const btn = $('btn-poetry-toggle');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Recalcul des œuvres…';
     enrichAuthor(id).finally(() => renderDetail(id));
   });
 }
