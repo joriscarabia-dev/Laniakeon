@@ -7,7 +7,9 @@ données restent sur votre appareil (stockage local du navigateur).
 ## Fonctionnalités
 
 - **Bibliothèque** : saisie des prénoms et noms d'auteurs, liste, filtre, fiche détaillée.
-  Chaque carte affiche le **nombre de recueils** (✒︎) et d'œuvres possédées (✓). Un bouton
+  Chaque carte affiche le **nombre de recueils** (✒︎) et d'œuvres possédées (✓), ainsi qu'une
+  étiquette de langue (FR / AR). Un filtre de langue (« Toutes langues / Français / Arabes /
+  Autres ») permet de ne voir qu'un groupe. Un bouton
   « ☕ Enrichir toute la base » lance la recherche de bios & œuvres pour tous les auteurs,
   avec progression et arrêt au toucher.
 - **Œuvres possédées** : sur la fiche d'un auteur, touchez une œuvre pour la marquer

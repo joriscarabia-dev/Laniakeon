@@ -213,6 +213,12 @@
     <div id="lib-stats" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin:-4px 0 8px"></div>
     <div class="row" style="margin-bottom:10px">
       <input type="text" id="in-filter" placeholder="Filtrer…">
+      <select id="in-lang" style="flex:0 0 auto;width:auto;font-size:14px">
+        <option value="all">Toutes langues</option>
+        <option value="fr">Français</option>
+        <option value="ar">Arabes</option>
+        <option value="other">Autres</option>
+      </select>
       <select id="in-sort" style="flex:0 0 auto;width:auto;font-size:14px">
         <option value="alpha">A → Z</option>
         <option value="date">Par date</option>
@@ -357,11 +363,22 @@ document.querySelectorAll('nav.tabs button').forEach(b =>
 
 /* ================= Bibliothèque ================= */
 
+function authorLangTag(a) {
+  if (a.langNote === 'ar') return 'ar';
+  if (a.langNote === 'fr') return 'fr';
+  const txt = [a.description, a.bio].filter(Boolean).join(' ');
+  if (/langue arabe|arabophone|po[èe]te arabe|écrivain arabe|شاعر|أديب/i.test(txt)) return 'ar';
+  if (/fran[çc]ais|fran[çc]aise|francophone|French|Belgique|belge|Suisse|suisse|Québec|québécois/i.test(txt)) return 'fr';
+  return 'other';
+}
+
 function renderLibrary() {
   const filter = $('in-filter').value.trim().toLowerCase();
+  const langSel = ($('in-lang') || {}).value || 'all';
   const list = $('author-list');
   const authors = libraryAuthors()
     .filter(a => !filter || authorName(a).toLowerCase().includes(filter))
+    .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
     .sort((a, b) => {
       if (($('in-sort') || {}).value === 'date') {
         const ba = parseInt(a.birth, 10) || 9999, bb = parseInt(b.birth, 10) || 9999;
@@ -385,6 +402,7 @@ function renderLibrary() {
         '<div class="name">' + esc(authorName(a)) + '</div>' +
         '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
         (a.enrichedAt ? '<span class="tag gold">bio & œuvres</span>' : '<span class="tag purple">à enrichir</span>') +
+        (authorLangTag(a) !== 'other' ? '<span class="tag purple">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
         (a.works && a.works.length ? '<span class="tag gold">✒︎ ' + a.works.length + ' recueil(s)</span>' : '') +
         (a.owned && a.owned.length ? '<span class="tag purple">✓ ' + a.owned.length + ' possédée(s)</span>' : '') +
       '</div>';
@@ -416,6 +434,7 @@ $('btn-add').addEventListener('click', () => {
 
 $('in-filter').addEventListener('input', renderLibrary);
 $('in-sort').addEventListener('change', renderLibrary);
+$('in-lang').addEventListener('change', renderLibrary);
 
 /* ================= Export / Import ================= */
 
@@ -993,6 +1012,7 @@ async function enrichAuthor(id) {
             if (alt.summary.content_urls && alt.summary.content_urls.desktop) a.wikiUrl = alt.summary.content_urls.desktop.page;
             a.wikiTitle = alt.title;
             a.enrichLang = alt.lang;
+            if (alt.lang === 'ar' && !a.langNote) a.langNote = 'ar';
             usedFallbackBio = true;
           }
         }
@@ -1455,7 +1475,7 @@ async function bnfStepOnce(state) {
     const rows = await bnfPoetsDeathYear(y);
     let added = 0;
     for (const r of rows) {
-      if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark })) { discover.found++; added++; }
+      if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark, langNote: 'fr' })) { discover.found++; added++; }
     }
     return { label, added, ratio };
   }
@@ -1468,7 +1488,7 @@ async function bnfStepOnce(state) {
     const rows = await bnfPoetsBirthYear(y);
     let added = 0;
     for (const r of rows) {
-      if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark })) { discover.found++; added++; }
+      if (addSuggestion(r.name, null, 'BnF — notice de poète', { birth: r.birth, death: r.death, bnfArk: r.ark, langNote: 'fr' })) { discover.found++; added++; }
     }
     return { label, added, ratio };
   }
@@ -1479,7 +1499,7 @@ async function bnfStepOnce(state) {
   const rows = await bnfPoetsNoDates(state.offset);
   let added = 0;
   for (const r of rows) {
-    if (addSuggestion(r.name, null, 'BnF — notice de poète', { bnfArk: r.ark })) { discover.found++; added++; }
+    if (addSuggestion(r.name, null, 'BnF — notice de poète', { bnfArk: r.ark, langNote: 'fr' })) { discover.found++; added++; }
   }
   return { label, added, ratio };
 }
@@ -1566,6 +1586,7 @@ function wdContinuousCfg() {
     pointerKey: 'poesie_xxe_wd_year',
     first: WD_FIRST_YEAR,
     last: WD_LAST_YEAR,
+    extras: { langNote: 'fr' },
     sources: [
       {
         fn: wikidataPoetsBorn,
@@ -1588,6 +1609,7 @@ function wdFrenchNatCfg() {
     pointerKey: 'poesie_xxe_wd_frnat_year',
     first: WD_FIRST_YEAR,
     last: WD_LAST_YEAR,
+    extras: { langNote: 'fr' },
     sources: [
       {
         fn: wikidataPoetsFrenchNat,
