@@ -215,14 +215,15 @@
   <section class="view" id="view-discover">
     <h2 class="sub">Recherche d'auteurs — en arrière-plan</h2>
     <div class="card">
-      <label class="fl" for="in-category">Parcourir une catégorie Wikipédia de poètes</label>
+      <label class="fl" for="in-category">Source de découverte</label>
       <select id="in-category">
-        <option value="Catégorie:Poète français du XXe siècle">Poètes français du XXe siècle</option>
-        <option value="Catégorie:Poète de langue française">Poètes de langue française</option>
-        <option value="Catégorie:Poète français du XIXe siècle">Poètes français du XIXe siècle</option>
-        <option value="Catégorie:Poète français">Poètes français (toutes époques)</option>
+        <option value="Catégorie:Poète français du XXe siècle">Poètes français du XXe siècle (catégorie Wikipédia)</option>
+        <option value="Catégorie:Poète de langue française">Poètes de langue française (catégorie Wikipédia)</option>
+        <option value="Catégorie:Poète français du XIXe siècle">Poètes français du XIXe siècle (catégorie Wikipédia)</option>
+        <option value="Catégorie:Poète français">Poètes français — toutes époques (catégorie Wikipédia)</option>
+        <option value="wikidata:continuous">Tous les poètes du monde — élargissement continu (Wikidata)</option>
       </select>
-      <label class="fl" for="in-custom-cat">…ou une catégorie personnalisée</label>
+      <label class="fl" for="in-custom-cat">…ou une catégorie Wikipédia personnalisée</label>
       <input type="text" id="in-custom-cat" placeholder="Catégorie:…">
       <div class="btn-col">
         <button class="btn" id="btn-discover">✦ Lancer la recherche en arrière-plan</button>
@@ -233,8 +234,12 @@
         <div class="progress-text" id="discover-text"></div>
       </div>
       <p style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
-        La recherche parcourt la catégorie page par page, écarte les auteurs déjà dans votre base
-        et dépose les autres dans les suggestions ci-dessous. Vous pouvez changer d'onglet pendant ce temps.
+        La recherche parcourt la source choisie : pour une catégorie Wikipédia, les pages
+        puis les sous-catégories ; pour le mode continu, la base Wikidata de tous les poètes
+        possédant un article Wikipédia francophone, année de naissance après année de
+        naissance, aussi longtemps que vous laissez tourner. Les auteurs déjà dans votre base
+        sont écartés, les autres arrivent dans les suggestions ci-dessous. Vous pouvez changer
+        d'onglet ou fermer la fiche pendant ce temps ; le bouton ■ arrête la recherche.
       </p>
     </div>
 
@@ -245,6 +250,7 @@
     </div>
 
     <h2 class="sub">Suggestions à valider <span id="pending-count" style="font-family:sans-serif;font-size:12px"></span></h2>
+    <input type="text" id="in-suggestion-filter" placeholder="Rechercher parmi les suggestions…" style="margin-bottom:10px">
     <div id="suggestion-list"></div>
     <div class="btn-col hidden" id="btn-clear-pending-wrap">
       <button class="btn danger" id="btn-clear-pending">Tout ignorer</button>
@@ -716,21 +722,88 @@ async function wikiCategoryMembers(category) {
   return members;
 }
 
-function addSuggestion(fullName, wikiTitle, source) {
+function addSuggestion(fullName, wikiTitle, source, extras) {
+  fullName = String(fullName || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (!fullName) return false;
   if (findExisting(fullName) || (wikiTitle && db.authors.some(a => a.wikiTitle === wikiTitle))) return false;
   const parts = fullName.split(/\s+/);
   const last = parts.length > 1 ? parts[parts.length - 1] : '';
   const first = parts.length > 1 ? parts.slice(0, -1).join(' ') : fullName;
-  db.authors.push({
+  const entry = {
     id: uid(), first, last, fullName, wikiTitle: wikiTitle || null,
     status: 'pending', source: source || 'découverte', addedAt: Date.now()
-  });
-  return true;
+  };
+  db.authors.push(Object.assign(entry, extras || {}));
+  return entry;
+}
+
+async function wikiCategorySubcats(category) {
+  const url = 'https://fr.wikipedia.org/w/api.php?action=query&list=categorymembers&format=json&origin=*' +
+    '&cmtitle=' + encodeURIComponent(category) + '&cmtype=subcat&cmlimit=50';
+  const data = await apiJSON(url);
+  return (data.query.categorymembers || []).map(m => m.title);
+}
+
+async function wikidataPoetsBorn(year) {
+  const query =
+    'SELECT ?item ?label WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' ?article schema:about ?item ; schema:isPartOf <https://fr.wikipedia.org/> .' +
+    ' ?item rdfs:label ?label .' +
+    ' FILTER(LANG(?label) = "fr")' +
+    '} LIMIT 60';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = (b.item && b.item.value || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    if (qid && label) out.push({ qid, label });
+  }
+  return out;
 }
 
 function setDiscoverProgress(text, ratio) {
   $('discover-text').textContent = text;
   $('discover-bar').style.width = Math.round((ratio || 0) * 100) + '%';
+}
+
+const WD_FIRST_YEAR = 1830;
+const WD_LAST_YEAR = 2005;
+
+async function runDiscoverWikidata() {
+  let year = parseInt(localStorage.getItem('poesie_xxe_wd_year') || WD_FIRST_YEAR, 10);
+  if (isNaN(year) || year < WD_FIRST_YEAR || year > WD_LAST_YEAR) year = WD_FIRST_YEAR;
+  try {
+    while (!discover.stop) {
+      const y = year;
+      year = year >= WD_LAST_YEAR ? WD_FIRST_YEAR : year + 1;
+      localStorage.setItem('poesie_xxe_wd_year', String(year));
+      setDiscoverProgress('Wikidata : poètes nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)',
+        (y - WD_FIRST_YEAR) / (WD_LAST_YEAR - WD_FIRST_YEAR));
+      let rows = [];
+      try {
+        rows = await wikidataPoetsBorn(y);
+      } catch (err) {
+        setDiscoverProgress('Wikidata : erreur (' + err.message + '), reprise dans 5 s…', 0);
+        await new Promise(r => setTimeout(r, 5000));
+        continue;
+      }
+      for (const row of rows) {
+        if (discover.stop) break;
+        if (addSuggestion(row.label, null, 'Wikidata — poètes nés en ' + y, { wikidataId: row.qid })) discover.found++;
+      }
+      save();
+      renderSuggestions();
+      setDiscoverProgress('Wikidata : ' + rows.length + ' poète(s) nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)',
+        (y - WD_FIRST_YEAR) / (WD_LAST_YEAR - WD_FIRST_YEAR));
+      await new Promise(r => setTimeout(r, rows.length ? 1200 : 300));
+    }
+    setDiscoverProgress('Recherche continue arrêtée — ' + discover.found + ' suggestion(s) nouvelle(s). Elle reprendra où elle s\'est arrêtée.', 1);
+  } catch (err) {
+    console.warn(err);
+    setDiscoverProgress('Erreur : ' + err.message, 0);
+  }
 }
 
 async function runDiscover() {
@@ -743,6 +816,10 @@ async function runDiscover() {
   $('btn-stop').classList.remove('hidden');
   $('discover-progress').classList.add('on');
   try {
+    if (category === 'wikidata:continuous') {
+      await runDiscoverWikidata();
+      return;
+    }
     setDiscoverProgress('Consultation de « ' + category.replace(/^Catégorie:/, '') + ' »…', 0);
     const members = await wikiCategoryMembers(category);
     if (discover.stop) { setDiscoverProgress('Recherche arrêtée.', 1); return; }
@@ -756,16 +833,37 @@ async function runDiscover() {
       for (const title of slice) {
         discover.done++;
         if (findExisting(title)) continue;
-        if (addSuggestion(title.replace(/\s*\([^)]*\)\s*$/, ''), title, category.replace(/^Catégorie:/, ''))) discover.found++;
+        if (addSuggestion(title, title, category.replace(/^Catégorie:/, ''))) discover.found++;
       }
       setDiscoverProgress(discover.done + ' / ' + discover.total + ' pages parcourues — ' + discover.found + ' suggestion(s)', discover.done / discover.total);
       save();
       renderSuggestions();
       await new Promise(r => setTimeout(r, 350));
     }
+    if (!discover.stop) {
+      const subcats = await wikiCategorySubcats(category);
+      setDiscoverProgress('Élargissement : ' + subcats.length + ' sous-catégorie(s)…', 1);
+      let processed = 0;
+      for (const sub of subcats) {
+        if (discover.stop) break;
+        if (processed >= 30) break;
+        processed++;
+        const subs = await wikiCategoryMembers(sub);
+        for (const title of subs) {
+          discover.done++;
+          if (findExisting(title)) continue;
+          if (addSuggestion(title, title, sub.replace(/^Catégorie:/, ''))) discover.found++;
+        }
+        setDiscoverProgress('Sous-catégories : ' + processed + ' / ' + subcats.length + ' — ' + discover.found + ' suggestion(s)',
+          discover.total ? Math.min(1, discover.done / Math.max(discover.total, discover.done)) : 1);
+        save();
+        renderSuggestions();
+        await new Promise(r => setTimeout(r, 350));
+      }
+    }
     setDiscoverProgress(discover.stop
-      ? 'Arrêtée à ' + discover.done + ' / ' + discover.total + '.'
-      : 'Terminée : ' + discover.found + ' nouvel(s) auteur(s) proposé(s).', 1);
+      ? 'Arrêtée : ' + discover.found + ' suggestion(s) nouvelle(s).'
+      : 'Terminée (pages + sous-catégories) : ' + discover.found + ' nouvel(s) auteur(s) proposé(s).', 1);
   } catch (err) {
     console.warn(err);
     setDiscoverProgress('Erreur : ' + err.message, 0);
@@ -810,13 +908,31 @@ $('btn-name-search').addEventListener('click', async () => {
 
 /* ================= Suggestions à valider ================= */
 
+function suggestionFilterValue() {
+  const input = $('in-suggestion-filter');
+  return input ? input.value.trim().toLowerCase() : '';
+}
+
+function suggestionMatches(a, filter) {
+  if (!filter) return true;
+  return (authorName(a) || '').toLowerCase().includes(filter) ||
+    (a.fullName || '').toLowerCase().includes(filter) ||
+    (a.wikiTitle || '').toLowerCase().replace(/_/g, ' ').includes(filter) ||
+    (a.source || '').toLowerCase().includes(filter);
+}
+
 function renderSuggestions() {
   const list = $('suggestion-list');
-  const pend = pendingAuthors();
+  const filter = suggestionFilterValue();
+  const allPending = pendingAuthors();
+  const pend = allPending.filter(a => suggestionMatches(a, filter));
   list.innerHTML = '';
-  if (!pend.length) {
+  if (!allPending.length) {
     list.innerHTML = '<div class="empty">Aucune suggestion en attente. Lancez une recherche ci-dessus.</div>';
+  } else if (!pend.length) {
+    list.innerHTML = '<div class="empty">Aucune suggestion ne correspond à « ' + esc(filter) + ' » (' + allPending.length + ' en attente au total).</div>';
   }
+  $('pending-count').textContent = filter && allPending.length ? pend.length + ' / ' + allPending.length : '';
   for (const a of pend) {
     const el = document.createElement('div');
     el.className = 'card suggestion';
@@ -864,12 +980,19 @@ function updatePendingBadge() {
   badge.classList.toggle('hidden', !n);
 }
 
+$('in-suggestion-filter').addEventListener('input', renderSuggestions);
+
 $('btn-clear-pending').addEventListener('click', () => {
-  if (!confirm('Ignorer toutes les suggestions en attente ?')) return;
-  db.authors = db.authors.filter(a => a.status !== 'pending');
+  const filter = suggestionFilterValue();
+  const targets = pendingAuthors().filter(a => suggestionMatches(a, filter));
+  if (!targets.length) return;
+  const scope = filter ? 'les ' + targets.length + ' suggestion(s) affichée(s)' : 'toutes les suggestions en attente (' + targets.length + ')';
+  if (!confirm('Ignorer ' + scope + ' ?')) return;
+  const ids = new Set(targets.map(a => a.id));
+  db.authors = db.authors.filter(a => !ids.has(a.id));
   save();
   renderSuggestions();
-  toast('Suggestions ignorées.');
+  toast(targets.length + ' suggestion(s) ignorée(s).');
 });
 
 /* ================= Utilitaires ================= */
