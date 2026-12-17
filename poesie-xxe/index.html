@@ -356,7 +356,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v19';
+const APP_VERSION = 'v20';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -1228,10 +1228,10 @@ async function wikidataFacts(qid) {
 function cleanWorkText(s) {
   s = String(s).replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ')
     .replace(/^[\s•·*—–-]+/, '').trim();
-  if (s.length < 3 || s.length > 160) return '';
+  if (s.length > 160) return '';
   if (/^(↑|←|erreur de référence|modifier|annexes?)/i.test(s)) return '';
   if (/^((19|20)\d{2}|[ivxlcdm]+)$/i.test(s)) return '';
-  if (!/[a-zà-ÿ]{3,}/i.test(s)) return '';
+  if (!/[a-zà-ÿ]/i.test(s)) return '';
   return s;
 }
 
