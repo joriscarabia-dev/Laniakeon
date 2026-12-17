@@ -86,6 +86,47 @@ public class BackgroundServicePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void requestBatteryExemption(PluginCall call) {
+        try {
+            Activity activity = getActivity();
+            Context ctx = getContext();
+            if (activity == null || ctx == null) {
+                call.resolve();
+                return;
+            }
+            Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            i.setData(android.net.Uri.parse("package:" + ctx.getPackageName()));
+            try {
+                activity.startActivity(i);
+            } catch (Exception e) {
+                try {
+                    activity.startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        try {
+            Activity activity = getActivity();
+            Context ctx = getContext();
+            if (activity == null || ctx == null) {
+                call.resolve();
+                return;
+            }
+            Intent i = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            i.putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.getPackageName());
+            activity.startActivity(i);
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void update(PluginCall call) {
         String text = call.getString("text", "");
         if (text == null || text.length() == 0) {

@@ -18,6 +18,7 @@ perms = [
     'android.permission.FOREGROUND_SERVICE_DATA_SYNC',
     'android.permission.WAKE_LOCK',
     'android.permission.POST_NOTIFICATIONS',
+    'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
 ]
 ins = ''.join('<uses-permission android:name="%s" />\n    ' % p for p in perms if p not in s)
 if ins:

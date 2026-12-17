@@ -323,6 +323,17 @@
         <div class="progress-bar"><div id="discover-bar"></div></div>
         <div class="progress-text" id="discover-text"></div>
       </div>
+      <div class="card" style="margin-top:12px">
+        <label class="fl">Arrière-plan garanti — écran éteint ou autre appli ouverte</label>
+        <div class="btn-col">
+          <button class="btn secondary" id="btn-bg-battery">🔋 Autoriser l'arrière-plan (batterie)</button>
+          <button class="btn secondary" id="btn-bg-notif">🔔 Activer les notifications de progression</button>
+        </div>
+        <p style="font-size:12px;color:var(--ink-dim);margin:8px 0 0;font-style:italic">
+          Samsung : Paramètres → Batterie → Limites d'utilisation en arrière-plan → retirez l'app des applications en veille.
+          Les deux boutons ouvrent directement les réglages système ; acceptez les demandes.
+        </p>
+      </div>
       <p style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
         Sources dédiées aux poètes français et francophones du XXe siècle. Pour une
         catégorie Wikipédia, les pages puis les sous-catégories sur deux niveaux ; pour les
@@ -395,7 +406,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v35';
+const APP_VERSION = 'v36';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -2131,7 +2142,7 @@ async function reanalyzeWorks(id) {
   try {
     toast('Ré-analyse des œuvres de ' + authorName(a) + '…');
     if (!a.wikidataId) {
-      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId]]) {
+      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId], ['P244', a.locId], ['P227', a.gndId]]) {
         if (!val) continue;
         try {
           const clean = String(val).replace(/[\s-]/g, '');
@@ -2185,7 +2196,7 @@ async function enrichAuthor(id) {
     if (aborted()) return;
     if (!results.length && a.wikidataId) facts = await wikidataFactsSafe(a.wikidataId);
     if (!results.length && !facts) {
-      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId]]) {
+      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId], ['P244', a.locId], ['P227', a.gndId]]) {
         if (!val) continue;
         try {
           const clean = String(val).replace(/[\s-]/g, '');
@@ -3259,6 +3270,20 @@ document.addEventListener('visibilitychange', () => {
   } else if (discover.running || auto.running || batchRunning) {
     bgKeepStart('Recherche en arrière-plan...');
   }
+});
+
+function bgPlugin() {
+  return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
+}
+$('btn-bg-battery').addEventListener('click', () => {
+  const p = bgPlugin();
+  if (p && p.requestBatteryExemption) p.requestBatteryExemption();
+  else toast('Disponible dans l\u2019application Android.');
+});
+$('btn-bg-notif').addEventListener('click', () => {
+  const p = bgPlugin();
+  if (p && p.openNotificationSettings) p.openNotificationSettings();
+  else toast('Disponible dans l\u2019application Android.');
 });
 window.addEventListener('load', updateResumeButton);
 
