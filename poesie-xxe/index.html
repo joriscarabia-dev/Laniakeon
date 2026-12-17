@@ -106,6 +106,12 @@
   .btn-col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 
   .author-card { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  main::-webkit-scrollbar { width: 14px; }
+  main::-webkit-scrollbar-track { background: rgba(122,162,255,.06); }
+  main::-webkit-scrollbar-thumb {
+    background: rgba(122,162,255,.45); border-radius: 8px;
+    border: 3px solid transparent; background-clip: padding-box;
+  }
   #alpha-rail {
     position: fixed; right: 1px; top: 50%; transform: translateY(-50%);
     display: flex; flex-direction: column; align-items: center;
@@ -389,7 +395,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v34';
+const APP_VERSION = 'v35';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -684,9 +690,8 @@ function renderLibrary() {
         '<div class="meta">' +
           '<div class="name">' + esc(displayName(a)) + '</div>' +
           '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
-          (a.enrichedAt ? '<span class="tag gold">bio & \u0153uvres</span>' : '<span class="tag purple">\u00e0 enrichir</span>') +
           (nat ? '<span class="tag gold" title="Nationalit\u00e9 : ' + esc(nat.name) + '">' + nat.flag + '</span>' : '') +
-          (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'langue AR' : 'langue FR') + '</span>' : '') +
+          (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
         '</div>' +
