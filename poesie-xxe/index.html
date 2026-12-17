@@ -362,26 +362,87 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v28';
+const APP_VERSION = 'v29';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
-let db = load();
+let db = { authors: [] };
 let detailId = null;
 let enrichBusy = false;
 
 const discover = { running: false, stop: false, total: 0, done: 0, found: 0 };
 
-function load() {
-  try {
-    const raw = localStorage.getItem(STORE_KEY);
-    if (raw) {
-      const d = JSON.parse(raw);
-      if (Array.isArray(d.authors)) return d;
-    }
-  } catch (e) { console.warn('Base illisible, nouvelle base', e); }
-  return { authors: [] };
+let storageMode = 'idb';
+
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('poesie-xxe', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('kv'); };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error || new Error('IndexedDB indisponible'));
+  });
 }
-function save() { localStorage.setItem(STORE_KEY, JSON.stringify(db)); }
+async function idbSet(key, val) {
+  const idb = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const tx = idb.transaction('kv', 'readwrite');
+    tx.objectStore('kv').put(val, key);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error('écriture impossible'));
+  });
+}
+async function idbGet(key) {
+  const idb = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const req = idb.transaction('kv', 'readonly').objectStore('kv').get(key);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('lecture impossible'));
+  });
+}
+
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    if (storageMode === 'ls') {
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { console.warn('Stockage plein', e); }
+    } else {
+      idbSet('base', db).catch(e => console.warn('Sauvegarde locale impossible', e));
+    }
+  }, 250);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'hidden') return;
+  clearTimeout(saveTimer);
+  if (storageMode === 'ls') { try { localStorage.setItem(STORE_KEY, JSON.stringify(db)); } catch (e) { /* plein */ } }
+  else idbSet('base', db).catch(() => { /* rien de plus */ });
+});
+
+async function initStorage() {
+  try {
+    const stored = await idbGet('base');
+    if (stored && Array.isArray(stored.authors)) {
+      db = stored;
+    } else {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.authors)) db = d;
+      }
+      await idbSet('base', db);
+    }
+    localStorage.removeItem(STORE_KEY);
+  } catch (e) {
+    console.warn('IndexedDB indisponible — repli sur localStorage', e);
+    storageMode = 'ls';
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        const d = JSON.parse(raw);
+        if (Array.isArray(d.authors)) db = d;
+      }
+    } catch (e2) { console.warn('Base illisible, nouvelle base', e2); }
+  }
+}
 function uid() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
 function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
@@ -629,6 +690,7 @@ $('btn-enrich-all').addEventListener('click', async () => {
   btn.innerHTML = '☕ Enrichir toute la base (bios & œuvres)';
   renderLibrary();
   toast(batchStop ? 'Enrichissement interrompu.' : 'Enrichissement de la base terminé.');
+  if (!batchStop) ghAutoSave();
 });
 
 $('btn-reanalyze-all').addEventListener('click', async () => {
@@ -660,6 +722,7 @@ $('btn-reanalyze-all').addEventListener('click', async () => {
   bgKeepStop();
   btn.innerHTML = '⟳ Ré-analyser toutes les œuvres (filtres actuels)';
   toast(batchStop ? 'Ré-analyse interrompue.' : done + ' fiche(s) ré-analysée(s).');
+  if (!batchStop) ghAutoSave();
 });
 
 $('btn-export').addEventListener('click', async () => {
@@ -924,12 +987,16 @@ function b64ToUtf8(b64) {
   return decodeURIComponent(escape(atob(b64.replace(/\n/g, ''))));
 }
 
-$('btn-gh-save').addEventListener('click', async () => {
+let ghPushBusy = false;
+async function ghSaveToGitHub(silent) {
   const c = ghCfg();
-  if (!c.token) { toast('Renseignez d\u2019abord votre jeton GitHub (PAT).'); return; }
+  if (!c.token || ghPushBusy) return false;
+  ghPushBusy = true;
   const btn = $('btn-gh-save');
-  btn.disabled = true;
-  ghStatus('Enregistrement en cours\u2026');
+  if (!silent) {
+    btn.disabled = true;
+    ghStatus('Enregistrement en cours\u2026');
+  }
   const base = 'https://api.github.com/repos/' + c.repo + '/git/';
   const jsonHeaders = () => Object.assign({ 'Content-Type': 'application/json' }, ghHeaders());
   try {
@@ -961,14 +1028,29 @@ $('btn-gh-save').addEventListener('click', async () => {
     localStorage.setItem('poesie_xxe_gh_sig', ghSignature());
     localStorage.setItem('poesie_xxe_gh_sync_commit', newCommit);
     ghStatus('Enregistr\u00e9 sur GitHub le ' + when + ' (' + db.authors.length + ' auteur(s)).');
-    toast('Base enregistr\u00e9e sur GitHub \u2014 nouvelle version dans le d\u00e9p\u00f4t.');
+    if (!silent) toast('Base enregistr\u00e9e sur GitHub \u2014 nouvelle version dans le d\u00e9p\u00f4t.');
+    return true;
   } catch (err) {
     ghStatus('\u00c9chec de l\u2019enregistrement : ' + err.message);
     toast('Erreur GitHub : ' + err.message);
+    return false;
   } finally {
-    btn.disabled = false;
+    ghPushBusy = false;
+    if (!silent) btn.disabled = false;
   }
+}
+
+$('btn-gh-save').addEventListener('click', async () => {
+  if (!ghCfg().token) { toast('Renseignez d\u2019abord votre jeton GitHub (PAT).'); return; }
+  await ghSaveToGitHub(false);
 });
+
+let ghAutoSaveTimer = null;
+function ghAutoSave() {
+  if (!ghPinMem || !ghCfg().token) return;
+  clearTimeout(ghAutoSaveTimer);
+  ghAutoSaveTimer = setTimeout(() => ghSaveToGitHub(true), 1500);
+}
 
 $('btn-gh-load').addEventListener('click', async () => {
   const c = ghCfg();
@@ -2612,6 +2694,7 @@ async function runDiscover(forceCategory) {
     clearRunFlag();
     releaseWakeLock();
     bgKeepStop();
+    if (!discover.stop) ghAutoSave();
     $('btn-discover').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
@@ -2699,6 +2782,7 @@ async function runAutoPilot() {
     clearRunFlag();
     releaseWakeLock();
     bgKeepStop();
+    if (!discover.stop) ghAutoSave();
     $('btn-autopilot').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
@@ -2902,15 +2986,18 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   });
 }
 
-renderLibrary();
-renderSuggestions();
-ghInitInputs();
-autoSyncFromGitHub();
-(function () {
-  const r = savedRun();
-  if (r && !discover.running && !auto.running && !batchRunning) {
-    setTimeout(() => toast('Recherche interrompue à la fermeture — bouton ▶ Reprendre disponible dans Découvrir.', 4500), 800);
-  }
+(async () => {
+  await initStorage();
+  renderLibrary();
+  renderSuggestions();
+  ghInitInputs();
+  autoSyncFromGitHub();
+  (function () {
+    const r = savedRun();
+    if (r && !discover.running && !auto.running && !batchRunning) {
+      setTimeout(() => toast('Recherche interrompue à la fermeture — bouton ▶ Reprendre disponible dans Découvrir.', 4500), 800);
+    }
+  })();
 })();
 </script>
 </body>
