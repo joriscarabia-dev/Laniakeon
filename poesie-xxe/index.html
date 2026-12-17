@@ -240,17 +240,21 @@
     </div>
 
     <h2 class="sub">Sauvegarde GitHub (versions de la base)</h2>
-    <div class="card">
+    <div class="btn-col">
+      <button class="btn secondary" id="btn-gh-unlock">🔒 Déverrouiller la sauvegarde (administrateur)</button>
+    </div>
+    <div class="card" id="gh-card" style="display:none">
       <label class="fl" for="in-gh-repo">Dépôt et fichier de sauvegarde — chaque enregistrement crée une version (commit)</label>
       <div class="row">
         <input type="text" id="in-gh-repo" placeholder="joriscarabia-dev/Laniakeon">
         <input type="text" id="in-gh-path" placeholder="poesie-xxe/data/base.json">
       </div>
-      <label class="fl" for="in-gh-token">Jeton d'accès personnel (PAT) — reste sur votre appareil, jamais exporté. Créez un jeton « fin » limité à ce dépôt, permission Contents : lecture et écriture.</label>
+      <label class="fl" for="in-gh-token">Jeton d'accès personnel (PAT) — chiffré sur l'appareil avec votre code, jamais exporté. Créez un jeton « fin » limité à ce dépôt, permission Contents : lecture et écriture.</label>
       <input type="password" id="in-gh-token" placeholder="github_pat_… ou ghp_…" autocomplete="off">
       <div class="row" style="margin-top:10px">
         <button class="btn secondary" id="btn-gh-save">☁ Enregistrer ma base sur GitHub</button>
         <button class="btn secondary" id="btn-gh-load">↻ Restaurer la base publiée</button>
+        <button class="btn danger small" id="btn-gh-lock">🔒 Re-verrouiller</button>
       </div>
       <div id="gh-status" style="font-size:12px;color:var(--ink-dim);font-style:italic;margin-top:6px"></div>
     </div>
@@ -352,7 +356,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v18';
+const APP_VERSION = 'v19';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -728,12 +732,88 @@ $('in-import').addEventListener('change', e => {
 
 /* ================= Sauvegarde GitHub ================= */
 
+let ghPinMem = null;
+let ghTokenMem = null;
+
 function ghCfg() {
   return {
     repo: (localStorage.getItem('poesie_xxe_gh_repo') || 'joriscarabia-dev/Laniakeon').trim(),
     path: (localStorage.getItem('poesie_xxe_gh_path') || 'poesie-xxe/data/base.json').trim(),
-    token: (localStorage.getItem('poesie_xxe_gh_token') || '').trim()
+    token: (ghTokenMem || localStorage.getItem('poesie_xxe_gh_token') || '').trim()
   };
+}
+
+async function ghKey(pin) {
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('poesie-xxe:' + pin));
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+async function ghEncrypt(pin, text) {
+  const key = await ghKey(pin);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const enc = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(text)));
+  const b = u => btoa(Array.from(u).map(c => String.fromCharCode(c)).join(''));
+  return b(iv) + ':' + b(enc);
+}
+
+async function ghDecrypt(pin, blob) {
+  try {
+    const key = await ghKey(pin);
+    const u = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    const ivb = blob.slice(0, blob.indexOf(':'));
+    const datab = blob.slice(blob.indexOf(':') + 1);
+    const dec = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u(ivb) }, key, u(datab));
+    return new TextDecoder().decode(dec);
+  } catch (e) {
+    return null;
+  }
+}
+
+function ghLock() {
+  ghPinMem = null;
+  ghTokenMem = null;
+  $('gh-card').style.display = 'none';
+  $('btn-gh-unlock').classList.remove('hidden');
+  $('in-gh-token').value = '';
+}
+
+async function ghUnlock() {
+  const stored = localStorage.getItem('poesie_xxe_gh_pin');
+  const pin = prompt(stored
+    ? 'Code de sauvegarde de l\u2019administrateur :'
+    : 'Premi\u00e8re utilisation \u2014 choisissez un code de sauvegarde (4 caract\u00e8res minimum). Il prot\u00e9gera l\u2019acc\u00e8s \u00e0 l\u2019\u00e9criture sur GitHub :');
+  if (!pin) return;
+  const h = await ghKey('pin:' + pin);
+  const hh = Array.from(new Uint8Array(h)).map(b => b.toString(16).padStart(2, '0')).join('');
+  if (!stored) {
+    const pin2 = prompt('Confirmez le code :');
+    if (!pin2) return;
+    const h2 = await ghKey('pin:' + pin2);
+    const hh2 = Array.from(new Uint8Array(h2)).map(b => b.toString(16).padStart(2, '0')).join('');
+    if (hh2 !== hh) { toast('Codes diff\u00e9rents \u2014 rien n\u2019est modifi\u00e9.'); return; }
+    localStorage.setItem('poesie_xxe_gh_pin', hh);
+  } else if (hh !== stored) {
+    toast('Code incorrect.');
+    return;
+  }
+  ghPinMem = pin;
+  const encTok = localStorage.getItem('poesie_xxe_gh_tok_enc');
+  if (encTok) {
+    ghTokenMem = await ghDecrypt(pin, encTok);
+    if (ghTokenMem === null) {
+      toast('Jeton illisible avec ce code \u2014 ressaisissez votre PAT.');
+      ghTokenMem = '';
+    }
+  } else if (localStorage.getItem('poesie_xxe_gh_token')) {
+    ghTokenMem = localStorage.getItem('poesie_xxe_gh_token').trim();
+    localStorage.setItem('poesie_xxe_gh_tok_enc', await ghEncrypt(pin, ghTokenMem));
+    localStorage.removeItem('poesie_xxe_gh_token');
+  }
+  $('gh-card').style.display = '';
+  $('btn-gh-unlock').classList.add('hidden');
+  if (ghTokenMem) $('in-gh-token').placeholder = 'jeton m\u00e9moris\u00e9 (chiffr\u00e9) \u2014 laisser tel quel ou remplacer';
+  ghInitInputs();
+  toast('Sauvegarde d\u00e9verrouill\u00e9e.');
 }
 
 function ghStatus(text) {
@@ -770,13 +850,25 @@ function ghInitInputs() {
   const c = ghCfg();
   $('in-gh-repo').value = c.repo;
   $('in-gh-path').value = c.path;
-  $('in-gh-token').value = c.token;
+  $('in-gh-token').value = '';
+  if (ghTokenMem) $('in-gh-token').placeholder = 'jeton m\u00e9moris\u00e9 (chiffr\u00e9) \u2014 laisser tel quel ou remplacer';
   ghRefreshStatus();
 }
 
 $('in-gh-repo').addEventListener('change', () => { localStorage.setItem('poesie_xxe_gh_repo', $('in-gh-repo').value.trim()); });
 $('in-gh-path').addEventListener('change', () => { localStorage.setItem('poesie_xxe_gh_path', $('in-gh-path').value.trim()); });
-$('in-gh-token').addEventListener('change', () => { localStorage.setItem('poesie_xxe_gh_token', $('in-gh-token').value.trim()); toast('Jeton m\u00e9moris\u00e9 sur cet appareil uniquement.'); });
+$('in-gh-token').addEventListener('change', async () => {
+  const v = $('in-gh-token').value.trim();
+  if (!ghPinMem) { toast('D\u00e9verrouillez d\u2019abord la sauvegarde avec votre code.'); $('in-gh-token').value = ''; return; }
+  if (!v) { localStorage.removeItem('poesie_xxe_gh_tok_enc'); ghTokenMem = null; toast('Jeton effac\u00e9.'); return; }
+  ghTokenMem = v;
+  localStorage.setItem('poesie_xxe_gh_tok_enc', await ghEncrypt(ghPinMem, v));
+  $('in-gh-token').value = '';
+  $('in-gh-token').placeholder = 'jeton m\u00e9moris\u00e9 (chiffr\u00e9)';
+  toast('Jeton chiffr\u00e9 et m\u00e9moris\u00e9 sur cet appareil uniquement.');
+});
+$('btn-gh-unlock').addEventListener('click', ghUnlock);
+$('btn-gh-lock').addEventListener('click', () => { ghLock(); toast('Sauvegarde verrouill\u00e9e.'); });
 
 function ghHeaders() {
   return { Authorization: 'Bearer ' + ghCfg().token, Accept: 'application/vnd.github+json' };
@@ -1172,12 +1264,13 @@ const REF_SOURCE_RE = /(b[ée]n[ée]zit|grove art|base l[ée]onore|l[ée]onore|k
 const SCULPT_MEDIUM_RE = /(\bstatue\b|\bstatues\b|\bbronze\b|\bmarbre\b|\bpl[âa]tre\b|\bbuste\b|\bbas-relief\b|\bm[ée]daillon\b|\bfresque\b|\baquarelle\b|\bdesin\b|\bdessin\b|\bgravure\b|\bpeinture\b|\bterracotta\b|\bpierre de\b|\bbois polychrome\b)/i;
 
 const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture|\bmesse\b|requiem|op\u00e9ra\b|quatuor|quintette|trio pour|pr\u00e9lude|fugue\b|toccata|passacaille|rhapsodie|s\u00e9r\u00e9nade|divertimento|concertino|oratorio|cantate|nocturne pour|impromptu|bagatelle|intermezzo|po\u00e8me symphonique|suite pour|variations pour|chanson pour|concert pour)/i;
+const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|\u00e9loge de|hommage \u00e0|pendant le si\u00e8ge|souvenirs de|\u00e9tude sur|essai sur)/i;
 const MUSIC_OCC_RE = /(organiste|compositeur|compositrice|pianiste|violoniste|celliste|chef d'orchestre|chanteur|chanteuse|musicien|musicienne|improvisateur|arrangeur|arrangeuse|fl\u00fbtiste|trompettiste|claveciniste|accord\u00e9oniste|guitariste|cantatrice|baryton|t\u00e9nor|soprano|alt0|mezzo)/i;
 const POET_HINT_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|\u00e9crivain|\u00e9crivaine|romancier|romanci\u00e8re|essayiste|dramaturge|poet\b|writer|poems)/i;
 const NON_PERSON_RE = /(commune fran|commune du d\u00e9partement|canton fran|arrondissement|communaut\u00e9 de communes|groupe musical|\balbum\b|extended play|\bfilm\b|s\u00e9rie t\u00e9l\u00e9vis\u00e9e|\u00e9mission de t\u00e9l\u00e9vision|\u00e9glise|ch\u00e2teau|monument historique|\bstade\b|\bprovince\b|district historique|municipality|circonscription \u00e9lectorale|station de m\u00e9tro|gare de)/i;
 const FOREIGN_TITLE_RE = /\b(het|een|te|van|und|der|die|das|the|and|of|di|della)\b/i;
 const BNF_LANG_RE = /fre|fra|dut|nld|ger|eng|ita|spa|por|lat|dan|nor|swe|rus|cat|glg|ron|pol|flem/i;
-const COMPIL_TITLE_RE = /(anthologie|revue|journal|magazine|correspondance|lettres à|choix de (po[eè]mes|textes|pages)|textes choisis|choisis et pr[ée]sent[eé]s|[œo][e]?uvres? compl[èe]tes?|th[ée][âa]tre (complet|choisi)|int[ée]grale|pages choisies|m[ée]langes|traduits du|traduit du|bilingue)/i;
+const COMPIL_TITLE_RE = /(anthologie|revue|journal|magazine|correspondance|lettres à|choix de (po[eè]mes|textes|pages)|textes choisis|choisis et pr[ée]sent[eé]s|[œo][e]?uvres? compl[èe]tes?|th[ée][âa]tre (complet|choisi)|int[ée]grale|pages choisies|m[ée]langes|traduits du|traduit du|bilingue|parnasse contemporain)/i;
 
 function mergeWorks(items, poetryOnly, musicianOnly) {
   const out = [];
@@ -1192,12 +1285,21 @@ function mergeWorks(items, poetryOnly, musicianOnly) {
       if (!langOk(it.lang)) continue;
       if (it.source !== 'manual' && it.verdict !== 'poetic' &&
         (FOREIGN_TITLE_RE.test(title) || WORK_ART_RE.test(title) || COMPIL_TITLE_RE.test(title) ||
-         REF_SOURCE_RE.test(title) || SCULPT_MEDIUM_RE.test(title) || MUSIC_TITLE_RE.test(title))) continue;
+         REF_SOURCE_RE.test(title) || SCULPT_MEDIUM_RE.test(title) || MUSIC_TITLE_RE.test(title) ||
+         PROSE_TITLE_RE.test(title))) continue;
+      if (it.source !== 'manual' && it.verdict === 'poetic' &&
+        (COMPIL_TITLE_RE.test(title) || PROSE_TITLE_RE.test(title) ||
+         /\((?:[^)]*(?:roman|thé[âa]tre|essai|nouvelle|conte|drame|récit|comédie|tragédie)[^)]*)\)/i.test(title))) continue;
       if (/\((?:[^)]*(?:roman|thé[âa]tre|essai|nouvelle|conte|drame|récit|comédie|tragédie)[^)]*)\)/i.test(title)) continue;
     }
     const k = normWorkKey(title);
     if (k && seen.has(k)) continue;
     if (k) seen.add(k);
+    const k2 = k.replace(/\b(1[5-9]\d{2}|20\d{2})\b/g, '#').replace(/\b\d{1,2}\b/g, '#').replace(/\s+/g, ' ').trim();
+    if (k2 && k2 !== k) {
+      if (seen.has(k2)) continue;
+      seen.add(k2);
+    }
     out.push({ title, year: (it && it.year) || null });
   }
   return out.slice(0, 60);
@@ -1288,7 +1390,7 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
       if (parseInt(s.index, 10) <= startIndex || s.toclevel <= start.toclevel) continue;
       const nm = plain(s);
       if (poetryOnlyOn && proseRe.test(nm) && !strongRe.test(nm)) continue;
-      picked.push({ index: parseInt(s.index, 10), name: nm, strong: strongRe.test(nm) });
+      picked.push({ index: parseInt(s.index, 10), name: nm, strong: strongRe.test(nm), prose: /bibliographie/i.test(nm) });
     }
     const works = [];
     for (const sec of picked.slice(0, 12)) {
@@ -1322,7 +1424,7 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
           }
           if (!cleanWorkText(wt)) return;
         }
-        works.push({ title: wt, verdict: sec.strong ? 'poetic' : 'neutral', year: rawYear(raw) });
+        works.push({ title: wt, verdict: sec.strong ? 'poetic' : (sec.prose ? 'prose' : 'neutral'), year: rawYear(raw) });
       });
     }
     return works.filter(w => {
