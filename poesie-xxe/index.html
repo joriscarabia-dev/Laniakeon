@@ -106,6 +106,23 @@
   .btn-col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 
   .author-card { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  #alpha-rail {
+    position: fixed; right: 1px; top: 50%; transform: translateY(-50%);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 4px 2px; z-index: 40; touch-action: none; user-select: none;
+    background: rgba(10,14,24,.55); border-radius: 12px;
+  }
+  #alpha-rail span {
+    font-size: 10.5px; line-height: 1; padding: 1.5px 5px; color: var(--accent,#7aa2ff);
+    font-weight: 600; cursor: pointer;
+  }
+  #alpha-bubble {
+    position: fixed; right: 34px; top: 50%; transform: translateY(-50%);
+    width: 52px; height: 52px; border-radius: 50%; z-index: 41;
+    background: var(--accent,#7aa2ff); color: #0b1020; font-size: 24px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 16px rgba(0,0,0,.45); pointer-events: none;
+  }
   .author-card .avatar {
     width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
     background: var(--card2); border: 1px solid rgba(212,169,78,.4);
@@ -222,15 +239,19 @@
         <option value="other">Autres</option>
       </select>
       <select id="in-sort" style="flex:0 0 auto;width:auto;font-size:14px">
-        <option value="alpha">A → Z</option>
+        <option value="lastname">Nom de famille</option>
+        <option value="alpha">Prénom (A → Z)</option>
         <option value="date">Par date</option>
       </select>
     </div>
     <div class="btn-col" style="margin:0 0 10px">
       <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
       <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
+      <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
     </div>
     <div id="author-list"></div>
+    <div id="alpha-rail" class="hidden"></div>
+    <div id="alpha-bubble" class="hidden"></div>
     <div id="dup-box" class="hidden"></div>
 
     <h2 class="sub">Sauvegarde</h2>
@@ -363,7 +384,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v30';
+const APP_VERSION = 'v31';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -574,21 +595,50 @@ function matchWords(hay, filter) {
   return words.every(w => hay.includes(w));
 }
 
+function familyKey(a) {
+  let n = String(a.last || '').trim();
+  if (!n) {
+    const toks = String(authorName(a)).split(/\s+/).filter(Boolean);
+    n = toks.length ? toks[toks.length - 1] : '';
+  }
+  n = n.replace(/^(de|du|del|della|di|da|dos|das|des|do|la|le|el|al|bin|ibn|ben|van|von|der|den|ter)\s+/i, '');
+  let k = normSearch(n).replace(/^[-' ]+/, '');
+  if (!k) k = normSearch(authorName(a));
+  return k;
+}
+function sortLetter(a, mode) {
+  const k = mode === 'alpha' ? normSearch(displayName(a)) : familyKey(a);
+  if (/^[a-z]/.test(k)) return k[0].toUpperCase();
+  const lat = normSearch(a.nameLatin || displayName(a));
+  if (/^[a-z]/.test(lat)) return lat[0].toUpperCase();
+  return '#';
+}
+
 function renderLibrary() {
   const filter = normSearch($('in-filter').value.trim());
   const langSel = ($('in-lang') || {}).value || 'all';
   const list = $('author-list');
   const lib = libraryAuthors();
+  const sortMode = ($('in-sort') || {}).value || 'lastname';
   const authors = lib
     .filter(a => matchWords(normSearch(displayName(a) + ' ' + authorName(a) + ' ' + (a.nameLatin || '')), filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
     .sort((a, b) => {
-      if (($('in-sort') || {}).value === 'date') {
+      if (sortMode === 'date') {
         const ba = parseInt(a.birth, 10) || 9999, bb = parseInt(b.birth, 10) || 9999;
         if (ba !== bb) return ba - bb;
       }
-      return authorName(a).localeCompare(authorName(b), 'fr');
+      if (sortMode === 'alpha') return authorName(a).localeCompare(authorName(b), 'fr');
+      const ka = familyKey(a), kb = familyKey(b);
+      return ka.localeCompare(kb, 'fr') || authorName(a).localeCompare(authorName(b), 'fr');
     });
+  const letterOf = a => sortLetter(a, sortMode);
+  alphaEntries = [];
+  const seenL = {};
+  for (let i = 0; i < authors.length; i++) {
+    const L = letterOf(authors[i]);
+    if (L && !seenL[L]) { seenL[L] = true; alphaEntries.push({ letter: L, idx: i }); }
+  }
   let html = '';
   if (!authors.length) {
     html = '<div class="empty">' + (filter
@@ -598,7 +648,7 @@ function renderLibrary() {
   for (const a of authors.slice(0, libShown)) {
     const initials = (a.first ? a.first[0] : '') + (a.last ? a.last[0] : '');
     html +=
-      '<div class="card author-card" data-author-id="' + esc(a.id) + '">' +
+      '<div class="card author-card" data-author-id="' + esc(a.id) + '" data-letter="' + esc(letterOf(a)) + '">' +
         '<div class="avatar">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : esc(initials || '?')) + '</div>' +
         '<div class="meta">' +
           '<div class="name">' + esc(displayName(a)) + '</div>' +
@@ -617,6 +667,7 @@ function renderLibrary() {
   list.innerHTML = html;
   const more = $('btn-more-authors');
   if (more) more.addEventListener('click', () => { libShown += LIB_PAGE; renderLibrary(); });
+  renderAlphaRail(sortMode, authors.length);
   $('header-count').textContent = lib.length
     ? lib.length + ' auteur' + (lib.length > 1 ? 's' : '')
     : '';
@@ -638,6 +689,52 @@ function renderLibrary() {
   ghRefreshStatus();
 }
 
+let alphaEntries = [];
+function renderAlphaRail(sortMode, total) {
+  const rail = $('alpha-rail');
+  if (!rail) return;
+  if (sortMode === 'date' || total < 30 || !alphaEntries.length) {
+    rail.classList.add('hidden');
+    rail.innerHTML = '';
+    return;
+  }
+  rail.innerHTML = alphaEntries.map(e => '<span>' + esc(e.letter) + '</span>').join('');
+  rail.classList.remove('hidden');
+}
+function alphaLetterAt(clientY) {
+  if (!alphaEntries.length) return null;
+  const rail = $('alpha-rail');
+  if (!rail || rail.classList.contains('hidden')) return null;
+  const r = rail.getBoundingClientRect();
+  const i = Math.max(0, Math.min(alphaEntries.length - 1,
+    Math.floor((clientY - r.top) / (r.height / alphaEntries.length))));
+  return alphaEntries[i].letter;
+}
+function alphaJump(L) {
+  const bubble = $('alpha-bubble');
+  if (bubble) { bubble.textContent = L; bubble.classList.remove('hidden'); }
+  const entry = alphaEntries.find(e => e.letter === L);
+  if (!entry) return;
+  if (libShown < entry.idx + 1) { libShown = entry.idx + LIB_PAGE; renderLibrary(); }
+  requestAnimationFrame(() => {
+    const el = document.querySelector('#author-list [data-letter="' + L + '"]');
+    if (el) el.scrollIntoView({ block: 'start' });
+  });
+}
+(function initAlphaRail() {
+  const rail = $('alpha-rail');
+  if (!rail) return;
+  let dragging = false;
+  const pick = y => { const L = alphaLetterAt(y); if (L) alphaJump(L); };
+  rail.addEventListener('touchstart', e => { e.preventDefault(); dragging = true; pick(e.touches[0].clientY); }, { passive: false });
+  rail.addEventListener('touchmove', e => { e.preventDefault(); if (dragging) pick(e.touches[0].clientY); }, { passive: false });
+  ['touchend', 'touchcancel'].forEach(ev =>
+    rail.addEventListener(ev, () => { dragging = false; const b = $('alpha-bubble'); if (b) b.classList.add('hidden'); }));
+  rail.addEventListener('mousedown', e => { dragging = true; pick(e.clientY); });
+  rail.addEventListener('mousemove', e => { if (dragging) pick(e.clientY); });
+  document.addEventListener('mouseup', () => { dragging = false; const b = $('alpha-bubble'); if (b) b.classList.add('hidden'); });
+})();
+
 
 
 $('btn-add').addEventListener('click', () => {
@@ -653,7 +750,11 @@ $('btn-add').addEventListener('click', () => {
 });
 
 $('in-filter').addEventListener('input', () => { libShown = LIB_PAGE; renderLibrary(); });
-$('in-sort').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+try { const savedSort = localStorage.getItem('poesie_xxe_sort'); if (savedSort) $('in-sort').value = savedSort; } catch (e) { /* défaut */ }
+$('in-sort').addEventListener('change', () => {
+  try { localStorage.setItem('poesie_xxe_sort', $('in-sort').value); } catch (e) { /* stockage plein */ }
+  libShown = LIB_PAGE; renderLibrary();
+});
 $('in-lang').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
 $('author-list').addEventListener('click', e => {
   const card = e.target.closest('[data-author-id]');
@@ -1114,18 +1215,21 @@ function rememberTombstone(name) {
   catch (e) { /* stockage plein */ }
 }
 
-async function autoSyncFromGitHub() {
+async function autoSyncFromGitHub(verbose) {
   const c = ghCfg();
   try {
     const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main',
       { headers: { Accept: 'application/vnd.github.raw' } });
-    if (!res.ok) return;
+    if (!res.ok) { if (verbose) toast('Mise à jour impossible — dépôt injoignable (' + res.status + ').'); return; }
     const headRes = await fetch('https://api.github.com/repos/' + c.repo + '/commits?path=' +
       encodeURIComponent(c.path) + '&per_page=1', { headers: { Accept: 'application/vnd.github+json' } });
     const remoteSha = headRes.ok ? (await headRes.json())[0].sha : null;
-    if (remoteSha && remoteSha === localStorage.getItem('poesie_xxe_gh_sync_commit')) return;
+    if (remoteSha && remoteSha === localStorage.getItem('poesie_xxe_gh_sync_commit')) {
+      if (verbose) toast('La base est déjà à jour.');
+      return;
+    }
     const parsed = JSON.parse(await res.text());
-    if (!Array.isArray(parsed.authors)) return;
+    if (!Array.isArray(parsed.authors)) { if (verbose) toast('Fichier de base illisible sur GitHub.'); return; }
     const byKey = new Map(db.authors.map(a => [normNameKey(authorName(a)), a]));
     let added = 0, filled = 0;
     for (const raw of parsed.authors) {
@@ -1155,9 +1259,23 @@ async function autoSyncFromGitHub() {
       renderSuggestions();
       updatePendingBadge();
       toast('Synchronisation GitHub : ' + added + ' nouvel(s) auteur(s)' + (filled ? ', ' + filled + ' fiche(s) compl\u00e9t\u00e9e(s)' : '') + '.');
+    } else if (verbose) {
+      toast('La base est d\u00e9j\u00e0 \u00e0 jour.');
     }
-  } catch (e) { /* hors ligne ou d\u00e9p\u00f4t indisponible : silencieux */ }
+  } catch (e) { if (verbose) toast('Mise \u00e0 jour impossible \u2014 hors ligne ou d\u00e9p\u00f4t indisponible.'); }
 }
+
+$('btn-sync-gh').addEventListener('click', async () => {
+  const btn = $('btn-sync-gh');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Mise \u00e0 jour en cours\u2026';
+  try {
+    await autoSyncFromGitHub(true);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '\u21e9 Mettre \u00e0 jour la base de donn\u00e9es (GitHub)';
+  }
+});
 
 /* ================= Fusion des doublons ================= */
 
@@ -2592,6 +2710,10 @@ function bgKeepStart(text) {
     const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
     if (!p) return;
     bgKeepActive = true;
+    bgKeepLastText = '';
+    bgKeepLastAt = 0;
+    bgKeepPending = null;
+    if (bgKeepTimer) { clearTimeout(bgKeepTimer); bgKeepTimer = null; }
     try { if (p.requestNotifications) p.requestNotifications(); } catch (e) { /* optionnel */ }
     p.start({ text: String(text || 'Recherche en cours...') });
   } catch (e) { /* navigateur : non applicable */ }
@@ -2626,7 +2748,7 @@ function bgKeepUpdate(text) {
     } catch (e) { /* navigateur : non applicable */ }
   };
   const elapsed = Date.now() - bgKeepLastAt;
-  if (elapsed >= 1000) fire();
+  if (bgKeepActive || elapsed >= 1000) fire();
   else bgKeepTimer = setTimeout(fire, 1000 - elapsed);
 }
 

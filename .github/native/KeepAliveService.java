@@ -14,11 +14,17 @@ import android.os.PowerManager;
 public class KeepAliveService extends Service {
     private static final String CHANNEL_ID = "poesie_keepalive";
     private static final int NOTIF_ID = 1;
+    private static volatile boolean running = false;
     private PowerManager.WakeLock wakeLock;
+
+    public static boolean isRunning() {
+        return running;
+    }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        running = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) {
@@ -77,6 +83,7 @@ public class KeepAliveService extends Service {
 
     @Override
     public void onDestroy() {
+        running = false;
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }

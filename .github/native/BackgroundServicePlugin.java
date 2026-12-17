@@ -93,7 +93,17 @@ public class BackgroundServicePlugin extends Plugin {
             return;
         }
         try {
-            KeepAliveService.updateText(getContext(), text);
+            if (KeepAliveService.isRunning()) {
+                KeepAliveService.updateText(getContext(), text);
+            } else {
+                Intent i = new Intent(getContext(), KeepAliveService.class);
+                i.putExtra("text", text);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    getContext().startForegroundService(i);
+                } else {
+                    getContext().startService(i);
+                }
+            }
         } catch (Exception ignored) {
         }
         call.resolve();
