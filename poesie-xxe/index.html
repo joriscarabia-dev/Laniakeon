@@ -412,7 +412,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v39';
+const APP_VERSION = 'v40';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -1830,6 +1830,23 @@ function wikiWorkTitle(raw) {
 
 const WORK_ART_RE = /(peintur|sculptur|estamp|s[ée]rigraphie|lithograph|exposition|architectur|catalogue|affiche|photographie|art abstrait|arts plastiques|beaux-arts|th[ée][âa]tr)/i;
 const REF_SOURCE_RE = /(b[ée]n[ée]zit|grove art|base l[ée]onore|l[ée]onore|kunstindeks|british museum|mus[ée]e d'orsay|mus[ée]e du louvre|mus[ée]e rodin|dictionnaire (critique|biographique|des peintres|des sculpteurs|des auteurs)|encyclop[eé]die|idref|worldcat|viaf|isni\b|biblioth[èe]que nationale|base de donn[ée]es|archives nationales|site officiel|dictionnaire amandel|deutsche biographie|dictionary of|slub|sudoc|worldcat|opus musicum|rilm|grove dictionary)/i;
+const JUNK_WORK_RE = /^(gallica|wikisource|wikimedia commons|commons|internet archive|archive\.org|google books|google livres|bnf|b\.n\.f\.|data\.bnf\.fr|catalogue\.bnf\.fr|ark:|notice|lire en ligne|en ligne|texte intégral|pdf|epub|télécharger|voir en ligne|document numérique)$/i;
+const JUNK_WORK_HINT_RE = /lire en ligne|sur gallica|sur wikisource|ark:\/12148|https?:\/\/|\bwww\.|consulté le|\bISBN\b/i;
+
+function sweepJunkWorks() {
+  let removed = 0;
+  for (const a of db.authors) {
+    const manual = new Set(a.manualWorks || []);
+    const before = (a.works || []).length;
+    a.works = (a.works || []).filter(w => manual.has(w) || !(JUNK_WORK_RE.test(w) || JUNK_WORK_HINT_RE.test(w)));
+    removed += before - (a.works || []).length;
+  }
+  if (removed) {
+    save();
+    toast(removed + ' œuvre(s) parasite(s) (liens Gallica, références) retirée(s) de la base.', 4500);
+    ghAutoSave();
+  }
+}
 const SCULPT_MEDIUM_RE = /(\bstatue\b|\bstatues\b|\bbronze\b|\bmarbre\b|\bpl[âa]tre\b|\bbuste\b|\bbas-relief\b|\bm[ée]daillon\b|\bfresque\b|\baquarelle\b|\bdesin\b|\bdessin\b|\bgravure\b|\bpeinture\b|\bterracotta\b|\bpierre de\b|\bbois polychrome\b)/i;
 
 const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture|\bmesse\b|requiem|op\u00e9ra\b|quatuor|quintette|trio pour|pr\u00e9lude|fugue\b|toccata|passacaille|rhapsodie|s\u00e9r\u00e9nade|divertimento|concertino|oratorio|cantate|nocturne pour|impromptu|bagatelle|intermezzo|po\u00e8me symphonique|suite pour|variations pour|chanson pour|concert pour)/i;
@@ -1848,6 +1865,7 @@ function mergeWorks(items, poetryOnly, musicianOnly) {
   for (const it of items) {
     let title = cleanWorkText(String(it && it.title || ''));
     if (!title) continue;
+    if (it.source !== 'manual' && (JUNK_WORK_RE.test(title) || JUNK_WORK_HINT_RE.test(title))) continue;
     if (poetryOnly) {
       if (it.source !== 'manual' && musicianOnly && it.verdict !== 'poetic') continue;
       if (it.verdict === 'prose') continue;
@@ -2005,8 +2023,9 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
         const clone = li.cloneNode(true);
         clone.querySelectorAll('ul, ol').forEach(x => x.remove());
         const raw = clone.textContent || '';
-        if (REF_SOURCE_RE.test(raw) || (poetryOnlyOn && !sec.strong && SCULPT_MEDIUM_RE.test(raw))) return;
+        if (REF_SOURCE_RE.test(raw) || JUNK_WORK_HINT_RE.test(raw) || (poetryOnlyOn && !sec.strong && SCULPT_MEDIUM_RE.test(raw))) return;
         let t = cleanWorkText(raw);
+        if (JUNK_WORK_RE.test(t)) return;
         if (t && poetryOnlyOn && !sec.strong) {
           const head = t.replace(/\s*[:：,;].*$/, '');
           if (proseRe.test(head) && !strongRe.test(head) && !/^[«"']/.test(head)) return;
@@ -2417,15 +2436,23 @@ async function enrichAuthor(id, opts) {
 
 /* ================= Fiche détail ================= */
 
+function closeDetailUI() {
+  $('detail').classList.remove('open');
+  detailId = null;
+}
 function openDetail(id) {
   detailId = id;
   renderDetail(id);
   $('detail').classList.add('open');
   $('detail').scrollTop = 0;
+  try { history.pushState({ poesieDetail: true }, ''); } catch (e) { /* non critique */ }
 }
+window.addEventListener('popstate', () => {
+  if (detailId != null) closeDetailUI();
+});
 $('btn-detail-back').addEventListener('click', () => {
-  $('detail').classList.remove('open');
-  detailId = null;
+  closeDetailUI();
+  try { if (history.state && history.state.poesieDetail) history.back(); } catch (e) { /* non critique */ }
 });
 $('btn-detail-delete').addEventListener('click', () => {
   const a = db.authors.find(x => x.id === detailId);
@@ -2434,8 +2461,8 @@ $('btn-detail-delete').addEventListener('click', () => {
   rememberTombstone(authorName(a));
   db.authors = db.authors.filter(x => x.id !== detailId);
   save();
-  $('detail').classList.remove('open');
-  detailId = null;
+  closeDetailUI();
+  try { if (history.state && history.state.poesieDetail) history.back(); } catch (e) { /* non critique */ }
   renderLibrary();
   renderSuggestions();
   toast('Auteur supprimé.');
@@ -3722,6 +3749,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 
 (async () => {
   await initStorage();
+  sweepJunkWorks();
   renderLibrary();
   renderSuggestions();
   ghInitInputs();
