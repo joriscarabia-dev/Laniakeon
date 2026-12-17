@@ -334,7 +334,8 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v13';
+const APP_VERSION = 'v14';
+try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 let db = load();
 let detailId = null;
 let enrichBusy = false;
@@ -2433,13 +2434,17 @@ function esc(s) {
 /* ================= Service worker & démarrage ================= */
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  let hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController) toast('Nouvelle version installée — fermez puis rouvrez l’app pour l’appliquer.');
+    hadController = true;
+  });
 }
 
 renderLibrary();
 renderSuggestions();
 ghInitInputs();
-$('app-version').textContent = 'version ' + APP_VERSION;
 </script>
 </body>
 </html>
