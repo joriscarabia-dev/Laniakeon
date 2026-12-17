@@ -211,7 +211,8 @@
     </div>
 
     <h2 class="sub">Ma base d'auteurs</h2>
-    <div id="lib-stats" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin:-4px 0 8px"></div>
+    <div id="lib-stats" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin:-4px 0 2px"></div>
+    <div id="lib-dash" style="font-size:12px;color:var(--ink-dim);margin:0 0 10px;line-height:1.5"></div>
     <div class="row" style="margin-bottom:10px">
       <input type="text" id="in-filter" placeholder="Filtrer…">
       <select id="in-lang" style="flex:0 0 auto;width:auto;font-size:14px">
@@ -233,6 +234,7 @@
       <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
       <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
       <button class="btn secondary" id="btn-export">⬇︎ Exporter ma base (JSON)</button>
+      <button class="btn secondary" id="btn-export-csv">⬇︎ Exporter en CSV (tableur)</button>
       <button class="btn secondary" id="btn-import">⬆︎ Importer une base (JSON)</button>
       <input type="file" id="in-import" accept="application/json" class="hidden">
     </div>
@@ -350,7 +352,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v16';
+const APP_VERSION = 'v17';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -513,7 +515,17 @@ function renderLibrary() {
       lib.reduce((n, a) => n + (a.works || []).length, 0) + ' œuvre(s) · ' +
       lib.reduce((n, a) => n + (a.owned || []).length, 0) + ' possédée(s)'
     : '';
+  const withBio = lib.filter(a => a.bio || a.description).length;
+  const withWorks = lib.filter(a => (a.works || []).length).length;
+  const empty = lib.filter(a => !(a.works || []).length && !(a.bio || a.description)).length;
+  const nAr = lib.filter(a => authorLangTag(a) === 'ar').length;
+  const nFr = lib.filter(a => authorLangTag(a) === 'fr').length;
+  $('lib-dash').textContent = lib.length
+    ? 'Couverture — bio : ' + withBio + '/' + lib.length + ' · œuvres : ' + withWorks + '/' + lib.length +
+      ' · à compléter : ' + empty + ' · FR ' + nFr + ' · AR ' + nAr + ' · autre ' + (lib.length - nFr - nAr)
+    : '';
   renderDuplicates();
+  ghRefreshStatus();
 }
 
 $('btn-add').addEventListener('click', () => {
@@ -624,6 +636,54 @@ $('btn-export').addEventListener('click', async () => {
   toast('Base exportée : ' + filename);
 });
 
+$('btn-export-csv').addEventListener('click', () => {
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""').replace(/\s*\n\s*/g, ' ') + '"';
+  const langLabel = t => t === 'ar' ? 'arabe' : (t === 'fr' ? 'français' : 'autre');
+  const rows = ['Auteur;Naissance;Mort;Langue;Bio;Oeuvre;Annee;Possedee'];
+  for (const a of libraryAuthors()) {
+    const base = [
+      displayName(a),
+      a.birth || '',
+      a.death || '',
+      langLabel(authorLangTag(a)),
+      a.bio || a.description || ''
+    ];
+    const works = (a.works || []).map(w => typeof w === 'string' ? w : (w && w.title) || '');
+    if (!works.length) {
+      rows.push(base.concat(['', '', '']).map(q).join(';'));
+      continue;
+    }
+    for (const w of works) {
+      rows.push(base.concat([
+        w,
+        (a.workYears && a.workYears[w]) || '',
+        (a.owned || []).indexOf(w) >= 0 ? 'oui' : ''
+      ]).map(q).join(';'));
+    }
+  }
+  const csv = '\ufeff' + rows.join('\r\n');
+  const filename = 'poetes-xxe-' + new Date().toISOString().slice(0, 10) + '.csv';
+  const file = new File([csv], filename, { type: 'text/csv' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      navigator.share({ files: [file], title: 'Base « Poètes du XXe siècle » (CSV)' });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Export CSV : ' + filename);
+});
+
 $('btn-import').addEventListener('click', () => $('in-import').click());
 $('in-import').addEventListener('change', e => {
   const file = e.target.files[0];
@@ -666,13 +726,37 @@ function ghStatus(text) {
   if (el) el.textContent = text || '';
 }
 
+function ghSignature() {
+  return JSON.stringify([
+    db.authors.length,
+    db.authors.reduce((n, a) => n + (a.works || []).length, 0),
+    db.authors.reduce((n, a) => n + (a.owned || []).length, 0),
+    db.authors.filter(a => a.status === 'library').length
+  ]);
+}
+
+function ghRefreshStatus() {
+  const el = $('gh-status');
+  if (!el) return;
+  const saved = localStorage.getItem('poesie_xxe_gh_sig');
+  const last = localStorage.getItem('poesie_xxe_gh_last');
+  if (!saved) {
+    if (!last) el.textContent = 'Jamais sauvegard\u00e9 \u2014 appuyez sur \u2601 Enregistrer pour cr\u00e9er une version sur GitHub.';
+    return;
+  }
+  if (saved !== ghSignature()) {
+    el.textContent = '\u26a0 Base modifi\u00e9e depuis la derni\u00e8re sauvegarde \u2014 appuyez sur \u2601 Enregistrer pour s\u00e9curiser.';
+  } else {
+    el.textContent = 'Base sauvegard\u00e9e \u2014 \u00e0 jour' + (last ? ' (' + last + ')' : '') + '.';
+  }
+}
+
 function ghInitInputs() {
   const c = ghCfg();
   $('in-gh-repo').value = c.repo;
   $('in-gh-path').value = c.path;
   $('in-gh-token').value = c.token;
-  const last = localStorage.getItem('poesie_xxe_gh_last');
-  ghStatus(last ? 'Dernier enregistrement : ' + last : '');
+  ghRefreshStatus();
 }
 
 $('in-gh-repo').addEventListener('change', () => { localStorage.setItem('poesie_xxe_gh_repo', $('in-gh-repo').value.trim()); });
@@ -719,6 +803,7 @@ $('btn-gh-save').addEventListener('click', async () => {
     }
     const when = new Date().toLocaleString('fr-FR');
     localStorage.setItem('poesie_xxe_gh_last', when);
+    localStorage.setItem('poesie_xxe_gh_sig', ghSignature());
     ghStatus('Enregistr\u00e9 sur GitHub le ' + when + ' (' + db.authors.length + ' auteur(s)).');
     toast('Base enregistr\u00e9e sur GitHub \u2014 nouvelle version dans le d\u00e9p\u00f4t.');
   } catch (err) {
