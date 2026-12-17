@@ -36,6 +36,11 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Installer la clé de signature stable
+        run: |
+          mkdir -p "$HOME/.android"
+          cp .github/keystore/debug.keystore "$HOME/.android/debug.keystore"
+
       - name: Construire l'APK (debug, signé automatiquement)
         run: |
           cd apkbuild/android
