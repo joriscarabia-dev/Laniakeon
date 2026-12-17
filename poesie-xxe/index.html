@@ -389,7 +389,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v33';
+const APP_VERSION = 'v34';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -1834,6 +1834,38 @@ async function wikidataAuthorWorks(qid) {
   return out;
 }
 
+function xmlText(t) {
+  return String(t || '')
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, d) => String.fromCharCode(parseInt(d, 10)))
+    .replace(/\s+/g, ' ').trim();
+}
+
+async function bnfDataBio(ark) {
+  const res = await fetch('https://data.bnf.fr/ark:/12148/' + encodeURIComponent(String(ark).replace(/^cb/i, 'cb')) + '.rdf');
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const xml = await res.text();
+  const num = tag => {
+    const m = xml.match(new RegExp('bnf-onto:' + tag + '[^>]*>(-?\\d+)<'));
+    return m ? m[1] : null;
+  };
+  const bios = Array.from(new Set(Array.from(xml.matchAll(/<(?:rdaa:P50113|rdagroup2elements:biographicalInformation)(?:\s[^>]*)?>([\s\S]*?)<\//g))
+    .map(m => xmlText(m[1]))
+    .filter(b => b && b.length > 3 && !/^[Pp]r[ée]noms complets/.test(b))));
+  const label = xml.match(/<skos:prefLabel[^>]*>([\s\S]*?)<\/skos:prefLabel>/);
+  const placeBirth = xml.match(/<rdagroup2elements:placeOfBirth>([^<]*)/);
+  const placeDeath = xml.match(/<rdagroup2elements:placeOfDeath>([^<]*)/);
+  return {
+    bio: bios.join(' \u2014 ') || null,
+    birth: num('firstYear'),
+    death: num('lastYear'),
+    label: label ? xmlText(label[1]) : null,
+    placeBirth: placeBirth ? xmlText(placeBirth[1]) : null,
+    placeDeath: placeDeath ? xmlText(placeDeath[1]) : null
+  };
+}
+
 async function bnfAuthorWorks(ark) {
   const query =
     'PREFIX dcterms: <http://purl.org/dc/terms/> SELECT ?title ?date WHERE { ' +
@@ -2131,6 +2163,17 @@ async function enrichAuthor(id) {
     if (aborted()) return;
     let lang = 'fr';
     if (!results.length) {
+      const toks = query.split(/\s+/).filter(Boolean);
+      if (toks.length > 1) {
+        try { results = await wikiSearch(toks.slice(1).join(' ') + ' ' + toks[0], 'fr'); } catch (e) { results = []; }
+      }
+    }
+    if (aborted()) return;
+    if (!results.length && a.nameLatin && a.nameLatin !== query) {
+      try { results = await wikiSearch(a.nameLatin, 'fr'); } catch (e) { results = []; }
+    }
+    if (aborted()) return;
+    if (!results.length) {
       results = await wikiSearch(query, 'en');
       lang = 'en';
     }
@@ -2191,6 +2234,26 @@ async function enrichAuthor(id) {
           : 'Aucun article Wikipédia — fiche complétée depuis les notices d\u2019autorité (BnF, Wikidata).');
         return;
       }
+      if (a.bnfArk) {
+        try {
+          const bdb = await bnfDataBio(a.bnfArk);
+          if (bdb && bdb.bio) {
+            a.bio = bdb.bio;
+            if (!a.birth && bdb.birth) a.birth = bdb.birth;
+            if (!a.death && bdb.death) a.death = bdb.death;
+            if (!a.wikiUrl) a.wikiUrl = 'https://data.bnf.fr/fr/' + a.bnfArk;
+            a.enrichLang = a.enrichLang || 'fr';
+            await recomputeWorks(a);
+            if (aborted()) return;
+            a.enrichedAt = Date.now();
+            save();
+            renderLibrary();
+            if (detailId === id) renderDetail(id);
+            toast('Bio trouv\u00e9e sur data.bnf.fr (notice d\u2019autorit\u00e9) \u2014 sans article Wikip\u00e9dia.');
+            return;
+          }
+        } catch (e) { /* data.bnf.fr indisponible */ }
+      }
       let rebuilt = false;
       if (a.bnfArk) {
         try { await recomputeWorks(a); rebuilt = (a.works || []).length > 0; } catch (e) { /* BnF indisponible */ }
@@ -2224,6 +2287,25 @@ async function enrichAuthor(id) {
         if (detailId === id) renderDetail(id);
         toast('Wikipédia sans biographie exploitable — fiche complétée depuis les notices d’autorité.');
         return;
+      }
+      if (a.bnfArk) {
+        try {
+          const bdb = await bnfDataBio(a.bnfArk);
+          if (bdb && bdb.bio) {
+            if (!a.bio) a.bio = bdb.bio;
+            if (!a.birth && bdb.birth) a.birth = bdb.birth;
+            if (!a.death && bdb.death) a.death = bdb.death;
+            if (!a.wikiUrl) a.wikiUrl = 'https://data.bnf.fr/fr/' + a.bnfArk;
+            await recomputeWorks(a);
+            if (aborted()) return;
+            a.enrichedAt = Date.now();
+            save();
+            renderLibrary();
+            if (detailId === id) renderDetail(id);
+            toast('Bio trouv\u00e9e sur data.bnf.fr (notice d\u2019autorit\u00e9).');
+            return;
+          }
+        } catch (e) { /* data.bnf.fr indisponible */ }
       }
       toast('Pas de biographie exploitable sur Wikipédia.');
       return;
