@@ -412,7 +412,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v38';
+const APP_VERSION = 'v39';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -3499,24 +3499,47 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function bgPlugin() {
-  return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
+  const C = window.Capacitor;
+  if (!C) return null;
+  const viaBridge = method => (o) => C.nativePromise('BackgroundKeep', method, o || {});
+  const p = (C.Plugins && C.Plugins.BackgroundKeep) || null;
+  const pick = method => (p && typeof p[method] === 'function' ? p[method].bind(p) : viaBridge(method));
+  if (p || C.nativePromise) {
+    return {
+      requestBatteryExemption: pick('requestBatteryExemption'),
+      openNotificationSettings: pick('openNotificationSettings'),
+      requestNotifications: pick('requestNotifications'),
+      start: pick('start'),
+      update: pick('update'),
+      stop: pick('stop')
+    };
+  }
+  return null;
 }
-$('btn-bg-battery').addEventListener('click', () => {
+$('btn-bg-battery').addEventListener('click', async () => {
   const p = bgPlugin();
-  if (p && p.requestBatteryExemption) {
-    Promise.resolve(p.requestBatteryExemption()).catch(() =>
-      toast('Indisponible ici — passez par Paramètres → Applications → Poètes du XXe → Batterie.', 4500));
-  } else {
+  if (!p) {
     toast('Ouvrez l\u2019application installée (APK) pour cette action.', 4500);
+    return;
+  }
+  try {
+    const r = await p.requestBatteryExemption();
+    toast(r && r.ignoring ? 'L\u2019arrière-plan est déjà autorisé.' : 'Demande envoyée — acceptez le dialogue système.', 4000);
+  } catch (e) {
+    toast('Indisponible ici — Paramètres → Applications → Poètes du XXe → Batterie.', 4500);
   }
 });
-$('btn-bg-notif').addEventListener('click', () => {
+$('btn-bg-notif').addEventListener('click', async () => {
   const p = bgPlugin();
-  if (p && p.openNotificationSettings) {
-    Promise.resolve(p.openNotificationSettings()).catch(() =>
-      toast('Indisponible ici — passez par Paramètres → Applications → Poètes du XXe → Notifications.', 4500));
-  } else {
+  if (!p) {
     toast('Ouvrez l\u2019application installée (APK) pour cette action.', 4500);
+    return;
+  }
+  try {
+    await p.requestNotifications();
+    await p.openNotificationSettings();
+  } catch (e) {
+    toast('Indisponible ici — Paramètres → Applications → Poètes du XXe → Notifications.', 4500);
   }
 });
 window.addEventListener('load', updateResumeButton);

@@ -124,12 +124,14 @@ public class BackgroundServicePlugin extends Plugin {
 
     @PluginMethod
     public void requestBatteryExemption(PluginCall call) {
+        boolean ignoring = false;
         try {
             Context ctx = getContext();
             String pkg = ctx.getPackageName();
             PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            ignoring = pm != null && pm.isIgnoringBatteryOptimizations(pkg);
             Activity activity = getActivity();
-            if (pm != null && !pm.isIgnoringBatteryOptimizations(pkg) && activity != null) {
+            if (!ignoring && activity != null) {
                 try {
                     activity.startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                             Uri.parse("package:" + pkg)));
@@ -140,7 +142,9 @@ public class BackgroundServicePlugin extends Plugin {
             }
         } catch (Exception ignored) {
         }
-        call.resolve();
+        JSObject r = new JSObject();
+        r.put("ignoring", ignoring);
+        call.resolve(r);
     }
 
     @PluginMethod
