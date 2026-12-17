@@ -310,6 +310,20 @@
       <button class="btn danger" id="btn-clear-pending">Tout ignorer</button>
     </div>
   </section>
+
+  <section class="view" id="view-credit">
+    <div class="card" style="text-align:center;padding:24px 16px">
+      <div style="font-size:34px">✒︎</div>
+      <h2 class="sub" style="margin:6px 0 2px">Poètes du XX<sup>e</sup> siècle</h2>
+      <div style="font-size:13px;color:var(--ink-dim);margin-bottom:14px" id="credit-version"></div>
+      <div style="font-size:15px;margin-bottom:4px">Conçu et développé par</div>
+      <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
+      <div style="font-size:12px;color:var(--ink-dim);margin-top:16px;line-height:1.5">
+        Données : Wikipédia, Wikidata, BnF (data.bnf.fr &amp; catalogue), Library of Congress.<br>
+        Base locale sur votre appareil — sauvegarde volontaire sur GitHub.
+      </div>
+    </div>
+  </section>
 </main>
 
 <!-- ============ FICHE DÉTAIL ============ -->
@@ -326,6 +340,7 @@
 <nav class="tabs">
   <button class="active" data-tab="library"><span class="ic">✒︎</span>Bibliothèque</button>
   <button data-tab="discover" id="tab-discover"><span class="ic">✦</span>Découvrir<span class="badge hidden" id="tab-badge">0</span></button>
+  <button data-tab="credit"><span class="ic">♥</span>Crédit</button>
 </nav>
 
 <script>
@@ -334,8 +349,9 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v14';
+const APP_VERSION = 'v15';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
+try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
 let detailId = null;
 let enrichBusy = false;
