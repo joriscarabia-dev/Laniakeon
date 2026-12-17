@@ -40,6 +40,7 @@ if 'stable-debug.keystore' not in g:
         "    signingConfigs {\n"
         "        debug {\n"
         "            storeFile file('stable-debug.keystore')\n"
+        "            storeType 'PKCS12'\n"
         "            storePassword 'android'\n"
         "            keyAlias 'androiddebugkey'\n"
         "            keyPassword 'android'\n"
