@@ -362,7 +362,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v27';
+const APP_VERSION = 'v28';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -930,29 +930,36 @@ $('btn-gh-save').addEventListener('click', async () => {
   const btn = $('btn-gh-save');
   btn.disabled = true;
   ghStatus('Enregistrement en cours\u2026');
+  const base = 'https://api.github.com/repos/' + c.repo + '/git/';
+  const jsonHeaders = () => Object.assign({ 'Content-Type': 'application/json' }, ghHeaders());
   try {
-    let sha = null;
-    const getUrl = 'https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main';
-    const g = await fetch(getUrl, { headers: ghHeaders() });
-    if (g.ok) sha = (await g.json()).sha;
-    const body = {
-      message: 'Sauvegarde de la base \u00ab Po\u00e8tes du XXe \u00bb \u2014 ' + db.authors.length + ' auteur(s), ' +
-        db.authors.reduce((n, a) => n + (a.works || []).length, 0) + ' \u0153uvre(s)',
-      content: utf8ToB64(JSON.stringify(db)),
-      branch: 'main'
-    };
-    if (sha) body.sha = sha;
-    const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path, {
-      method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders()),
-      body: JSON.stringify(body)
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(ghHttpErr(res) + (err.message ? ' \u2014 ' + err.message : ''));
-    }
+    const message = 'Sauvegarde de la base \u00ab Po\u00e8tes du XXe \u00bb \u2014 ' + db.authors.length + ' auteur(s), ' +
+      db.authors.reduce((n, a) => n + (a.works || []).length, 0) + ' \u0153uvre(s)';
+    const blobRes = await fetch(base + 'blobs', { method: 'POST', headers: jsonHeaders(),
+      body: JSON.stringify({ content: utf8ToB64(JSON.stringify(db)), encoding: 'base64' }) });
+    if (!blobRes.ok) throw new Error(ghHttpErr(blobRes));
+    const blobSha = (await blobRes.json()).sha;
+    const refRes = await fetch(base + 'ref/heads/main', { headers: ghHeaders() });
+    if (!refRes.ok) throw new Error(ghHttpErr(refRes));
+    const commitSha = (await refRes.json()).object.sha;
+    const comRes = await fetch(base + 'commits/' + commitSha, { headers: ghHeaders() });
+    if (!comRes.ok) throw new Error(ghHttpErr(comRes));
+    const treeSha = (await comRes.json()).tree.sha;
+    const treeRes = await fetch(base + 'trees', { method: 'POST', headers: jsonHeaders(),
+      body: JSON.stringify({ base_tree: treeSha, tree: [{ path: c.path, mode: '100644', type: 'blob', sha: blobSha }] }) });
+    if (!treeRes.ok) throw new Error(ghHttpErr(treeRes));
+    const newTree = (await treeRes.json()).sha;
+    const ncRes = await fetch(base + 'commits', { method: 'POST', headers: jsonHeaders(),
+      body: JSON.stringify({ message, tree: newTree, parents: [commitSha] }) });
+    if (!ncRes.ok) throw new Error(ghHttpErr(ncRes));
+    const newCommit = (await ncRes.json()).sha;
+    const upRes = await fetch(base + 'refs/heads/main', { method: 'PATCH', headers: jsonHeaders(),
+      body: JSON.stringify({ sha: newCommit, force: false }) });
+    if (!upRes.ok) throw new Error(ghHttpErr(upRes) + ' \u2014 le d\u00e9p\u00f4t a chang\u00e9 entre-temps, r\u00e9essayez.');
     const when = new Date().toLocaleString('fr-FR');
     localStorage.setItem('poesie_xxe_gh_last', when);
     localStorage.setItem('poesie_xxe_gh_sig', ghSignature());
+    localStorage.setItem('poesie_xxe_gh_sync_commit', newCommit);
     ghStatus('Enregistr\u00e9 sur GitHub le ' + when + ' (' + db.authors.length + ' auteur(s)).');
     toast('Base enregistr\u00e9e sur GitHub \u2014 nouvelle version dans le d\u00e9p\u00f4t.');
   } catch (err) {
@@ -1002,6 +1009,65 @@ $('btn-gh-load').addEventListener('click', async () => {
     btn.disabled = false;
   }
 });
+
+/* ================= Synchronisation automatique au lancement ================= */
+
+let tombstones = (() => {
+  try { return new Set(JSON.parse(localStorage.getItem('poesie_xxe_tombstones') || '[]')); }
+  catch (e) { return new Set(); }
+})();
+function rememberTombstone(name) {
+  const k = normNameKey(name);
+  if (!k) return;
+  tombstones.add(k);
+  try { localStorage.setItem('poesie_xxe_tombstones', JSON.stringify(Array.from(tombstones).slice(-2000))); }
+  catch (e) { /* stockage plein */ }
+}
+
+async function autoSyncFromGitHub() {
+  const c = ghCfg();
+  try {
+    const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main',
+      { headers: { Accept: 'application/vnd.github.raw' } });
+    if (!res.ok) return;
+    const headRes = await fetch('https://api.github.com/repos/' + c.repo + '/commits?path=' +
+      encodeURIComponent(c.path) + '&per_page=1', { headers: { Accept: 'application/vnd.github+json' } });
+    const remoteSha = headRes.ok ? (await headRes.json())[0].sha : null;
+    if (remoteSha && remoteSha === localStorage.getItem('poesie_xxe_gh_sync_commit')) return;
+    const parsed = JSON.parse(await res.text());
+    if (!Array.isArray(parsed.authors)) return;
+    const byKey = new Map(db.authors.map(a => [normNameKey(authorName(a)), a]));
+    let added = 0, filled = 0;
+    for (const raw of parsed.authors) {
+      const k = normNameKey(authorName(raw));
+      if (!k) continue;
+      if (byKey.has(k)) {
+        const local = byKey.get(k);
+        const hasBio = !!(local.bio && String(local.bio).length > 40);
+        if (!hasBio && !(local.works || []).length && raw.bio && String(raw.bio).length > 20) {
+          local.bio = raw.bio;
+          local.works = raw.works || [];
+          if (raw.enrichedAt) local.enrichedAt = raw.enrichedAt;
+          filled++;
+        }
+        continue;
+      }
+      if (tombstones.has(k)) continue;
+      const copy = Object.assign({}, raw, { id: uid(), status: 'library', addedAt: Date.now() });
+      db.authors.push(copy);
+      byKey.set(k, copy);
+      added++;
+    }
+    if (remoteSha) localStorage.setItem('poesie_xxe_gh_sync_commit', remoteSha);
+    if (added > 0 || filled > 0) {
+      save();
+      renderLibrary();
+      renderSuggestions();
+      updatePendingBadge();
+      toast('Synchronisation GitHub : ' + added + ' nouvel(s) auteur(s)' + (filled ? ', ' + filled + ' fiche(s) compl\u00e9t\u00e9e(s)' : '') + '.');
+    }
+  } catch (e) { /* hors ligne ou d\u00e9p\u00f4t indisponible : silencieux */ }
+}
 
 /* ================= Fusion des doublons ================= */
 
@@ -1832,6 +1898,7 @@ $('btn-detail-delete').addEventListener('click', () => {
   const a = db.authors.find(x => x.id === detailId);
   if (!a) return;
   if (!confirm('Supprimer ' + authorName(a) + ' de la base ?')) return;
+  rememberTombstone(authorName(a));
   db.authors = db.authors.filter(x => x.id !== detailId);
   save();
   $('detail').classList.remove('open');
@@ -2838,6 +2905,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 renderLibrary();
 renderSuggestions();
 ghInitInputs();
+autoSyncFromGitHub();
 (function () {
   const r = savedRun();
   if (r && !discover.running && !auto.running && !batchRunning) {
