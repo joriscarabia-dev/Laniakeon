@@ -362,7 +362,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v23';
+const APP_VERSION = 'v24';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -494,12 +494,20 @@ function discardAuthor(a, reason) {
   toast('\u00ab ' + authorName(a) + ' \u00bb \u2014 ' + reason + ' fiche \u00e9cart\u00e9e.');
 }
 
+const LIB_PAGE = 250;
+let libShown = LIB_PAGE;
+
+function normSearch(t) {
+  return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
 function renderLibrary() {
-  const filter = $('in-filter').value.trim().toLowerCase();
+  const filter = normSearch($('in-filter').value.trim());
   const langSel = ($('in-lang') || {}).value || 'all';
   const list = $('author-list');
-  const authors = libraryAuthors()
-    .filter(a => !filter || (displayName(a) + ' ' + authorName(a)).toLowerCase().includes(filter))
+  const lib = libraryAuthors();
+  const authors = lib
+    .filter(a => !filter || normSearch(displayName(a) + ' ' + authorName(a) + ' ' + (a.nameLatin || '')).includes(filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
     .sort((a, b) => {
       if (($('in-sort') || {}).value === 'date') {
@@ -508,37 +516,41 @@ function renderLibrary() {
       }
       return authorName(a).localeCompare(authorName(b), 'fr');
     });
-  list.innerHTML = '';
+  let html = '';
   if (!authors.length) {
-    list.innerHTML = '<div class="empty">' + (filter
-      ? 'Aucun auteur ne correspond à ce filtre.'
-      : 'Votre base est vide. Ajoutez un auteur ci-dessus, ou laissez l\'onglet Découvrir vous en proposer.') + '</div>';
+    html = '<div class="empty">' + (filter
+      ? 'Aucun auteur ne correspond \u00e0 ce filtre.'
+      : 'Votre base est vide. Ajoutez un auteur ci-dessus, ou laissez l\'onglet D\u00e9couvrir vous en proposer.') + '</div>';
   }
-  for (const a of authors) {
-    const el = document.createElement('div');
-    el.className = 'card author-card';
+  for (const a of authors.slice(0, libShown)) {
     const initials = (a.first ? a.first[0] : '') + (a.last ? a.last[0] : '');
-    el.innerHTML =
-      '<div class="avatar">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : esc(initials || '?')) + '</div>' +
-      '<div class="meta">' +
-        '<div class="name">' + esc(displayName(a)) + '</div>' +
-        '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
-        (a.enrichedAt ? '<span class="tag gold">bio & œuvres</span>' : '<span class="tag purple">à enrichir</span>') +
-        (authorLangTag(a) !== 'other' ? '<span class="tag purple">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
-        (a.works && a.works.length ? '<span class="tag gold">✒︎ ' + a.works.length + ' recueil(s)</span>' : '') +
-        (a.owned && a.owned.length ? '<span class="tag purple">✓ ' + a.owned.length + ' possédée(s)</span>' : '') +
+    html +=
+      '<div class="card author-card" data-author-id="' + esc(a.id) + '">' +
+        '<div class="avatar">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : esc(initials || '?')) + '</div>' +
+        '<div class="meta">' +
+          '<div class="name">' + esc(displayName(a)) + '</div>' +
+          '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
+          (a.enrichedAt ? '<span class="tag gold">bio & \u0153uvres</span>' : '<span class="tag purple">\u00e0 enrichir</span>') +
+          (authorLangTag(a) !== 'other' ? '<span class="tag purple">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
+          (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
+          (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
+        '</div>' +
       '</div>';
-    el.addEventListener('click', () => openDetail(a.id));
-    list.appendChild(el);
   }
-  $('header-count').textContent = libraryAuthors().length
-    ? libraryAuthors().length + ' auteur' + (libraryAuthors().length > 1 ? 's' : '')
+  if (authors.length > libShown) {
+    html += '<button class="btn secondary" id="btn-more-authors" style="margin-top:10px">Afficher plus (' +
+      (authors.length - libShown).toLocaleString('fr') + ' restants)</button>';
+  }
+  list.innerHTML = html;
+  const more = $('btn-more-authors');
+  if (more) more.addEventListener('click', () => { libShown += LIB_PAGE; renderLibrary(); });
+  $('header-count').textContent = lib.length
+    ? lib.length + ' auteur' + (lib.length > 1 ? 's' : '')
     : '';
-  const lib = libraryAuthors();
   $('lib-stats').textContent = lib.length
-    ? lib.length + ' poète(s) · ' + lib.filter(a => a.enrichedAt).length + ' fiche(s) enrichie(s) · ' +
-      lib.reduce((n, a) => n + (a.works || []).length, 0) + ' œuvre(s) · ' +
-      lib.reduce((n, a) => n + (a.owned || []).length, 0) + ' possédée(s)'
+    ? lib.length + ' po\u00e8te(s) \u00b7 ' + lib.filter(a => a.enrichedAt).length + ' fiche(s) enrichie(s) \u00b7 ' +
+      lib.reduce((n, a) => n + (a.works || []).length, 0) + ' \u0153uvre(s) \u00b7 ' +
+      lib.reduce((n, a) => n + (a.owned || []).length, 0) + ' poss\u00e9d\u00e9e(s)'
     : '';
   const withBio = lib.filter(a => a.bio || a.description).length;
   const withWorks = lib.filter(a => (a.works || []).length).length;
@@ -546,12 +558,14 @@ function renderLibrary() {
   const nAr = lib.filter(a => authorLangTag(a) === 'ar').length;
   const nFr = lib.filter(a => authorLangTag(a) === 'fr').length;
   $('lib-dash').textContent = lib.length
-    ? 'Couverture — bio : ' + withBio + '/' + lib.length + ' · œuvres : ' + withWorks + '/' + lib.length +
-      ' · à compléter : ' + empty + ' · FR ' + nFr + ' · AR ' + nAr + ' · autre ' + (lib.length - nFr - nAr)
+    ? 'Couverture \u2014 bio : ' + withBio + '/' + lib.length + ' \u00b7 \u0153uvres : ' + withWorks + '/' + lib.length +
+      ' \u00b7 \u00e0 compl\u00e9ter : ' + empty + ' \u00b7 FR ' + nFr + ' \u00b7 AR ' + nAr + ' \u00b7 autre ' + (lib.length - nFr - nAr)
     : '';
   renderDuplicates();
   ghRefreshStatus();
 }
+
+
 
 $('btn-add').addEventListener('click', () => {
   const first = $('in-first').value.trim();
@@ -565,9 +579,13 @@ $('btn-add').addEventListener('click', () => {
   toast(first + ' ' + last + ' ajouté à votre base.');
 });
 
-$('in-filter').addEventListener('input', renderLibrary);
-$('in-sort').addEventListener('change', renderLibrary);
-$('in-lang').addEventListener('change', renderLibrary);
+$('in-filter').addEventListener('input', () => { libShown = LIB_PAGE; renderLibrary(); });
+$('in-sort').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+$('in-lang').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+$('author-list').addEventListener('click', e => {
+  const card = e.target.closest('[data-author-id]');
+  if (card) openDetail(card.getAttribute('data-author-id'));
+});
 
 /* ================= Export / Import ================= */
 
@@ -978,25 +996,48 @@ function duplicatePairs() {
   let dismissed = [];
   try { dismissed = JSON.parse(localStorage.getItem('poesie_xxe_dup_dismissed') || '[]'); } catch (e) { dismissed = []; }
   const dismissedSet = new Set(dismissed);
+  const seen = new Set();
+  const pairs = [];
+  const pushPair = (a, b, reason) => {
+    const key = [a.id, b.id].sort().join('|');
+    if (seen.has(key) || dismissedSet.has(key)) return;
+    seen.add(key);
+    pairs.push({ a, b, reason });
+  };
   const idsOf = a => [a.bnfArk && 'bnf:' + a.bnfArk, a.wikidataId && 'wd:' + a.wikidataId,
     a.isniId && 'isni:' + a.isniId, a.viafId && 'viaf:' + a.viafId].filter(Boolean);
-  const pairs = [];
-  for (let i = 0; i < lib.length; i++) {
-    for (let j = i + 1; j < lib.length; j++) {
-      const a = lib[i], b = lib[j];
-      if (dismissedSet.has([a.id, b.id].sort().join('|'))) continue;
-      const ida = idsOf(a), idb = idsOf(b);
-      let reason = null;
-      if (ida.some(x => idb.indexOf(x) >= 0)) reason = 'm\u00eame notice d\u2019autorit\u00e9';
-      const na = normNameKey(authorName(a)), nb = normNameKey(authorName(b));
-      const la = a.nameLatin ? normNameKey(a.nameLatin) : null;
-      const lb = b.nameLatin ? normNameKey(b.nameLatin) : null;
-      if (!reason && na && na === nb && na.length >= 5) {
+  const idOwner = new Map();
+  for (const a of lib) {
+    for (const x of idsOf(a)) {
+      const first = idOwner.get(x);
+      if (first && first !== a) pushPair(first, a, 'm\u00eame notice d\u2019autorit\u00e9');
+      else if (!first) idOwner.set(x, a);
+    }
+  }
+  const byName = new Map();
+  for (const a of lib) {
+    const na = normNameKey(authorName(a));
+    if (na && na.length >= 5) {
+      if (!byName.has(na)) byName.set(na, []);
+      byName.get(na).push(a);
+    }
+  }
+  for (const group of byName.values()) {
+    if (group.length < 2) continue;
+    for (let i = 0; i < group.length; i++) {
+      for (let j = i + 1; j < group.length; j++) {
+        const a = group[i], b = group[j];
         const ba = a.birth || null, bb = b.birth || null;
-        if (!ba || !bb || ba === bb) reason = 'm\u00eame nom, dates compatibles';
+        if (!ba || !bb || ba === bb) pushPair(a, b, 'm\u00eame nom, dates compatibles');
       }
-      if (!reason && ((la && la === nb && la.length >= 5) || (lb && lb === na && lb.length >= 5))) reason = 'm\u00eame auteur (translitt\u00e9ration)';
-      if (reason) pairs.push({ a, b, reason });
+    }
+  }
+  for (const a of lib) {
+    const la = a.nameLatin ? normNameKey(a.nameLatin) : null;
+    if (!la || la.length < 5) continue;
+    const matches = byName.get(la) || [];
+    for (const b of matches) {
+      if (b !== a) pushPair(a, b, 'm\u00eame auteur (translitt\u00e9ration)');
     }
   }
   return pairs;
