@@ -328,7 +328,7 @@
     <div class="card" style="text-align:center;padding:24px 16px">
       <div style="font-size:34px">✒︎</div>
       <h2 class="sub" style="margin:6px 0 2px">Poètes du XX<sup>e</sup> siècle</h2>
-      <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span></div>
+      <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span><div id="credit-date" style="font-size:12px;color:var(--ink-dim);margin-top:6px"></div></div>
       <div style="font-size:15px;margin-bottom:4px">Conçu et développé par</div>
       <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:16px;line-height:1.5">
@@ -365,7 +365,10 @@ const STORE_KEY = 'poesie_xxe_v1';
 const APP_VERSION = 'v30';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
-try { document.getElementById('credit-version').textContent = 'version ' + APP_VERSION + ' — ' + BUILD_DATE; } catch (e) { /* onglet absent */ }
+try {
+  document.getElementById('credit-version').textContent = 'version ' + APP_VERSION;
+  document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
+} catch (e) { /* onglet absent */ }
 let db = { authors: [] };
 let detailId = null;
 let enrichBusy = false;
