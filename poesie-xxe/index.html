@@ -567,6 +567,31 @@ function authorLangTag(a) {
   return 'other';
 }
 
+const NAT_MAP = {
+  Q142: ['FR', 'France'], Q31: ['BE', 'Belgique'], Q39: ['CH', 'Suisse'], Q16: ['CA', 'Canada'],
+  Q32: ['LU', 'Luxembourg'], Q235: ['MC', 'Monaco'], Q262: ['DZ', 'Algérie'], Q1028: ['MA', 'Maroc'],
+  Q948: ['TN', 'Tunisie'], Q79: ['EG', 'Égypte'], Q822: ['LB', 'Liban'], Q858: ['SY', 'Syrie'],
+  Q796: ['IQ', 'Irak'], Q851: ['SA', 'Arabie saoudite'], Q810: ['JO', 'Jordanie'], Q817: ['KW', 'Koweït'],
+  Q846: ['QA', 'Qatar'], Q878: ['AE', 'Émirats arabes unis'], Q884: ['BH', 'Bahreïn'], Q842: ['OM', 'Oman'],
+  Q805: ['YE', 'Yémen'], Q219060: ['PS', 'Palestine'], Q43: ['TR', 'Turquie'], Q794: ['IR', 'Iran'],
+  Q159: ['RU', 'Russie'], Q218: ['RO', 'Roumanie'], Q219: ['BG', 'Bulgarie'], Q38: ['IT', 'Italie'],
+  Q29: ['ES', 'Espagne'], Q145: ['GB', 'Royaume-Uni'], Q183: ['DE', 'Allemagne'], Q30: ['US', 'États-Unis'],
+  Q55: ['NL', 'Pays-Bas'], Q40: ['AT', 'Autriche'], Q28: ['HU', 'Hongrie'], Q36: ['PL', 'Pologne'],
+  Q45: ['PT', 'Portugal'], Q41: ['GR', 'Grèce'], Q212: ['UA', 'Ukraine'], Q230: ['GE', 'Géorgie'],
+  Q399: ['AM', 'Arménie'], Q227: ['AZ', 'Azerbaïdjan'], Q265: ['UZ', 'Ouzbékistan'], Q232: ['KZ', 'Kazakhstan'],
+  Q668: ['IN', 'Inde'], Q843: ['PK', 'Pakistan'], Q881: ['VN', 'Viêt Nam'], Q148: ['CN', 'Chine'],
+  Q17: ['JP', 'Japon'], Q155: ['BR', 'Brésil'], Q96: ['MX', 'Mexique'], Q414: ['AR', 'Argentine'],
+  Q298: ['CL', 'Chili'], Q739: ['CO', 'Colombie'], Q790: ['HT', 'Haïti'], Q1041: ['SN', 'Sénégal'],
+  Q912: ['ML', 'Mali'], Q1008: ['CI', 'Côte d’Ivoire'], Q1006: ['GN', 'Guinée'], Q1009: ['CM', 'Cameroun'],
+  Q1019: ['MG', 'Madagascar'], Q27: ['IE', 'Irlande']
+};
+function natInfo(a) {
+  const e = a.natQid && NAT_MAP[a.natQid];
+  if (!e) return null;
+  const flag = String.fromCodePoint(...e[0].split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
+  return { flag: flag, name: e[1] };
+}
+
 function isMusicianAuthor(a) {
   const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
   return MUSIC_OCC_RE.test(txt) && !POET_HINT_RE.test(txt);
@@ -646,6 +671,7 @@ function renderLibrary() {
       : 'Votre base est vide. Ajoutez un auteur ci-dessus, ou laissez l\'onglet D\u00e9couvrir vous en proposer.') + '</div>';
   }
   for (const a of authors.slice(0, libShown)) {
+    const nat = natInfo(a);
     const initials = (a.first ? a.first[0] : '') + (a.last ? a.last[0] : '');
     html +=
       '<div class="card author-card" data-author-id="' + esc(a.id) + '" data-letter="' + esc(letterOf(a)) + '">' +
@@ -654,7 +680,8 @@ function renderLibrary() {
           '<div class="name">' + esc(displayName(a)) + '</div>' +
           '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
           (a.enrichedAt ? '<span class="tag gold">bio & \u0153uvres</span>' : '<span class="tag purple">\u00e0 enrichir</span>') +
-          (authorLangTag(a) !== 'other' ? '<span class="tag purple">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
+          (nat ? '<span class="tag gold" title="Nationalit\u00e9 : ' + esc(nat.name) + '">' + nat.flag + '</span>' : '') +
+          (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'langue AR' : 'langue FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
         '</div>' +
@@ -1367,7 +1394,6 @@ function renderDuplicates() {
 }
 
 function mergeAuthorsPair(a, b) {
-  if (!confirm('Fusionner \u00ab ' + displayName(b) + ' \u00bb dans \u00ab ' + displayName(a) + ' \u00bb ?\nBio, \u0153uvres, \u0153uvres poss\u00e9d\u00e9es et \u00e9cart\u00e9es seront r\u00e9unies.')) return;
   const uniq = arr => Array.from(new Set(arr || []));
   a.works = uniq((a.works || []).concat(b.works || []));
   a.workYears = Object.assign({}, b.workYears || {}, a.workYears || {});
@@ -1389,11 +1415,13 @@ function mergeAuthorsPair(a, b) {
   a.locId = a.locId || b.locId;
   a.gndId = a.gndId || b.gndId;
   a.langNote = a.langNote || b.langNote;
+  a.natQid = a.natQid || b.natQid;
   a.enrichLang = a.enrichLang || b.enrichLang;
   a.nameLatin = a.nameLatin || b.nameLatin;
   a.enrichedAt = Math.max(a.enrichedAt || 0, b.enrichedAt || 0);
   if (b.status === 'library') a.status = 'library';
   db.authors = db.authors.filter(x => x.id !== b.id);
+  rememberTombstone(authorName(b));
   save();
   renderLibrary();
   renderSuggestions();
@@ -1543,7 +1571,9 @@ async function wikidataFacts(qid) {
     if (Array.isArray(als)) als.forEach(x => { if (x && x.value) nameCands.push(x.value); });
   }
   const latinName = nameCands.find(v => isLatin(v) && v.length > 2) || null;
+  const citClaim = (claims.P27 || []).find(c => c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id);
   return {
+    citizenOf: citClaim ? citClaim.mainsnak.datavalue.value.id : null,
     birth: wikidataYear((claims.P569 || [])[0] && (claims.P569[0].mainsnak.datavalue || {}).value),
     death: wikidataYear((claims.P570 || [])[0] && (claims.P570[0].mainsnak.datavalue || {}).value),
     works: (claims.P800 || []).map(c => {
@@ -1855,6 +1885,7 @@ function applyFacts(a, facts) {
   if (facts.occupations && facts.occupations.length) a.occupations = facts.occupations;
   if (facts.imageUrl) a.imageUrl = facts.imageUrl;
   if (facts.description) a.description = facts.description;
+  if (!a.natQid && facts.citizenOf) a.natQid = facts.citizenOf;
   const ids = facts.ids || {};
   if (!a.bnfArk && ids.bnf) a.bnfArk = /^cb/i.test(ids.bnf) ? ids.bnf : 'cb' + ids.bnf;
   if (!a.viafId && ids.viaf) a.viafId = ids.viaf;
@@ -2654,7 +2685,7 @@ function wdFrenchNatCfg() {
     pointerKey: 'poesie_xxe_wd_frnat_year',
     first: WD_FIRST_YEAR,
     last: WD_LAST_YEAR,
-    extras: { langNote: 'fr' },
+    extras: { langNote: 'fr', natQid: 'Q142' },
     sources: [
       {
         fn: wikidataPoetsFrenchNat,
