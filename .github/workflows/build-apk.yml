@@ -37,7 +37,7 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Injecter le service natif d'arrière-plan (notification + wake lock)
+      - name: Injecter le service natif d'arrière-plan et la signature stable
         run: python3 .github/native/apply_native.py apkbuild/android
 
       - name: Appliquer les icônes de l'app
