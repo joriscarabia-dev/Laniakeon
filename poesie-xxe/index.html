@@ -328,11 +328,12 @@
     <div class="card" style="text-align:center;padding:24px 16px">
       <div style="font-size:34px">✒︎</div>
       <h2 class="sub" style="margin:6px 0 2px">Poètes du XX<sup>e</sup> siècle</h2>
-      <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span></div>
+      <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span><div id="credit-date" style="font-size:12px;color:var(--ink-dim);margin-top:6px"></div></div>
       <div style="font-size:15px;margin-bottom:4px">Conçu et développé par</div>
       <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
+      <div style="font-size:12px;color:var(--ink-dim);margin-top:6px">© <span id="credit-year"></span> Joris Carabia — Tous droits réservés</div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:16px;line-height:1.5">
-        Données : Wikipédia, Wikidata, BnF (data.bnf.fr &amp; catalogue), Library of Congress.<br>
+        Données : Wikipédia &amp; Wikidata (CC BY-SA), BnF (data.bnf.fr &amp; catalogue), Library of Congress.<br>
         Base locale sur votre appareil — sauvegarde volontaire sur GitHub.
       </div>
     </div>
@@ -362,9 +363,14 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v29';
-try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
-try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
+const APP_VERSION = 'v30';
+const BUILD_DATE = '17/12/2026';
+try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
+try {
+  document.getElementById('credit-version').textContent = 'version ' + APP_VERSION;
+  document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
+  document.getElementById('credit-year').textContent = String(new Date().getFullYear());
+} catch (e) { /* onglet absent */ }
 let db = { authors: [] };
 let detailId = null;
 let enrichBusy = false;
@@ -681,6 +687,7 @@ $('btn-enrich-all').addEventListener('click', async () => {
   for (let i = 0; i < targets.length; i++) {
     if (batchStop) break;
     btn.innerHTML = '<span class="spinner"></span> ' + (i + 1) + ' / ' + targets.length + ' — ' + esc(authorName(targets[i])) + ' (tap pour arrêter)';
+    bgKeepUpdate('Enrichissement ' + (i + 1) + ' / ' + targets.length + ' — ' + authorName(targets[i]));
     await enrichAuthor(targets[i].id);
     renderLibrary();
   }
@@ -706,6 +713,7 @@ $('btn-reanalyze-all').addEventListener('click', async () => {
   for (const t of targets) {
     if (batchStop) break;
     btn.innerHTML = '<span class="spinner"></span> Ré-analyse ' + (done + 1) + ' / ' + targets.length + ' — ' + esc(authorName(t)) + ' (tap pour arrêter)';
+    bgKeepUpdate('Ré-analyse ' + (done + 1) + ' / ' + targets.length + ' — ' + authorName(t));
     try {
       if (!t.wikidataId && t.bnfArk) {
         try { const qid = await wikidataEntityByArk(t.bnfArk); if (qid) t.wikidataId = qid; } catch (e) { /* Wikidata indisponible */ }
@@ -2197,6 +2205,7 @@ async function wikidataPoetsBorn(year) {
 function setDiscoverProgress(text, ratio) {
   $('discover-text').textContent = text;
   $('discover-bar').style.width = Math.round((ratio || 0) * 100) + '%';
+  bgKeepUpdate(text);
 }
 
 async function wikidataPoetsBornIntl(year) {
@@ -2390,7 +2399,39 @@ async function bnfStepOnce(state) {
   return { label, added, ratio };
 }
 
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function sleep(ms) { return bgSleep(ms); }
+const bgSleeps = [];
+let bgKeepActive = false;
+function bgSleep(ms) {
+  ms = Math.max(0, Number(ms) || 0);
+  if (!bgKeepActive) return new Promise(r => setTimeout(r, ms));
+  return new Promise(r => {
+    const item = { at: Date.now() + ms, res: r, fb: null };
+    item.fb = setTimeout(() => {
+      const i = bgSleeps.indexOf(item);
+      if (i >= 0) { bgSleeps.splice(i, 1); r(); }
+    }, ms + 70000);
+    bgSleeps.push(item);
+  });
+}
+window.__bgTick = function () {
+  const now = Date.now();
+  for (let i = bgSleeps.length - 1; i >= 0; i--) {
+    if (bgSleeps[i].at <= now) {
+      const it = bgSleeps[i];
+      bgSleeps.splice(i, 1);
+      try { clearTimeout(it.fb); } catch (e) { /* déjà déclenché */ }
+      try { it.res(); } catch (e) { /* déjà résolue */ }
+    }
+  }
+};
+function bgFlushSleeps() {
+  const pend = bgSleeps.splice(0, bgSleeps.length);
+  for (const it of pend) {
+    try { clearTimeout(it.fb); } catch (e) { /* déjà déclenché */ }
+    try { it.res(); } catch (e) { /* déjà résolue */ }
+  }
+}
 
 async function runDiscoverBnf() {
   const state = bnfLoadState();
@@ -2550,15 +2591,43 @@ function bgKeepStart(text) {
   try {
     const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
     if (!p) return;
+    bgKeepActive = true;
     try { if (p.requestNotifications) p.requestNotifications(); } catch (e) { /* optionnel */ }
     p.start({ text: String(text || 'Recherche en cours...') });
   } catch (e) { /* navigateur : non applicable */ }
 }
 function bgKeepStop() {
+  bgKeepActive = false;
+  bgFlushSleeps();
   try {
     const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
     if (p) p.stop();
   } catch (e) { /* rien à faire */ }
+  bgKeepPending = null;
+  if (bgKeepTimer) { clearTimeout(bgKeepTimer); bgKeepTimer = null; }
+}
+let bgKeepLastText = '', bgKeepLastAt = 0, bgKeepPending = null, bgKeepTimer = null;
+function bgKeepUpdate(text) {
+  const t = String(text || '');
+  if (!t || t === bgKeepLastText) return;
+  bgKeepPending = t;
+  if (bgKeepTimer) return;
+  const fire = () => {
+    bgKeepTimer = null;
+    if (!bgKeepPending) return;
+    const msg = bgKeepPending;
+    bgKeepPending = null;
+    if (msg === bgKeepLastText) return;
+    bgKeepLastText = msg;
+    bgKeepLastAt = Date.now();
+    try {
+      const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
+      if (p && p.update) p.update({ text: msg });
+    } catch (e) { /* navigateur : non applicable */ }
+  };
+  const elapsed = Date.now() - bgKeepLastAt;
+  if (elapsed >= 1000) fire();
+  else bgKeepTimer = setTimeout(fire, 1000 - elapsed);
 }
 
 function saveRunFlag(mode, category) {
@@ -2650,7 +2719,7 @@ async function runDiscover(forceCategory) {
       setDiscoverProgress(discover.done + ' / ' + discover.total + ' pages parcourues — ' + discover.found + ' suggestion(s)', discover.done / discover.total);
       save();
       renderSuggestions();
-      await new Promise(r => setTimeout(r, 350));
+      await sleep(350);
     }
     if (!discover.stop) {
       const topSubcats = await wikiCategorySubcats(category);
@@ -2677,7 +2746,7 @@ async function runDiscover(forceCategory) {
           discover.total ? Math.min(1, discover.done / Math.max(discover.total, discover.done)) : 1);
         save();
         renderSuggestions();
-        await new Promise(r => setTimeout(r, 350));
+        await sleep(350);
       }
       seenSave();
     }

@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
@@ -26,6 +27,24 @@ public class KeepAliveService extends Service {
                 ch.setDescription("Maintient la recherche active en arriere-plan");
                 nm.createNotificationChannel(ch);
             }
+        }
+    }
+
+    public static void updateText(Context ctx, String text) {
+        try {
+            Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(ctx, CHANNEL_ID)
+                    : new Notification.Builder(ctx);
+            b.setContentTitle("Poetes du XXe siecle")
+                    .setContentText(text)
+                    .setSmallIcon(android.R.drawable.ic_menu_myplaces)
+                    .setOngoing(true)
+                    .setOnlyAlertOnce(true);
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            if (nm != null) {
+                nm.notify(NOTIF_ID, b.build());
+            }
+        } catch (Exception ignored) {
         }
     }
 

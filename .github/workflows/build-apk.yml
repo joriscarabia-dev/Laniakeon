@@ -31,6 +31,7 @@ jobs:
         run: |
           mkdir -p apkbuild/www
           cp -r poesie-xxe/. apkbuild/www/
+          sed -i "s|const BUILD_DATE = '[^']*';|const BUILD_DATE = '$(date -u '+%d/%m/%Y')';|" apkbuild/www/index.html
           cd apkbuild
           npm init -y
           npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 --no-audit --no-fund
