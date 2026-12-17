@@ -412,7 +412,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v37';
+const APP_VERSION = 'v38';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -934,7 +934,7 @@ $('btn-enrich-all').addEventListener('click', async () => {
   };
   const targets = libraryAuthors().slice().sort((x, y) => emptiness(x) - emptiness(y));
   if (!targets.length) { toast('Votre base est vide.'); return; }
-  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nLes fiches sans aucune donnée sont traitées en premier.\nComptez environ 6 à 8 secondes par auteur.')) return;
+  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nLes fiches sans aucune donnée sont traitées en premier.\nDeux fiches sont traitées en parallèle — comptez environ 6 à 8 secondes par paire de 2 auteurs.')) return;
   const emptyFirst = targets.filter(a => emptiness(a) === 0).length;
   toast(emptyFirst
     ? 'Priorité : ' + emptyFirst + ' fiche(s) sans aucune donnée traitée(s) en premier.'
@@ -943,14 +943,16 @@ $('btn-enrich-all').addEventListener('click', async () => {
   batchStop = false;
   bgKeepStart('Enrichissement de la base...');
   const btn = $('btn-enrich-all');
+  const batchStart = Date.now();
   let batchErrors = 0;
   const PAR = 2;
   for (let i = 0; i < targets.length; i += PAR) {
     if (batchStop) break;
     const slice = targets.slice(i, i + PAR);
     const names = slice.map(authorName).join(' + ');
-    btn.innerHTML = '<span class="spinner"></span> ' + (i + 1) + '-' + (i + slice.length) + ' / ' + targets.length + ' — ' + esc(names) + ' (tap pour arrêter)';
-    bgKeepUpdate('Enrichissement ' + (i + 1) + '-' + (i + slice.length) + ' / ' + targets.length + ' — ' + names);
+    const elapsed = Math.round((Date.now() - batchStart) / 1000);
+    btn.innerHTML = '<span class="spinner"></span> ' + (i + 1) + '-' + (i + slice.length) + ' / ' + targets.length + ' — ' + esc(names) + ' (' + elapsed + ' s) (tap pour arrêter)';
+    bgKeepUpdate('Enrichissement ' + (i + 1) + '-' + (i + slice.length) + ' / ' + targets.length + ' — ' + names + ' (' + elapsed + ' s)');
     const results = await Promise.allSettled(slice.map(t => enrichAuthor(t.id, { ignoreBusy: true })));
     const fails = results.filter(r => r.status === 'rejected').length;
     if (fails) {
@@ -980,18 +982,22 @@ $('btn-reanalyze-all').addEventListener('click', async () => {
   bgKeepStart('Ré-analyse des œuvres...');
   const btn = $('btn-reanalyze-all');
   let done = 0;
-  for (const t of targets) {
+  const RPAR = 2;
+  for (let i = 0; i < targets.length; i += RPAR) {
     if (batchStop) break;
-    btn.innerHTML = '<span class="spinner"></span> Ré-analyse ' + (done + 1) + ' / ' + targets.length + ' — ' + esc(authorName(t)) + ' (tap pour arrêter)';
-    bgKeepUpdate('Ré-analyse ' + (done + 1) + ' / ' + targets.length + ' — ' + authorName(t));
-    try {
+    const slice = targets.slice(i, i + RPAR);
+    const names = slice.map(authorName).join(' + ');
+    btn.innerHTML = '<span class="spinner"></span> Ré-analyse ' + (i + 1) + '-' + (i + slice.length) + ' / ' + targets.length + ' — ' + esc(names) + ' (tap pour arrêter)';
+    bgKeepUpdate('Ré-analyse ' + (i + 1) + '-' + (i + slice.length) + ' / ' + targets.length + ' — ' + names);
+    const results = await Promise.allSettled(slice.map(t => (async () => {
       if (!t.wikidataId && t.bnfArk) {
         try { const qid = await wikidataEntityByArk(t.bnfArk); if (qid) t.wikidataId = qid; } catch (e) { /* Wikidata indisponible */ }
       }
       await recomputeWorks(t);
       t.enrichedAt = t.enrichedAt || Date.now();
-    } catch (e) { /* auteur suivant */ }
-    done++;
+    })()));
+    results.forEach(r => { if (r.status === 'rejected') console.warn(r.reason); });
+    done += slice.length;
     save();
     renderLibrary();
   }
@@ -2127,13 +2133,6 @@ async function recomputeWorks(a, opts) {
   const ignored = new Set(a.ignoredWorks || []);
   const manualTitles = a.manualWorks || [];
   let workItems = manualTitles.map(w => ({ title: w, verdict: 'poetic', year: (a.workYears || {})[w] || null, source: 'manual' }));
-  let srcOk = 0, srcFail = 0;
-  if (a.wikidataId && !stopping()) {
-    try { workItems = workItems.concat(await wikidataAuthorWorks(a.wikidataId)); srcOk++; } catch (e) { srcFail++; }
-  }
-  if (a.bnfArk && !stopping()) {
-    try { workItems = workItems.concat(await bnfAuthorWorks(a.bnfArk)); srcOk++; } catch (e) { srcFail++; }
-  }
   let wikiTitle = opts && opts.wikiTitle ? opts.wikiTitle : a.wikiTitle;
   let lang = opts && opts.lang ? opts.lang : (a.enrichLang || 'fr');
   if (!wikiTitle && !stopping()) {
@@ -2142,25 +2141,39 @@ async function recomputeWorks(a, opts) {
       if (res.length) { wikiTitle = res[0].title; lang = 'fr'; }
     } catch (e) { /* Wikipédia indisponible */ }
   }
-  if (wikiTitle && !stopping()) {
-    try {
-      const fromArticle = await wikiWorksFromArticle(wikiTitle, lang, workItems.map(w => w.title), poetryOnly);
-      workItems = workItems.concat(fromArticle);
-    } catch (e) { /* Wikipédia indisponible */ }
-  }
-  if (poetryOnly && !stopping()) {
-    let catVerdicts = null;
-    try { catVerdicts = await bnfCatalogueVerdicts(authorName(a)); } catch (e) { /* catalogue indisponible */ }
-    if (catVerdicts && Object.keys(catVerdicts).length) {
-      workItems = workItems.map(it => {
-        if (!it || it.source === 'manual') return it;
-        const k = normWorkKey(String(it.title || ''));
-        const v = k ? catVerdicts[k] : null;
-        if (v === 'poetic') return Object.assign({}, it, { verdict: 'poetic' });
-        if (v === 'prose' && it.verdict !== 'poetic') return null;
-        return it;
-      }).filter(Boolean);
+  const withTimeout = (pr, ms) => Promise.race([
+    pr,
+    new Promise((_, rej) => setTimeout(() => rej(new Error('délai dépassé')), ms))
+  ]);
+  const tasks = [];
+  if (a.wikidataId && !stopping()) tasks.push(['wd', wikidataAuthorWorks(a.wikidataId)]);
+  if (a.bnfArk && !stopping()) tasks.push(['bnf', withTimeout(bnfAuthorWorks(a.bnfArk), 25000)]);
+  if (wikiTitle && !stopping()) tasks.push(['article', withTimeout(wikiWorksFromArticle(wikiTitle, lang, workItems.map(w => w.title), poetryOnly), 25000)]);
+  if (poetryOnly && !stopping()) tasks.push(['cat', withTimeout(bnfCatalogueVerdicts(authorName(a)), 20000)]);
+  let srcOk = 0, srcFail = 0;
+  let catVerdicts = null;
+  const rwResults = await Promise.allSettled(tasks.map(t => t[1]));
+  for (let ti = 0; ti < tasks.length; ti++) {
+    const tag = tasks[ti][0];
+    const r = rwResults[ti];
+    if (tag === 'cat') {
+      if (r.status === 'fulfilled' && r.value) catVerdicts = r.value;
+    } else if (tag === 'wd' || tag === 'bnf') {
+      if (r.status === 'fulfilled') { workItems = workItems.concat(r.value); srcOk++; }
+      else srcFail++;
+    } else if (r.status === 'fulfilled' && r.value) {
+      workItems = workItems.concat(r.value);
     }
+  }
+  if (catVerdicts && Object.keys(catVerdicts).length) {
+    workItems = workItems.map(it => {
+      if (!it || it.source === 'manual') return it;
+      const k = normWorkKey(String(it.title || ''));
+      const v = k ? catVerdicts[k] : null;
+      if (v === 'poetic') return Object.assign({}, it, { verdict: 'poetic' });
+      if (v === 'prose' && it.verdict !== 'poetic') return null;
+      return it;
+    }).filter(Boolean);
   }
   if (srcOk === 0 && srcFail > 0 && (a.works || []).length && !workItems.some(x => x && x.source !== 'manual')) {
     return;
@@ -2857,11 +2870,16 @@ function bgSleep(ms) {
   ms = Math.max(0, Number(ms) || 0);
   if (!bgKeepActive) return new Promise(r => setTimeout(r, ms));
   return new Promise(r => {
-    const item = { at: Date.now() + ms, res: r, fb: null };
-    item.fb = setTimeout(() => {
+    const item = { at: Date.now() + ms, res: null, fb: null, t: null };
+    item.res = () => {
       const i = bgSleeps.indexOf(item);
-      if (i >= 0) { bgSleeps.splice(i, 1); r(); }
-    }, ms + 70000);
+      if (i >= 0) bgSleeps.splice(i, 1);
+      try { clearTimeout(item.fb); } catch (e) { /* déjà déclenché */ }
+      try { clearTimeout(item.t); } catch (e) { /* déjà déclenché */ }
+      r();
+    };
+    item.fb = setTimeout(item.res, ms + 70000);
+    item.t = setTimeout(item.res, ms);
     bgSleeps.push(item);
   });
 }
@@ -3485,13 +3503,21 @@ function bgPlugin() {
 }
 $('btn-bg-battery').addEventListener('click', () => {
   const p = bgPlugin();
-  if (p && p.requestBatteryExemption) p.requestBatteryExemption();
-  else toast('Disponible dans l\u2019application Android.');
+  if (p && p.requestBatteryExemption) {
+    Promise.resolve(p.requestBatteryExemption()).catch(() =>
+      toast('Indisponible ici — passez par Paramètres → Applications → Poètes du XXe → Batterie.', 4500));
+  } else {
+    toast('Ouvrez l\u2019application installée (APK) pour cette action.', 4500);
+  }
 });
 $('btn-bg-notif').addEventListener('click', () => {
   const p = bgPlugin();
-  if (p && p.openNotificationSettings) p.openNotificationSettings();
-  else toast('Disponible dans l\u2019application Android.');
+  if (p && p.openNotificationSettings) {
+    Promise.resolve(p.openNotificationSettings()).catch(() =>
+      toast('Indisponible ici — passez par Paramètres → Applications → Poètes du XXe → Notifications.', 4500));
+  } else {
+    toast('Ouvrez l\u2019application installée (APK) pour cette action.', 4500);
+  }
 });
 window.addEventListener('load', updateResumeButton);
 

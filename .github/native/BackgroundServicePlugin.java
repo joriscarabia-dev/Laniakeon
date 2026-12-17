@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
+import android.os.PowerManager;
+import android.net.Uri;
+import android.provider.Settings;
 import android.os.Looper;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -114,6 +117,48 @@ public class BackgroundServicePlugin extends Plugin {
         stopHeartbeat();
         try {
             getContext().stopService(new Intent(getContext(), KeepAliveService.class));
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void requestBatteryExemption(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            String pkg = ctx.getPackageName();
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            Activity activity = getActivity();
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(pkg) && activity != null) {
+                try {
+                    activity.startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + pkg)));
+                } catch (Exception e) {
+                    activity.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + pkg)));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        try {
+            Activity activity = getActivity();
+            Context ctx = getContext();
+            if (activity != null) {
+                Intent i;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                    i.putExtra(Settings.EXTRA_APP_PACKAGE, ctx.getPackageName());
+                } else {
+                    i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + ctx.getPackageName()));
+                }
+                activity.startActivity(i);
+            }
         } catch (Exception ignored) {
         }
         call.resolve();
