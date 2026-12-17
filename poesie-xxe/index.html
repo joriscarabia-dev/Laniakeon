@@ -331,8 +331,9 @@
       <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span><div id="credit-date" style="font-size:12px;color:var(--ink-dim);margin-top:6px"></div></div>
       <div style="font-size:15px;margin-bottom:4px">Conçu et développé par</div>
       <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
+      <div style="font-size:12px;color:var(--ink-dim);margin-top:6px">© <span id="credit-year"></span> Joris Carabia — Tous droits réservés</div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:16px;line-height:1.5">
-        Données : Wikipédia, Wikidata, BnF (data.bnf.fr &amp; catalogue), Library of Congress.<br>
+        Données : Wikipédia &amp; Wikidata (CC BY-SA), BnF (data.bnf.fr &amp; catalogue), Library of Congress.<br>
         Base locale sur votre appareil — sauvegarde volontaire sur GitHub.
       </div>
     </div>
@@ -368,6 +369,7 @@ try { document.getElementById('app-version').textContent = 'version ' + APP_VERS
 try {
   document.getElementById('credit-version').textContent = 'version ' + APP_VERSION;
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
+  document.getElementById('credit-year').textContent = String(new Date().getFullYear());
 } catch (e) { /* onglet absent */ }
 let db = { authors: [] };
 let detailId = null;
