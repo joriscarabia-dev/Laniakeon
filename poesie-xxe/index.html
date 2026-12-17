@@ -310,12 +310,16 @@
     </div>
 
     <h2 class="sub">Suggestions à valider <span id="pending-count" style="font-family:sans-serif;font-size:12px"></span></h2>
-    <input type="text" id="in-suggestion-filter" placeholder="Rechercher parmi les suggestions…" style="margin-bottom:10px">
-    <div id="suggestion-list"></div>
     <div class="btn-col hidden" id="btn-clear-pending-wrap">
       <button class="btn" id="btn-accept-all">✓ Tout valider (+ bio &amp; œuvres)</button>
       <button class="btn danger" id="btn-clear-pending">Tout ignorer</button>
     </div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink-dim);margin:2px 0 10px;user-select:none">
+      <input type="checkbox" id="in-auto-validate" style="width:18px;height:18px">
+      Valider automatiquement les nouvelles suggestions
+    </label>
+    <input type="text" id="in-suggestion-filter" placeholder="Rechercher parmi les suggestions…" style="margin-bottom:10px">
+    <div id="suggestion-list"></div>
   </section>
 
   <section class="view" id="view-credit">
@@ -356,7 +360,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v21';
+const APP_VERSION = 'v22';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -1945,6 +1949,11 @@ function addSuggestion(fullName, wikiTitle, source, extras) {
   };
   if (!isLatin(fullName)) entry.nameLatin = translitArabic(fullName);
   db.authors.push(Object.assign(entry, extras || {}));
+  if (autoValidateOn()) {
+    entry.status = 'library';
+    enqueueEnrich(entry.id);
+    scheduleAutoValRefresh();
+  }
   return entry;
 }
 
@@ -2669,6 +2678,28 @@ function updatePendingBadge() {
 }
 
 $('in-suggestion-filter').addEventListener('input', renderSuggestions);
+
+const AUTO_VAL_KEY = 'poesie_xxe_auto_validate';
+function autoValidateOn() { return localStorage.getItem(AUTO_VAL_KEY) === '1'; }
+let autoValTimer = null;
+function scheduleAutoValRefresh() {
+  if (autoValTimer) return;
+  autoValTimer = setTimeout(() => {
+    autoValTimer = null;
+    renderLibrary();
+    renderSuggestions();
+    updatePendingBadge();
+  }, 800);
+}
+$('in-auto-validate').checked = autoValidateOn();
+$('in-auto-validate').addEventListener('change', () => {
+  const on = $('in-auto-validate').checked;
+  localStorage.setItem(AUTO_VAL_KEY, on ? '1' : '0');
+  toast(on ? 'Validation automatique activée — les nouvelles suggestions seront ajoutées directement avec bio et œuvres.'
+           : 'Validation automatique désactivée.');
+  renderSuggestions();
+  updatePendingBadge();
+});
 
 $('btn-accept-all').addEventListener('click', () => {
   const filter = suggestionFilterValue();
