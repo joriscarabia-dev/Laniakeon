@@ -362,7 +362,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v26';
+const APP_VERSION = 'v27';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -837,6 +837,7 @@ async function ghUnlock() {
     if (ghTokenMem === null) {
       toast('Jeton illisible avec ce code \u2014 ressaisissez votre PAT.');
       ghTokenMem = '';
+      ghStatus('\u26a0 Jeton illisible avec ce code \u2014 ressaisissez votre PAT avant d\u2019enregistrer ou de restaurer.');
     }
   } else if (localStorage.getItem('poesie_xxe_gh_token')) {
     ghTokenMem = localStorage.getItem('poesie_xxe_gh_token').trim();
@@ -908,6 +909,13 @@ function ghHeaders() {
   return { Authorization: 'Bearer ' + ghCfg().token, Accept: 'application/vnd.github+json' };
 }
 
+function ghHttpErr(res) {
+  if (res.status === 401) return 'HTTP 401 \u2014 jeton absent, invalide ou expir\u00e9. D\u00e9verrouillez la sauvegarde et ressaissez votre PAT.';
+  if (res.status === 403) return 'HTTP 403 \u2014 acc\u00e8s refus\u00e9 : permissions du jeton ou limite de requ\u00eates GitHub.';
+  if (res.status === 404) return 'HTTP 404 \u2014 fichier introuvable : v\u00e9rifiez le d\u00e9p\u00f4t et le chemin.';
+  return 'HTTP ' + res.status;
+}
+
 function utf8ToB64(str) {
   return btoa(unescape(encodeURIComponent(str)));
 }
@@ -940,7 +948,7 @@ $('btn-gh-save').addEventListener('click', async () => {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error('HTTP ' + res.status + (err.message ? ' \u2014 ' + err.message : ''));
+      throw new Error(ghHttpErr(res) + (err.message ? ' \u2014 ' + err.message : ''));
     }
     const when = new Date().toLocaleString('fr-FR');
     localStorage.setItem('poesie_xxe_gh_last', when);
@@ -957,16 +965,17 @@ $('btn-gh-save').addEventListener('click', async () => {
 
 $('btn-gh-load').addEventListener('click', async () => {
   const c = ghCfg();
+  if (!c.token) { toast('D\u00e9verrouillez d\u2019abord la sauvegarde avec votre code \u2014 jeton absent.'); return; }
   const mode = prompt('Charger la base depuis GitHub ?\nTapez R = remplacer toute la base par la version publi\u00e9e.\nTapez F = fusionner (vos donn\u00e9es actuelles sont conserv\u00e9es).\nAutre ou vide = annuler.');
   if (mode !== 'R' && mode !== 'F') return;
   const btn = $('btn-gh-load');
   btn.disabled = true;
   ghStatus('Restauration en cours\u2026');
   try {
-    const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main', { headers: ghHeaders() });
-    if (!res.ok) throw new Error('HTTP ' + res.status + ' \u2014 fichier introuvable ?');
-    const data = await res.json();
-    const parsed = JSON.parse(b64ToUtf8(data.content || ''));
+    const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main',
+      { headers: Object.assign(ghHeaders(), { Accept: 'application/vnd.github.raw' }) });
+    if (!res.ok) throw new Error(ghHttpErr(res));
+    const parsed = JSON.parse(await res.text());
     if (!Array.isArray(parsed.authors)) throw new Error('format inattendu');
     let added = 0;
     if (mode === 'R') {

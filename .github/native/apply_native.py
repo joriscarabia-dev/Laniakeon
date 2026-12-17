@@ -28,4 +28,25 @@ if '.KeepAliveService' not in s:
     s = s.replace('</application>', svc + '</application>')
 
 open(mf, 'w', encoding='utf-8').write(s)
-print('service natif injecte : OK')
+
+keystore_src = os.path.normpath(os.path.join(src, '..', 'keystore', 'debug.keystore'))
+app_dir = os.path.join(root, 'app')
+shutil.copy(keystore_src, os.path.join(app_dir, 'stable-debug.keystore'))
+
+gradle_path = os.path.join(app_dir, 'build.gradle')
+g = open(gradle_path, encoding='utf-8').read()
+if 'stable-debug.keystore' not in g:
+    block = (
+        "    signingConfigs {\n"
+        "        debug {\n"
+        "            storeFile file('stable-debug.keystore')\n"
+        "            storePassword 'android'\n"
+        "            keyAlias 'androiddebugkey'\n"
+        "            keyPassword 'android'\n"
+        "        }\n"
+        "    }\n\n"
+    )
+    g = g.replace('android {\n', 'android {\n' + block, 1)
+    open(gradle_path, 'w', encoding='utf-8').write(g)
+
+print('service natif + signature stable injectes : OK')
