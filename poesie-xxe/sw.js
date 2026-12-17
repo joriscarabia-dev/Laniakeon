@@ -1,7 +1,7 @@
 /* Service worker de l'app « Poètes du XXe siècle ».
    Cache l'interface (app shell) ; les appels Wikipédia/Wikidata passent toujours par le réseau. */
 
-const CACHE = 'poetes-xxe-v13';
+const CACHE = 'poetes-xxe-v14';
 const SHELL = [
   './',
   './index.html',
@@ -29,16 +29,20 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
 
   if (event.request.mode === 'navigate' || url.pathname.endsWith('/index.html')) {
+    const net = fetch(event.request)
+      .then(res => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => null);
+    const fast = Promise.race([net, new Promise(r => setTimeout(() => r(null), 2000))]);
     event.respondWith(
-      fetch(event.request)
-        .then(res => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then(c => c.put(event.request, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match(event.request).then(c => c || caches.match('./index.html')))
+      fast.then(pick => pick ||
+        caches.match(event.request).then(c =>
+          c || net.then(x => x || caches.match('./index.html'))))
     );
     return;
   }
