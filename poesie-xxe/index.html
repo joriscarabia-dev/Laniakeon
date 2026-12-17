@@ -106,6 +106,12 @@
   .btn-col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 
   .author-card { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+  main::-webkit-scrollbar { width: 14px; }
+  main::-webkit-scrollbar-track { background: rgba(122,162,255,.06); }
+  main::-webkit-scrollbar-thumb {
+    background: rgba(122,162,255,.45); border-radius: 8px;
+    border: 3px solid transparent; background-clip: padding-box;
+  }
   #alpha-rail {
     position: fixed; right: 1px; top: 50%; transform: translateY(-50%);
     display: flex; flex-direction: column; align-items: center;
@@ -294,10 +300,16 @@
     <div class="card">
       <label class="fl" for="in-category">Source de découverte</label>
       <select id="in-category">
-        <option value="bnf:continuous">BnF — notices de poètes, rares et inconnus compris — continu</option>
-        <option value="wikidata:french-nat">Wikidata — poètes de nationalité française, même sans article — continu</option>
-        <option value="wikidata:continuous">Wikidata — poètes de langue française, même sans article — continu</option>
-        <option value="wikidata:arabic">Wikidata — poètes de langue arabe, même sans article — continu</option>
+        <optgroup label="Wikipédia & Wikidata">
+          <option value="wikidata:french-nat">Wikidata — poètes de nationalité française, même sans article — continu</option>
+          <option value="wikidata:continuous">Wikidata — poètes de langue française, même sans article — continu</option>
+          <option value="wikidata:arabic">Wikidata — poètes de langue arabe, même sans article — continu</option>
+          <option value="wikidata:francophonie">Wikidata — francophonie élargie (Belgique, Suisse, Canada, Maghreb…) — continu</option>
+        </optgroup>
+        <optgroup label="Bibliothèques & catalogues d'autorité">
+          <option value="bnf:continuous">BnF — notices de poètes, rares et inconnus compris — continu</option>
+          <option value="gnd:continuous">GND (catalogue allemand) — poètes francophones et arabes rares — continu</option>
+        </optgroup>
       </select>
       <label class="fl" for="in-custom-cat">…ou une catégorie Wikipédia personnalisée</label>
       <input type="text" id="in-custom-cat" placeholder="Catégorie:…">
@@ -316,6 +328,17 @@
       <div class="progress-wrap" id="discover-progress">
         <div class="progress-bar"><div id="discover-bar"></div></div>
         <div class="progress-text" id="discover-text"></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <label class="fl">Arrière-plan garanti — écran éteint ou autre appli ouverte</label>
+        <div class="btn-col">
+          <button class="btn secondary" id="btn-bg-battery">🔋 Autoriser l'arrière-plan (batterie)</button>
+          <button class="btn secondary" id="btn-bg-notif">🔔 Activer les notifications de progression</button>
+        </div>
+        <p style="font-size:12px;color:var(--ink-dim);margin:8px 0 0;font-style:italic">
+          Samsung : Paramètres → Batterie → Limites d'utilisation en arrière-plan → retirez l'app des applications en veille.
+          Les deux boutons ouvrent directement les réglages système ; acceptez les demandes.
+        </p>
       </div>
       <p style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
         Sources dédiées aux poètes français et francophones du XXe siècle. Pour une
@@ -389,7 +412,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v34';
+const APP_VERSION = 'v37';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -684,9 +707,8 @@ function renderLibrary() {
         '<div class="meta">' +
           '<div class="name">' + esc(displayName(a)) + '</div>' +
           '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
-          (a.enrichedAt ? '<span class="tag gold">bio & \u0153uvres</span>' : '<span class="tag purple">\u00e0 enrichir</span>') +
           (nat ? '<span class="tag gold" title="Nationalit\u00e9 : ' + esc(nat.name) + '">' + nat.flag + '</span>' : '') +
-          (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'langue AR' : 'langue FR') + '</span>' : '') +
+          (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
         '</div>' +
@@ -922,14 +944,17 @@ $('btn-enrich-all').addEventListener('click', async () => {
   bgKeepStart('Enrichissement de la base...');
   const btn = $('btn-enrich-all');
   let batchErrors = 0;
-  for (let i = 0; i < targets.length; i++) {
+  const PAR = 2;
+  for (let i = 0; i < targets.length; i += PAR) {
     if (batchStop) break;
-    btn.innerHTML = '<span class="spinner"></span> ' + (i + 1) + ' / ' + targets.length + ' — ' + esc(authorName(targets[i])) + ' (tap pour arrêter)';
-    bgKeepUpdate('Enrichissement ' + (i + 1) + ' / ' + targets.length + ' — ' + authorName(targets[i]));
-    try {
-      await enrichAuthor(targets[i].id);
-    } catch (e) {
-      batchErrors++;
+    const slice = targets.slice(i, i + PAR);
+    const names = slice.map(authorName).join(' + ');
+    btn.innerHTML = '<span class="spinner"></span> ' + (i + 1) + '-' + (i + slice.length) + ' / ' + targets.length + ' — ' + esc(names) + ' (tap pour arrêter)';
+    bgKeepUpdate('Enrichissement ' + (i + 1) + '-' + (i + slice.length) + ' / ' + targets.length + ' — ' + names);
+    const results = await Promise.allSettled(slice.map(t => enrichAuthor(t.id, { ignoreBusy: true })));
+    const fails = results.filter(r => r.status === 'rejected').length;
+    if (fails) {
+      batchErrors += fails;
       await sleep(batchErrors % 10 === 0 ? 15000 : 2500);
     }
     renderLibrary();
@@ -1564,9 +1589,14 @@ async function pumpEnrichQueue() {
   enrichQueueRunning = true;
   try {
     while (enrichQueue.length && !batchRunning) {
-      const id = enrichQueue.shift();
-      try { await enrichAuthor(id); } catch (e) { /* fiche suivante */ }
-      enrichQueued.delete(id);
+      const pair = [];
+      while (pair.length < 2 && enrichQueue.length) {
+        const id = enrichQueue.shift();
+        enrichQueued.delete(id);
+        pair.push(id);
+      }
+      const results = await Promise.allSettled(pair.map(id => enrichAuthor(id, { ignoreBusy: true })));
+      if (results.some(r => r.status === 'rejected')) await sleep(2500);
       renderLibrary();
       renderSuggestions();
     }
@@ -1601,6 +1631,30 @@ async function apiJSON(url) {
     return res.json();
   }
   throw new Error('HTTP \u2014 tentatives épuisées');
+}
+
+async function apiText(url) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const wait = wikiThrottleUntil - Date.now();
+    if (wait > 0) await sleep(wait);
+    let res;
+    try {
+      res = await fetch(url);
+    } catch (e) {
+      if (attempt === 2) throw e;
+      await sleep(1500 * (attempt + 1));
+      continue;
+    }
+    if (res.status === 429 || res.status === 503) {
+      const ra = parseInt(res.headers.get('retry-after'), 10);
+      wikiThrottleUntil = Date.now() + Math.max(isNaN(ra) ? 0 : ra * 1000, 5000 * (attempt + 1));
+      if (attempt === 2) throw new Error('HTTP ' + res.status);
+      continue;
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.text();
+  }
+  throw new Error('HTTP — tentatives \u00e9puis\u00e9es');
 }
 
 async function wikiSearch(query, lang = 'fr') {
@@ -2126,7 +2180,7 @@ async function reanalyzeWorks(id) {
   try {
     toast('Ré-analyse des œuvres de ' + authorName(a) + '…');
     if (!a.wikidataId) {
-      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId]]) {
+      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId], ['P244', a.locId], ['P227', a.gndId]]) {
         if (!val) continue;
         try {
           const clean = String(val).replace(/[\s-]/g, '');
@@ -2149,11 +2203,13 @@ async function reanalyzeWorks(id) {
   }
 }
 
-async function enrichAuthor(id) {
+async function enrichAuthor(id, opts) {
   const a = db.authors.find(x => x.id === id);
-  if (!a || enrichBusy) return;
+  if (!a) return;
+  const ownBusy = !(opts && opts.ignoreBusy);
+  if (ownBusy && enrichBusy) return;
   if (!discover.running && !auto.running && !batchRunning) { discover.stop = false; batchStop = false; }
-  enrichBusy = true;
+  if (ownBusy) enrichBusy = true;
   try {
     const query = authorName(a);
     let facts = null;
@@ -2180,7 +2236,7 @@ async function enrichAuthor(id) {
     if (aborted()) return;
     if (!results.length && a.wikidataId) facts = await wikidataFactsSafe(a.wikidataId);
     if (!results.length && !facts) {
-      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId]]) {
+      for (const [prop, val] of [['P268', a.bnfArk], ['P213', a.isniId], ['P214', a.viafId], ['P244', a.locId], ['P227', a.gndId]]) {
         if (!val) continue;
         try {
           const clean = String(val).replace(/[\s-]/g, '');
@@ -2342,7 +2398,7 @@ async function enrichAuthor(id) {
     console.warn(err);
     toast('Erreur pendant la recherche : ' + err.message);
   } finally {
-    enrichBusy = false;
+    if (ownBusy) enrichBusy = false;
   }
 }
 
@@ -2572,6 +2628,27 @@ async function wikidataPoetsBorn(year) {
     const qid = (b.item && b.item.value || '').split('/').pop();
     const label = (b.label && b.label.value) || '';
     if (qid && label) out.push({ qid, label });
+  }
+  return out;
+}
+
+async function wikidataPoetsFrancophonie(year) {
+  const query =
+    'SELECT ?item ?label ?nat WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P27 ?nat .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' FILTER(?nat IN (wd:Q31, wd:Q39, wd:Q16, wd:Q32, wd:Q235, wd:Q262, wd:Q1028, wd:Q948, wd:Q79, wd:Q822, wd:Q858, wd:Q796, wd:Q219060))' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?lar . FILTER(LANG(?lar) = "ar") }' +
+    ' BIND(COALESCE(?lfr, ?lar, "") AS ?label)' +
+    '} LIMIT 80';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = (b.item && b.item.value || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    const nat = (b.nat && b.nat.value || '').split('/').pop();
+    if (qid && label) out.push({ qid, label, natQid: nat });
   }
   return out;
 }
@@ -2832,6 +2909,112 @@ async function runDiscoverBnf() {
   }
 }
 
+/* ================= GND (catalogue d'autorité allemand, services.dnb.de) ================= */
+
+const GND_PAGE = 50;
+const GND_KEEP_RE = /^(XA-(FR|BE|CH|LU|MC)|XD-CA|XB-(SY|IQ|LB|JO|SA|AE|PS|YE)|XC-(EG|MA|TN|DZ|MR|SD|KM))$/;
+const GND_NAT = {
+  'XA-FR': 'Q142', 'XA-BE': 'Q31', 'XA-CH': 'Q39', 'XD-CA': 'Q16', 'XA-LU': 'Q32', 'XA-MC': 'Q235',
+  'XC-DZ': 'Q262', 'XC-MA': 'Q1028', 'XC-TN': 'Q948', 'XC-EG': 'Q79', 'XB-LB': 'Q822',
+  'XB-SY': 'Q858', 'XB-IQ': 'Q796', 'XB-JO': 'Q810', 'XB-SA': 'Q851', 'XB-AE': 'Q878', 'XB-PS': 'Q219060'
+};
+
+function gndLoadState() {
+  try { return JSON.parse(localStorage.getItem('poesie_xxe_gnd') || 'null') || { start: 1 }; }
+  catch (e) { return { start: 1 }; }
+}
+
+function gndFieldName(field) {
+  const m = field.match(/<subfield code="a">([^<]+)<\/subfield>/);
+  if (!m) return '';
+  let name = m[1].trim()
+    .replace(/&#(\d+);/g, (x, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+  if (name.indexOf(',') > 0) {
+    const parts = name.split(',');
+    name = parts.slice(1).join(' ').trim() + ' ' + parts[0].trim();
+  }
+  return name.replace(/\s+/g, ' ').trim();
+}
+
+async function gndStepOnce(state) {
+  if (!state.start || state.start < 1) state.start = 1;
+  const start = state.start;
+  const query = '[gnd] "po\u00e8te" or "poet"';
+  const url = 'https://services.dnb.de/sru/authorities?version=1.1&operation=searchRetrieve' +
+    '&query=' + encodeURIComponent(query) + '&recordSchema=MARC21-xml' +
+    '&maximumRecords=' + GND_PAGE + '&startRecord=' + start;
+  const xml = await apiText(url);
+  const total = parseInt((xml.match(/numberOfRecords>(\d+)</) || [])[1] || '0', 10);
+  let added = 0;
+  let scanned = 0;
+  for (const chunk of xml.split('<recordData>').slice(1)) {
+    if (discover.stop) break;
+    const rec = chunk.split('</recordData>')[0];
+    scanned++;
+    let countries = [];
+    for (const f of rec.split('<datafield tag="043"').slice(1)) {
+      const field = f.split('</datafield>')[0];
+      for (const m of field.matchAll(/<subfield code="c">([^<]+)<\/subfield>/g)) countries.push(m[1]);
+    }
+    if (!countries.some(c => GND_KEEP_RE.test(c))) continue;
+    const df100 = rec.match(/<datafield tag="100"[^>]*>([\s\S]*?)<\/datafield>/);
+    if (!df100) continue;
+    const name = gndFieldName(df100[1]);
+    if (!name) continue;
+    const gndId = (rec.match(/<controlfield tag="001">(\d+)</) || [])[1] || null;
+    const dates = (df100[1].match(/<subfield code="d">([^<]+)<\/subfield>/) || [])[1] || '';
+    const ym = dates.match(/(\d{4})/);
+    if (ym) {
+      const birth = parseInt(ym[1], 10);
+      if (birth < 1830 || birth > 2010) continue;
+    }
+    let seenArr = [];
+    try { seenArr = JSON.parse(localStorage.getItem('poesie_xxe_gnd_seen') || '[]'); } catch (e) { seenArr = []; }
+    if (seenArr.indexOf(name) >= 0) continue;
+    const nat = countries.map(c => GND_NAT[c]).filter(Boolean)[0] || null;
+    const extras = { gndId: gndId, source: 'GND — catalogue d\'autorit\u00e9 allemand' };
+    if (nat) extras.natQid = nat;
+    if (addSuggestion(name, null, 'GND — poètes francophones et arabes', extras)) added++;
+    seenArr.push(name);
+    try { localStorage.setItem('poesie_xxe_gnd_seen', JSON.stringify(seenArr.slice(-4000))); } catch (e) { /* stockage plein */ }
+  }
+  let next = start + GND_PAGE;
+  let wrapped = false;
+  if (total && next > total) { next = 1; wrapped = true; try { localStorage.removeItem('poesie_xxe_gnd_seen'); } catch (e) { /* rien */ } }
+  state.start = next;
+  const label = wrapped
+    ? 'GND : catalogue relu en entier — reprise au début'
+    : 'GND : notices ' + start + ' à ' + (start + scanned - 1) + ' sur ' + (total || '?');
+  return { label, added, ratio: total ? (next - 1) / total : 0 };
+}
+
+async function runDiscoverGnd() {
+  const state = gndLoadState();
+  try {
+    while (!discover.stop) {
+      let label, added, ratio;
+      try {
+        ({ label, added, ratio } = await gndStepOnce(state));
+      } catch (err) {
+        setDiscoverProgress('GND : erreur (' + err.message + '), reprise dans 5 s…', 0);
+        await sleep(5000);
+        continue;
+      }
+      localStorage.setItem('poesie_xxe_gnd', JSON.stringify(state));
+      save();
+      renderSuggestions();
+      setDiscoverProgress(label + ' — ' + discover.found + ' suggestion(s) nouvelle(s) (' + added + ' ici)', Math.min(1, ratio));
+      await sleep(added ? 1200 : 400);
+    }
+    setDiscoverProgress('Recherche GND arrêtée — ' + discover.found + ' suggestion(s) nouvelle(s). Elle reprendra où elle s\'est arrêtée.', 1);
+  } catch (err) {
+    console.warn(err);
+    setDiscoverProgress('Erreur : ' + err.message, 0);
+  }
+}
+
 const WD_FIRST_YEAR = 1830;
 const WD_LAST_YEAR = 2005;
 
@@ -2859,7 +3042,8 @@ async function wikidataYearStep(cfg) {
       if (seenQ.has(row.qid)) continue;
       seenQ.add(row.qid);
       if (db.authors.some(a => a.wikidataId === row.qid)) continue;
-      if (addSuggestion(row.label, null, src.source(y), Object.assign({ wikidataId: row.qid }, cfg.extras || {}))) discover.found++;
+      const sugExtras = Object.assign(Object.assign({ wikidataId: row.qid }, cfg.extras || {}), row.natQid ? { natQid: row.natQid } : {});
+      if (addSuggestion(row.label, null, src.source(y), sugExtras)) discover.found++;
     }
     total += rows.length;
   }
@@ -2941,6 +3125,24 @@ function wdArabicCfg() {
   };
 }
 
+function wdFrancophonieCfg() {
+  return {
+    pointerKey: 'poesie_xxe_wd_franco_year',
+    first: WD_FIRST_YEAR,
+    last: WD_LAST_YEAR,
+    extras: {},
+    sources: [
+      {
+        fn: wikidataPoetsFrancophonie,
+        label: y => 'Wikidata : poètes de francophonie élargie nés en ' + y,
+        source: y => 'Wikidata — francophonie élargie, nés en ' + y
+      }
+    ],
+    progress: (y, total) =>
+      'Wikidata (francophonie élargie) : ' + total + ' poète(s) nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)'
+  };
+}
+
 async function runDiscoverWikidata() {
   await runWikidataYearLoop(wdContinuousCfg());
 }
@@ -2951,6 +3153,10 @@ async function runDiscoverWikidataFrenchNat() {
 
 async function runDiscoverWikidataArabic() {
   await runWikidataYearLoop(wdArabicCfg());
+}
+
+async function runDiscoverWikidataFrancophonie() {
+  await runWikidataYearLoop(wdFrancophonieCfg());
 }
 
 let wakeLock = null;
@@ -3023,7 +3229,9 @@ function resumeLabel(category) {
     'bnf:continuous': 'BnF — notices de poètes',
     'wikidata:french-nat': 'Wikidata — nationalité française',
     'wikidata:continuous': 'Wikidata — langue française',
-    'wikidata:arabic': 'Wikidata — langue arabe'
+    'wikidata:arabic': 'Wikidata — langue arabe',
+    'wikidata:francophonie': 'Wikidata — francophonie élargie',
+    'gnd:continuous': 'GND — catalogue allemand'
   };
   return labels[category] || String(category || '').replace(/^Catégorie:/, '');
 }
@@ -3070,6 +3278,14 @@ async function runDiscover(forceCategory) {
     }
     if (category === 'bnf:continuous') {
       await runDiscoverBnf();
+      return;
+    }
+    if (category === 'wikidata:francophonie') {
+      await runDiscoverWikidataFrancophonie();
+      return;
+    }
+    if (category === 'gnd:continuous') {
+      await runDiscoverGnd();
       return;
     }
     setDiscoverProgress('Consultation de « ' + category.replace(/^Catégorie:/, '') + ' »…', 0);
@@ -3209,12 +3425,20 @@ async function runAutoPilot() {
         } else if (rot % 4 === 1) {
           const r = await wikidataYearStep(wdFrenchNatCfg());
           setDiscoverProgress('Auto-pilote — Wikidata nationalité française, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 4 === 2) {
+        } else if (rot % 6 === 2) {
           const r = await wikidataYearStep(wdArabicCfg());
           setDiscoverProgress('Auto-pilote — Wikidata langue arabe, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else {
+        } else if (rot % 6 === 3) {
           const r = await wikidataYearStep(wdContinuousCfg());
           setDiscoverProgress('Auto-pilote — Wikidata article FR, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
+        } else if (rot % 6 === 4) {
+          const r = await wikidataYearStep(wdFrancophonieCfg());
+          setDiscoverProgress('Auto-pilote — Wikidata francophonie élargie, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
+        } else {
+          const gs = gndLoadState();
+          const r = await gndStepOnce(gs);
+          localStorage.setItem('poesie_xxe_gnd', JSON.stringify(gs));
+          setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
         }
       } catch (e) {
         setDiscoverProgress('Auto-pilote : erreur (' + e.message + '), nouvelle tranche…', 0.2);
@@ -3254,6 +3478,20 @@ document.addEventListener('visibilitychange', () => {
   } else if (discover.running || auto.running || batchRunning) {
     bgKeepStart('Recherche en arrière-plan...');
   }
+});
+
+function bgPlugin() {
+  return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
+}
+$('btn-bg-battery').addEventListener('click', () => {
+  const p = bgPlugin();
+  if (p && p.requestBatteryExemption) p.requestBatteryExemption();
+  else toast('Disponible dans l\u2019application Android.');
+});
+$('btn-bg-notif').addEventListener('click', () => {
+  const p = bgPlugin();
+  if (p && p.openNotificationSettings) p.openNotificationSettings();
+  else toast('Disponible dans l\u2019application Android.');
 });
 window.addEventListener('load', updateResumeButton);
 
