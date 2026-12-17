@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'poesie-xxe/**'
+      - '.github/native/**'
       - '.github/workflows/build-apk.yml'
 
 jobs:
@@ -35,6 +36,9 @@ jobs:
           npx cap init "Poetes XXe" com.joriscarabia.poesiexxe --web-dir www
           npx cap add android
           npx cap sync android
+
+      - name: Injecter le service natif d'arrière-plan (notification + wake lock)
+        run: python3 .github/native/apply_native.py apkbuild/android
 
       - name: Appliquer les icônes de l'app
         run: |

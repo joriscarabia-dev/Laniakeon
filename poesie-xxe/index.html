@@ -362,7 +362,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v25';
+const APP_VERSION = 'v26';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -615,6 +615,7 @@ $('btn-enrich-all').addEventListener('click', async () => {
     : 'Aucune fiche vide — traitement dans l\u2019ordre de la base.');
   batchRunning = true;
   batchStop = false;
+  bgKeepStart('Enrichissement de la base...');
   const btn = $('btn-enrich-all');
   for (let i = 0; i < targets.length; i++) {
     if (batchStop) break;
@@ -624,6 +625,7 @@ $('btn-enrich-all').addEventListener('click', async () => {
   }
   batchRunning = false;
   batchStop = false;
+  bgKeepStop();
   btn.innerHTML = '☕ Enrichir toute la base (bios & œuvres)';
   renderLibrary();
   toast(batchStop ? 'Enrichissement interrompu.' : 'Enrichissement de la base terminé.');
@@ -636,6 +638,7 @@ $('btn-reanalyze-all').addEventListener('click', async () => {
   if (!confirm('Ré-analyser les œuvres des ' + targets.length + ' auteur(s) avec les filtres actuels ?\nLes listes actuelles seront reconstruites (œuvres manuelles et écartées conservées).')) return;
   batchRunning = true;
   batchStop = false;
+  bgKeepStart('Ré-analyse des œuvres...');
   const btn = $('btn-reanalyze-all');
   let done = 0;
   for (const t of targets) {
@@ -654,6 +657,7 @@ $('btn-reanalyze-all').addEventListener('click', async () => {
   }
   batchRunning = false;
   batchStop = false;
+  bgKeepStop();
   btn.innerHTML = '⟳ Ré-analyser toutes les œuvres (filtres actuels)';
   toast(batchStop ? 'Ré-analyse interrompue.' : done + ' fiche(s) ré-analysée(s).');
 });
@@ -2384,6 +2388,21 @@ function releaseWakeLock() {
   try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) { /* déjà libéré */ }
 }
 
+function bgKeepStart(text) {
+  try {
+    const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
+    if (!p) return;
+    try { if (p.requestNotifications) p.requestNotifications(); } catch (e) { /* optionnel */ }
+    p.start({ text: String(text || 'Recherche en cours...') });
+  } catch (e) { /* navigateur : non applicable */ }
+}
+function bgKeepStop() {
+  try {
+    const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
+    if (p) p.stop();
+  } catch (e) { /* rien à faire */ }
+}
+
 function saveRunFlag(mode, category) {
   try { localStorage.setItem('poesie_xxe_run', JSON.stringify({ mode, category: category || null })); } catch (e) { /* stockage plein */ }
 }
@@ -2427,6 +2446,7 @@ async function runDiscover(forceCategory) {
   discover.found = 0;
   saveRunFlag('discover', category);
   requestWakeLock();
+  bgKeepStart('Recherche d\u2019auteurs en cours...');
   $('btn-discover').disabled = true;
   $('btn-stop').classList.remove('hidden');
   $('discover-progress').classList.add('on');
@@ -2515,6 +2535,7 @@ async function runDiscover(forceCategory) {
     discover.running = false;
     clearRunFlag();
     releaseWakeLock();
+    bgKeepStop();
     $('btn-discover').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
@@ -2545,6 +2566,7 @@ async function runAutoPilot() {
   discover.stop = false;
   saveRunFlag('autopilot', null);
   requestWakeLock();
+  bgKeepStart('Auto-pilote en cours...');
   $('btn-autopilot').disabled = true;
   $('btn-stop').classList.remove('hidden');
   $('discover-progress').classList.add('on');
@@ -2600,6 +2622,7 @@ async function runAutoPilot() {
     auto.running = false;
     clearRunFlag();
     releaseWakeLock();
+    bgKeepStop();
     $('btn-autopilot').disabled = false;
     $('btn-stop').classList.add('hidden');
     updatePendingBadge();
@@ -2621,6 +2644,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     if ((discover.running || auto.running) && navigator.wakeLock) requestWakeLock();
     updateResumeButton();
+  } else if (discover.running || auto.running || batchRunning) {
+    bgKeepStart('Recherche en arrière-plan...');
   }
 });
 window.addEventListener('load', updateResumeButton);
