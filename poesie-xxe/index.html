@@ -501,13 +501,19 @@ function normSearch(t) {
   return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+function matchWords(hay, filter) {
+  if (!filter) return true;
+  const words = filter.split(/\s+/).filter(Boolean);
+  return words.every(w => hay.includes(w));
+}
+
 function renderLibrary() {
   const filter = normSearch($('in-filter').value.trim());
   const langSel = ($('in-lang') || {}).value || 'all';
   const list = $('author-list');
   const lib = libraryAuthors();
   const authors = lib
-    .filter(a => !filter || normSearch(displayName(a) + ' ' + authorName(a) + ' ' + (a.nameLatin || '')).includes(filter))
+    .filter(a => matchWords(normSearch(displayName(a) + ' ' + authorName(a) + ' ' + (a.nameLatin || '')), filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
     .sort((a, b) => {
       if (($('in-sort') || {}).value === 'date') {
@@ -2647,15 +2653,16 @@ $('btn-name-search').addEventListener('click', async () => {
 
 function suggestionFilterValue() {
   const input = $('in-suggestion-filter');
-  return input ? input.value.trim().toLowerCase() : '';
+  return input ? normSearch(input.value.trim()) : '';
 }
 
 function suggestionMatches(a, filter) {
   if (!filter) return true;
-  return (authorName(a) || '').toLowerCase().includes(filter) ||
-    (a.fullName || '').toLowerCase().includes(filter) ||
-    (a.wikiTitle || '').toLowerCase().replace(/_/g, ' ').includes(filter) ||
-    (a.source || '').toLowerCase().includes(filter);
+  return matchWords(
+    normSearch((authorName(a) || '') + ' ' + (a.fullName || '') + ' ' +
+      (a.wikiTitle || '').replace(/_/g, ' ') + ' ' + (a.nameLatin || '') + ' ' + (a.source || '')),
+    filter
+  );
 }
 
 function renderSuggestions() {
