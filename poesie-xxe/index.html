@@ -307,6 +307,7 @@
     <input type="text" id="in-suggestion-filter" placeholder="Rechercher parmi les suggestions…" style="margin-bottom:10px">
     <div id="suggestion-list"></div>
     <div class="btn-col hidden" id="btn-clear-pending-wrap">
+      <button class="btn" id="btn-accept-all">✓ Tout valider (+ bio &amp; œuvres)</button>
       <button class="btn danger" id="btn-clear-pending">Tout ignorer</button>
     </div>
   </section>
@@ -349,7 +350,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v15';
+const APP_VERSION = 'v16';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();
@@ -2426,6 +2427,24 @@ function updatePendingBadge() {
 
 $('in-suggestion-filter').addEventListener('input', renderSuggestions);
 
+$('btn-accept-all').addEventListener('click', () => {
+  const filter = suggestionFilterValue();
+  const targets = pendingAuthors().filter(a => suggestionMatches(a, filter));
+  if (!targets.length) return;
+  const scope = filter ? 'les ' + targets.length + ' suggestion(s) affichée(s)' : 'toutes les suggestions en attente (' + targets.length + ')';
+  if (!confirm('Valider ' + scope + ' ?\nLa bio et les œuvres seront recherchées pour chacune, en arrière-plan.')) return;
+  for (const a of targets) {
+    a.status = 'library';
+    a.addedAt = a.addedAt || Date.now();
+  }
+  save();
+  renderSuggestions();
+  renderLibrary();
+  updatePendingBadge();
+  toast(targets.length + ' auteur(s) ajouté(s) — enrichissement en file d\u2019attente.');
+  for (const a of targets) enqueueEnrich(a.id);
+});
+
 $('btn-clear-pending').addEventListener('click', () => {
   const filter = suggestionFilterValue();
   const targets = pendingAuthors().filter(a => suggestionMatches(a, filter));
@@ -2461,6 +2480,12 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 renderLibrary();
 renderSuggestions();
 ghInitInputs();
+(function () {
+  const r = savedRun();
+  if (r && !discover.running && !auto.running && !batchRunning) {
+    setTimeout(() => toast('Recherche interrompue à la fermeture — bouton ▶ Reprendre disponible dans Découvrir.', 4500), 800);
+  }
+})();
 </script>
 </body>
 </html>
