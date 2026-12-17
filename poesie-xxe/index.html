@@ -226,13 +226,15 @@
         <option value="date">Par date</option>
       </select>
     </div>
+    <div class="btn-col" style="margin:0 0 10px">
+      <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
+      <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
+    </div>
     <div id="author-list"></div>
     <div id="dup-box" class="hidden"></div>
 
     <h2 class="sub">Sauvegarde</h2>
     <div class="btn-col">
-      <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
-      <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
       <button class="btn secondary" id="btn-export">⬇︎ Exporter ma base (JSON)</button>
       <button class="btn secondary" id="btn-export-csv">⬇︎ Exporter en CSV (tableur)</button>
       <button class="btn secondary" id="btn-import">⬆︎ Importer une base (JSON)</button>
@@ -360,7 +362,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v22';
+const APP_VERSION = 'v23';
 try { $('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try { $('credit-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* onglet absent */ }
 let db = load();

@@ -36,6 +36,16 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Appliquer les icônes de l'app
+        run: |
+          R=apkbuild/android/app/src/main/res
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp .github/appicon/mipmap-$d/ic_launcher.png "$R/mipmap-$d/ic_launcher.png"
+            cp .github/appicon/mipmap-$d/ic_launcher_round.png "$R/mipmap-$d/ic_launcher_round.png"
+            cp .github/appicon/mipmap-$d/ic_launcher_foreground.png "$R/mipmap-$d/ic_launcher_foreground.png"
+          done
+          cp .github/appicon/ic_launcher_background.xml "$R/values/ic_launcher_background.xml"
+
       - name: Installer la clé de signature stable
         run: |
           mkdir -p "$HOME/.android"
