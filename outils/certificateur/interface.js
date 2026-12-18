@@ -43,7 +43,7 @@ function esc(s) {
 function pushLog(line) {
   if (!line.trim()) return;
   state.log.push(line);
-  if (state.log.length > 3000) state.log.splice(0, state.log.length - 3000);
+  if (state.log.length > 20000) state.log.splice(0, state.log.length - 20000);
   const m = line.match(/(\d+)\s*\/\s*(\d+)\s+auteurs/);
   if (m) { state.done = +m[1]; state.total = +m[2]; }
   const c = line.match(/certifiées\s*:\s*\+?(\d+)/);

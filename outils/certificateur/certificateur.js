@@ -19,7 +19,7 @@ const path = require('path');
 
 const JUNK_WORK_RE = /^(gallica|wikisource|wikimedia commons|commons|internet archive|archive\.org|google books|google livres|bnf|b\.n\.f\.|data\.bnf\.fr|catalogue\.bnf\.fr|ark:|notice|lire en ligne|en ligne|texte intégral|pdf|epub|télécharger|voir en ligne|document numérique)$/i;
 const JUNK_WORK_HINT_RE = /lire en ligne|sur gallica|sur wikisource|ark:\/12148|https?:\/\/|\bwww\.|consulté le|\bISBN\b/i;
-const REF_SOURCE_RE = /(b[ée]n[ée]zit|grove art|base l[ée]onore|l[ée]onore|kunstindeks|british museum|mus[ée]e d'orsay|mus[ée]e du louvre|mus[ée]e rodin|dictionnaire (critique|biographique|des peintres|des sculpteurs|des auteurs)|encyclop[eé]die|idref|worldcat|viaf|isni\b|biblioth[èe]que nationale|base de donn[ée]es|archives nationales|site officiel|dictionnaire amandel|deutsche biographie|dictionary of|slub|sudoc|worldcat|opus musicum|rilm|grove dictionary)/i;
+const REF_SOURCE_RE = /(b[ée]n[ée]zit|grove art|base l[ée]onore|l[ée]onore|kunstindeks|british museum|mus[ée]e d'orsay|mus[ée]e du louvre|mus[ée]e rodin|dictionnaire (critique|biographique|des peintres|des sculpteurs|des auteurs)|encyclop[eé]die|idref|worldcat|viaf|isni\b|biblioth[èe]que nationale|base de donn[ée]es|archives nationales|site officiel|dictionnaire amandel|deutsche biographie|dictionary of|slub|sudoc|worldcat|opus musicum|rilm|grove dictionary|treccani|universalis|enc[yi]clop[eéè]dia)/i;
 const SCULPT_MEDIUM_RE = /(\bstatue\b|\bstatues\b|\bbronze\b|\bmarbre\b|\bpl[âa]tre\b|\bbuste\b|\bbas-relief\b|\bm[ée]daillon\b|\bfresque\b|\baquarelle\b|\bdesin\b|\bdessin\b|\bgravure\b|\bpeinture\b|\bterracotta\b|\bpierre de\b|\bbois polychrome\b)/i;
 const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture|\bmesse\b|requiem|op[ée]ra\b|quatuor|quintette|trio pour|pr[ée]lude|fugue\b|toccata|passacaille|rhapsodie|s[ée]r[ée]nade|divertimento|concertino|oratorio|cantate|nocturne pour|impromptu|bagatelle|intermezzo|po[èe]me symphonique|suite pour|variations pour|chanson pour|concert pour)/i;
 const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|[ée]loge de|hommage [àa]|pendant le si[èe]ge|souvenirs de|[ée]tude sur|essai sur|tombeau de|[àa] la m[ée]moire de)/i;
@@ -141,7 +141,7 @@ async function ollamaClassify(base, model, author, titles) {
  */
 function applyCertification(a, wdWorks, llmMap, opts) {
   const detail = (opts && opts.detail) || null;
-  const note = (w, action, source) => { if (detail) detail.push({ auteur: authorName(a), oeuvre: w, action, source: source || '' }); };
+  const note = (w, action, source) => { if (detail) detail.push({ id: a.id, auteur: authorName(a), oeuvre: w, action, source: source || '' }); };
   const byKey = {};
   for (const it of (wdWorks || [])) {
     const k = normWorkKey(it && it.title);
@@ -191,7 +191,7 @@ async function certifyAuthor(a, opts) {
     try { qid = await wikidataEntityByArk(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
   }
   if (!qid) {
-    if (opts.detail) for (const w of (a.works || [])) opts.detail.push({ auteur: authorName(a), oeuvre: w, action: 'conserv\u00e9e \u2014 \u00e0 v\u00e9rifier', source: 'aucune fiche en ligne (pas de Qid)' });
+    if (opts.detail) for (const w of (a.works || [])) opts.detail.push({ id: a.id, auteur: authorName(a), oeuvre: w, action: 'conserv\u00e9e \u2014 \u00e0 v\u00e9rifier', source: 'aucune fiche en ligne (pas de Qid)' });
     return { skipped: 'pas de Qid', certified: 0, removed: 0, flagged: (a.works || []).length };
   }
   const wdWorks = await wikidataAuthorWorks(qid);
@@ -203,6 +203,7 @@ async function certifyAuthor(a, opts) {
     return !v || v.verdict === 'neutral';
   });
   if (opts.ollama && opts.model && ambigu.length) {
+    process.stderr.write('  ' + authorName(a) + ' : ' + Math.min(ambigu.length, 40) + ' titre(s) ambigu(s) soumis au LLM local (' + opts.model + ')\n');
     try { llmMap = await ollamaClassify(opts.ollama, opts.model, authorName(a), ambigu.slice(0, 40)); } catch (e) {
       process.stderr.write('Ollama indisponible (' + e.message + ') — poursuite sans LLM\n');
       opts.ollama = null;
@@ -355,7 +356,8 @@ async function main() {
   const libAll = (base.authors || []).filter(a => a.status === 'library');
   const authors = libAll.filter(a => (a.works || []).length);
   const targets = opts.limit ? authors.slice(0, opts.limit) : authors;
-  process.stderr.write('Auteurs à certifier : ' + targets.length + ' (sur ' + (base.authors || []).length + ' fiches)\n');
+  process.stderr.write('Base chargée : ' + (base.authors || []).length + ' fiches — ' + authors.length + ' avec des œuvres — ' + targets.length + ' à traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + '\n');
+  process.stderr.write('Étape 1/3 : audit des auteurs par sources officielles…\n');
 
   const audit = auditAuthors(libAll);
   console.log('--- Auteurs / sources officielles ---');
@@ -375,8 +377,10 @@ async function main() {
 
   const detail = [];
   opts.detail = detail;
+  process.stderr.write('Étape 2/3 : certification des œuvres (' + targets.length + ' auteurs, ' + (opts.workers || 3) + ' requêtes en parallèle)…\n');
   let totalCertified = 0, totalRemoved = 0, totalFlagged = 0, done = 0;
   await pool(targets, opts.workers, async a => {
+    const before = detail.length;
     const r = await certifyAuthor(a, opts);
     a.works = r.works;
     a.workCert = r.cert;
@@ -384,7 +388,16 @@ async function main() {
     totalRemoved += r.removed;
     totalFlagged += r.flagged || 0;
     done++;
-    if (done % 25 === 0) process.stderr.write('… ' + done + '/' + targets.length + ' auteurs (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées)\n');
+    const d = detail.slice(before).filter(x => x.id === a.id);
+    const rem = d.filter(x => x.action.indexOf('retir\u00e9e') >= 0).map(x => x.oeuvre);
+    const nCert = d.filter(x => x.action.indexOf('certifi\u00e9e') >= 0).length;
+    const nVerif = d.filter(x => x.action.indexOf('\u00e0 v\u00e9rifier') >= 0).length;
+    const nProt = d.filter(x => x.action.indexOf('prot\u00e9g\u00e9e') >= 0).length;
+    process.stderr.write('[' + done + '/' + targets.length + '] ' + authorName(a) + ' — ' + r.works.length + ' \u0153uvre(s) : +' + nCert + ' certifi\u00e9e(s), -' + rem.length + ' retir\u00e9e(s), ' + nVerif + ' \u00e0 v\u00e9rifier' + (nProt ? ', ' + nProt + ' prot\u00e9g\u00e9e(s)' : '') + (r.skipped ? ' — ' + r.skipped : '') + '\n');
+    for (const x of d) {
+      process.stderr.write('    \u2022 ' + x.oeuvre + ' \u2192 ' + x.action + (x.source ? ' [' + x.source + ']' : '') + '\n');
+    }
+    if (done % 50 === 0) process.stderr.write('—— bilan : ' + done + '/' + targets.length + ' auteurs (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées, ' + totalFlagged + ' à vérifier)\n');
     if (opts.sleep) await sleep(opts.sleep);
   });
 
@@ -396,6 +409,7 @@ async function main() {
     console.log('Rapport détaillé des œuvres écrit : ' + csvPath + ' (' + detail.length + ' ligne(s) — ouvrable dans Excel)');
   }
 
+  process.stderr.write('Étape 3/3 : écriture des rapports…\n');
   const summary = 'Auteurs traités : ' + done + ' — œuvres certifiées : +' + totalCertified + ' — retirées : -' + totalRemoved + ' — sans verdict (conservées) : ' + totalFlagged + ' — durée : ' + Math.round((Date.now() - t0) / 1000) + ' s';
   console.log('\n=== ' + summary + ' ===');
 
