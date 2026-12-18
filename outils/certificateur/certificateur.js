@@ -140,6 +140,8 @@ async function ollamaClassify(base, model, author, titles) {
  * Retour : { works, cert, certified, removed, flagged } — n'affecte jamais owned/manual.
  */
 function applyCertification(a, wdWorks, llmMap, opts) {
+  const detail = (opts && opts.detail) || null;
+  const note = (w, action, source) => { if (detail) detail.push({ auteur: authorName(a), oeuvre: w, action, source: source || '' }); };
   const byKey = {};
   for (const it of (wdWorks || [])) {
     const k = normWorkKey(it && it.title);
@@ -152,29 +154,32 @@ function applyCertification(a, wdWorks, llmMap, opts) {
   const works = [];
   let certified = 0, removed = 0, flagged = 0;
   for (const w of (a.works || [])) {
-    if (manual.has(w) || owned.indexOf(w) >= 0) { works.push(w); continue; }
-    if (!isPoetryWork(w)) { removed++; continue; }
+    if (manual.has(w) || owned.indexOf(w) >= 0) { note(w, 'poss\u00e9d\u00e9e ou manuelle \u2014 prot\u00e9g\u00e9e'); works.push(w); continue; }
+    if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 titre hors po\u00e9sie', 'filtre de titre'); removed++; continue; }
     const k = normWorkKey(w) || String(w).toLowerCase();
     const v = byKey[k];
     const lv = llm[w] || llm[normWorkKey(w)] || null;
     if (v === 'poetic') {
       if (!cert[k]) certified++;
       cert[k] = 'wd';
+      note(w, 'certifi\u00e9e', 'Wikidata');
       works.push(w);
       continue;
     }
     if (v === 'prose') {
-      if (!isPoetryWork(w)) { removed++; continue; }
+      if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 prose (double signal)', 'Wikidata + titre'); removed++; continue; }
+      note(w, 'conserv\u00e9e \u2014 le titre po\u00e9tique l\'emporte', 'Wikidata (prose) vs titre');
       works.push(w);
       continue;
     }
     if (v == null && lv === 'poesie') {
       if (!cert[k]) certified++;
       cert[k] = 'llm';
+      note(w, 'certifi\u00e9e', 'LLM local');
       works.push(w);
       continue;
     }
-    if (v === 'neutral' || v == null) flagged++;
+    if (v === 'neutral' || v == null) { note(w, 'conserv\u00e9e \u2014 \u00e0 v\u00e9rifier', v === 'neutral' ? 'Wikidata (neutre)' : 'aucune source'); flagged++; }
     works.push(w);
   }
   return { works, cert, certified, removed, flagged };
@@ -185,7 +190,10 @@ async function certifyAuthor(a, opts) {
   if (!qid && a.bnfArk) {
     try { qid = await wikidataEntityByArk(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
   }
-  if (!qid) return { skipped: 'pas de Qid', certified: 0, removed: 0, flagged: (a.works || []).length };
+  if (!qid) {
+    if (opts.detail) for (const w of (a.works || [])) opts.detail.push({ auteur: authorName(a), oeuvre: w, action: 'conserv\u00e9e \u2014 \u00e0 v\u00e9rifier', source: 'aucune fiche en ligne (pas de Qid)' });
+    return { skipped: 'pas de Qid', certified: 0, removed: 0, flagged: (a.works || []).length };
+  }
   const wdWorks = await wikidataAuthorWorks(qid);
   let llmMap = null;
   const ambigu = (a.works || []).filter(w => {
@@ -365,6 +373,8 @@ async function main() {
     console.log('Élagage auteurs : ' + (before - base.authors.length) + ' fiche(s) non poétique(s) retirée(s) (œuvres possédées ou manuelles protégées).');
   }
 
+  const detail = [];
+  opts.detail = detail;
   let totalCertified = 0, totalRemoved = 0, totalFlagged = 0, done = 0;
   await pool(targets, opts.workers, async a => {
     const r = await certifyAuthor(a, opts);
@@ -377,6 +387,14 @@ async function main() {
     if (done % 25 === 0) process.stderr.write('… ' + done + '/' + targets.length + ' auteurs (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées)\n');
     if (opts.sleep) await sleep(opts.sleep);
   });
+
+  if (detail.length) {
+    const csv = '\ufeffAuteur;\u0152uvre;D\u00e9cision;Source du verdict\n' + detail.map(d =>
+      csvCell(d.auteur) + ';' + csvCell(d.oeuvre) + ';' + csvCell(d.action) + ';' + csvCell(d.source)).join('\n');
+    const csvPath = (opts.report ? opts.report.replace(/\.json$/, '') : path.join(__dirname, 'rapport-auteurs')) + '-oeuvres.csv';
+    fs.writeFileSync(csvPath, csv);
+    console.log('Rapport détaillé des œuvres écrit : ' + csvPath + ' (' + detail.length + ' ligne(s) — ouvrable dans Excel)');
+  }
 
   const summary = 'Auteurs traités : ' + done + ' — œuvres certifiées : +' + totalCertified + ' — retirées : -' + totalRemoved + ' — sans verdict (conservées) : ' + totalFlagged + ' — durée : ' + Math.round((Date.now() - t0) / 1000) + ' s';
   console.log('\n=== ' + summary + ' ===');
@@ -410,6 +428,11 @@ function editionKey(s) {
     if (head3.length >= 6 && pos >= 0 && pos <= 4) k = m[1];
   }
   return k.trim();
+}
+
+function csvCell(s) {
+  s = String(s == null ? '' : s);
+  return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
 module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict };

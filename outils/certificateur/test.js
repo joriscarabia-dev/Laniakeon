@@ -65,4 +65,17 @@ T(au.suspect.length === 2, 'musicien et homme politique signalés suspects');
 T(au['sans-source'].length === 1 && au['sans-source'][0].id === 'x3', 'sans source officielle : listé, pas supprimé');
 T(authorVerdict({ id: 'y1', first: 'A', last: 'B', status: 'library', wikidataId: 'Q1', description: 'poétesse' }).verdict === 'valide', 'Wikidata suffit comme source');
 
+/* Rapport détaillé par œuvre */
+const det = [];
+r = applyCertification(
+  { works: ['Fleurs du mal', 'Sonate au clair de lune', 'Titre mystérieux'], owned: [], manualWorks: [], workCert: {} },
+  [{ title: 'Fleurs du mal', verdict: 'poetic' }],
+  { 'Titre mystérieux': 'prose' },
+  { detail: det }
+);
+T(det.length === 3, 'rapport détaillé : une ligne par œuvre traitée');
+T(det.some(d => d.action.indexOf('certifiée') >= 0 && d.source === 'Wikidata'), 'détail : œuvre certifiée avec sa source');
+T(det.some(d => d.action.indexOf('retirée') >= 0), 'détail : œuvre retirée avec le motif');
+T(det.some(d => d.action.indexOf('à vérifier') >= 0), 'détail : œuvre incertifiable conservée, signalée à vérifier');
+
 console.log(ok + ' tests OK');

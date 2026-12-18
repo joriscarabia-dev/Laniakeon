@@ -44,7 +44,9 @@ Fenêtre autonome, sans barre d'adresse ni onglets, sur http://localhost:8477
 (serveur local uniquement, rien n'est exposé sur le réseau) : bouton de
 lancement, barre de progression, compteurs en direct (œuvres certifiées,
 retirées, à vérifier ; auteurs validés, suspects, sans source) et journal
-complet. Le rapport des auteurs est téléchargeable à la fin du passage.
+complet. En fin de passage, deux rapports sont téléchargeables : le rapport des
+auteurs (validés / suspects / sans source) et le **détail de chaque œuvre
+traitée** en CSV, ouvrable dans Excel.
 
 ### En ligne de commande
 
@@ -138,7 +140,11 @@ Résultat affiché en fin de passage, trois catégories :
 | **sans source officielle** | aucune ancre en ligne — **listés, jamais supprimés** |
 
 Avec `--report rapport.json`, les trois listes complètes (avec sources et nombre d'œuvres)
-sont écrites dans un fichier pour relecture. Avec `--prune-authors`, seules les fiches
+sont écrites dans un fichier pour relecture, accompagnées de
+`rapport-auteurs-oeuvres.csv` : une ligne par œuvre traitée — auteur, œuvre,
+décision (certifiée / retirée / conservée à vérifier / possédée protégée) et
+source du verdict (BnF, Wikidata, LLM local, filtre de titre…). Ouvrez-le avec
+Excel ou LibreOffice pour passer en revue tout ce qui a été fait. Avec `--prune-authors`, seules les fiches
 **suspects** sont retirées de la base — et encore : celles dont vous possédez des œuvres
 ou que vous avez complétées à la main sont toujours protégées.
 

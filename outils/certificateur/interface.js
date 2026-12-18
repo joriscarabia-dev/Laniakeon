@@ -192,7 +192,11 @@ const PAGE = `<!doctype html>
   <div class="card">
     <h2>Journal</h2>
     <pre id="log"></pre>
-    <p style="margin-bottom:0;font-size:14px;color:var(--mut)">Le détail des auteurs (validés / suspects / sans source) est écrit dans <code>outils/certificateur/rapport-auteurs.json</code> à chaque passage.</p>
+    <p id="reports" style="display:none;margin:12px 0 0">
+      <a href="/rapport">⬇ Rapport des auteurs (JSON)</a> &nbsp;·&nbsp;
+      <a href="/rapport-oeuvres">⬇ Détail de chaque œuvre traitée (CSV — ouvre dans Excel)</a>
+    </p>
+    <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">À chaque passage : <code>rapport-auteurs.json</code> (auteurs validés / suspects / sans source) et <code>rapport-auteurs-oeuvres.csv</code> (décision œuvre par œuvre, avec la source du verdict).</p>
   </div>
 </div>
 <script>
@@ -215,6 +219,7 @@ function render(s) {
   $('s-nos').textContent = s.noSource == null ? '—' : s.noSource;
   $('log').textContent = s.log.join('\\n');
   $('log').scrollTop = $('log').scrollHeight;
+  $('reports').style.display = (!s.running && s.exitCode != null) ? '' : 'none';
 }
 $('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
 const OPTKEY = 'certificateur_options';
@@ -279,6 +284,15 @@ const server = http.createServer((req, res) => {
     if (child) child.kill();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
+  } else if (u.pathname === '/rapport-oeuvres') {
+    const csvPath = REPORT_FILE.replace(/\.json$/, '') + '-oeuvres.csv';
+    if (!fs.existsSync(csvPath)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Aucun rapport d\u00e9taill\u00e9 encore g\u00e9n\u00e9r\u00e9.');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapport-oeuvres.csv"' });
+    fs.createReadStream(csvPath).pipe(res);
   } else if (u.pathname === '/rapport') {
     if (!fs.existsSync(REPORT_FILE)) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
