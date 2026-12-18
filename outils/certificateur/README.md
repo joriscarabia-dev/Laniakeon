@@ -46,7 +46,13 @@ lancement, barre de progression, compteurs en direct (œuvres certifiées,
 retirées, à vérifier ; auteurs validés, suspects, sans source) et journal
 complet. En fin de passage, deux rapports sont téléchargeables : le rapport des
 auteurs (validés / suspects / sans source) et le **détail de chaque œuvre
-traitée** en CSV, ouvrable dans Excel.
+traitée** en CSV, ouvrable dans Excel. Le journal se termine toujours par une
+ligne explicite **« ✅ PASSAGE TERMINÉ »** : quand elle apparaît, tout est fini
+et vous pouvez relancer ou fermer.
+
+Le journal détaille chaque étape en temps réel : enrichissement
+(biographies et drapeaux), audit des auteurs, certification œuvre par œuvre
+(chaque œuvre traitée apparaît avec sa décision et sa source).
 
 ### En ligne de commande
 
@@ -91,12 +97,38 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--out <fichier>` | écrit la base certifiée dans un fichier |
 | `--push` | publie la base certifiée sur `main` (nécessite `GH_TOKEN`) |
 | `--workers N` | requêtes Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
-| `--limit N` | ne traiter que les N premiers auteurs (pour un essai) |
+| `--limit N` | traiter les **N prochains auteurs pas encore traités** (les déjà traités sont sautés — mettez toujours le même chiffre, par ex. 10, la base avance à chaque passage) |
 | `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
 | `--model M` | modèle Ollama à utiliser |
 | `--report <fichier>` | écrit un JSON : auteurs validés / suspects / sans source officielle |
+| `--bio-cap N` | biographies complétées par passage (défaut 300) |
 | `--prune-authors` | retire les fiches d'auteurs non poétiques (hors musique) de la base |
 | `--dry-run` | avec `--push` : calcule tout mais ne publie pas |
+
+## Enrichissement des biographies et des drapeaux (étape 1/4)
+
+Avant la certification, chaque passage **complète les fiches d'auteurs** :
+
+- **Biographies** : une description (2-3 phrases) est récupérée sur Wikipédia
+  (français, puis anglais si absent) pour les auteurs qui n'en ont pas.
+  Les biographies existantes ne sont **jamais** remplacées. Réglable avec
+  `--bio-cap N` (défaut 300 auteurs par passage).
+- **Drapeaux / origines** : nationalités manquantes récupérées sur Wikidata
+  (propriété P27, pays de citoyenneté), par lots de 50. L'APK affiche ensuite
+  le drapeau sur la fiche. Les drapeaux existants ne sont pas touchés.
+
+Cela prépare aussi la recherche : pays et siècles sont ainsi connus pour
+presque tous les auteurs.
+
+## Explorer la base depuis le PC (recherche)
+
+La fenêtre contient un module **« Explorer la base (recherche sur PC) »**, plus
+confortable que le téléphone : recherche par nom ou mots-clés, filtre par
+**pays** (drapeaux) et par **siècle**, pagination, et pour chaque auteur ses
+dates, son siècle, son nombre d'œuvres (dont certifiées), la présence d'une
+bio et ses sources officielles. Les résultats viennent de la base **publiée
+sur `main`** : lancez d'abord un passage avec `--push` (ou « Mettre à jour la
+base ») pour chercher dans la dernière version.
 
 ## Les règles de décision (identiques à l'APK)
 
@@ -140,6 +172,28 @@ Une œuvre que ni la BnF ni OpenLibrary ne connaissent reste **conservée**, à
 vérifier. Pour limiter la charge, au plus 30 œuvres indécises par auteur sont
 consultées par passage (`--web-cap N` pour ajuster) ; les passages suivants
 continuent — les décisions déjà prises ne sont jamais refaites.
+
+## Statuts des auteurs (ce qui fait avancer les passages)
+
+À la fin du traitement d'un auteur, un **statut** est enregistré dans sa fiche :
+
+| Statut | Quand | Effet |
+|---|---|---|
+| **certifié** | au moins une œuvre de poésie certifiée, ou biographie « poète » | validé, ne sera plus retraité |
+| **à vérifier** | auteur ajouté par un utilisateur, sans preuve en ligne | réservé à la relecture admin, jamais écarté automatiquement |
+| **écarté** | identité non poétique claire (journaliste, musicien, homme politique…) ET aucune œuvre de poésie certifiée | retiré seulement avec `--prune-authors` |
+| **inconnu** | aucune information exploitable en ligne | conservé en l'état, ne sera plus retraité |
+
+Règles qui découlent de vos cas : un auteur avec une œuvre certifiée mais sans
+bio est **certifié par conséquence** ; un auteur « poète » dans sa bio sans
+œuvre encore trouvée est **certifié** ; un auteur introuvable sur Internet est
+**gardé pour l'instant** (inconnu) ; un auteur ajouté par un utilisateur avec
+une œuvre non référencée part en **à vérifier** — seul l'admin tranche.
+
+Le champ « Nouveaux auteurs à traiter » de la fenêtre (ou `--limit`) compte
+parmi les auteurs **sans statut** : les déjà traités (certifiés, inconnus…) sont
+sautés. Laissez 10 : chaque passage traite les 10 auteurs suivants jamais
+traités, et la base avance toute seule.
 
 ## Validation des auteurs par sources officielles
 

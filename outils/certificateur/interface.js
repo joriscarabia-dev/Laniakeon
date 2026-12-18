@@ -17,6 +17,101 @@ const PORT = 8477;
 const DIR = __dirname;
 const REPORT_FILE = path.join(DIR, 'rapport-auteurs.json');
 
+/* ============ Recherche dans la base partagée ============ */
+
+const NAT_MAP = {
+  Q142: ['FR', 'France'], Q31: ['BE', 'Belgique'], Q39: ['CH', 'Suisse'], Q16: ['CA', 'Canada'],
+  Q32: ['LU', 'Luxembourg'], Q235: ['MC', 'Monaco'], Q262: ['DZ', 'Alg\u00e9rie'], Q1028: ['MA', 'Maroc'],
+  Q948: ['TN', 'Tunisie'], Q79: ['EG', '\u00c9gypte'], Q822: ['LB', 'Liban'], Q858: ['SY', 'Syrie'],
+  Q796: ['IQ', 'Irak'], Q851: ['SA', 'Arabie saoudite'], Q810: ['JO', 'Jordanie'], Q817: ['KW', 'Kowe\u00eft'],
+  Q846: ['QA', 'Qatar'], Q878: ['AE', '\u00c9mirats arabes unis'], Q884: ['BH', 'Bahre\u00efn'], Q842: ['OM', 'Oman'],
+  Q805: ['YE', 'Y\u00e9men'], Q219060: ['PS', 'Palestine'], Q43: ['TR', 'Turquie'], Q794: ['IR', 'Iran'],
+  Q159: ['RU', 'Russie'], Q218: ['RO', 'Roumanie'], Q219: ['BG', 'Bulgarie'], Q38: ['IT', 'Italie'],
+  Q29: ['ES', 'Espagne'], Q145: ['GB', 'Royaume-Uni'], Q183: ['DE', 'Allemagne'], Q30: ['US', '\u00c9tats-Unis'],
+  Q55: ['NL', 'Pays-Bas'], Q40: ['AT', 'Autriche'], Q28: ['HU', 'Hongrie'], Q36: ['PL', 'Pologne'],
+  Q45: ['PT', 'Portugal'], Q41: ['GR', 'Gr\u00e8ce'], Q212: ['UA', 'Ukraine'], Q230: ['GE', 'G\u00e9orgie'],
+  Q399: ['AM', 'Arm\u00e9nie'], Q227: ['AZ', 'Azerba\u00efdjan'], Q265: ['UZ', 'Ouzb\u00e9kistan'], Q232: ['KZ', 'Kazakhstan'],
+  Q668: ['IN', 'Inde'], Q843: ['PK', 'Pakistan'], Q881: ['VN', 'Vi\u00eat Nam'], Q148: ['CN', 'Chine'],
+  Q17: ['JP', 'Japon'], Q155: ['BR', 'Br\u00e9sil'], Q96: ['MX', 'Mexique'], Q414: ['AR', 'Argentine'],
+  Q298: ['CL', 'Chili'], Q739: ['CO', 'Colombie'], Q790: ['HT', 'Ha\u00efti'], Q1041: ['SN', 'S\u00e9n\u00e9gal'],
+  Q912: ['ML', 'Mali'], Q1008: ['CI', 'C\u00f4te d\u2019Ivoire'], Q1006: ['GN', 'Guin\u00e9e'], Q1009: ['CM', 'Cameroun'],
+  Q1019: ['MG', 'Madagascar'], Q27: ['IE', 'Irlande']
+};
+
+let baseCache = null, baseLoading = null;
+async function loadBase() {
+  if (baseCache) return baseCache;
+  if (baseLoading) return baseLoading;
+  baseLoading = (async () => {
+    const headers = { Accept: 'application/vnd.github.raw' };
+    if (process.env.GH_TOKEN) headers.Authorization = 'Bearer ' + process.env.GH_TOKEN;
+    const res = await fetch('https://api.github.com/repos/joriscarabia-dev/Laniakeon/contents/poesie-xxe/data/base.json?ref=main', { headers });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    baseCache = JSON.parse(await res.text());
+    return baseCache;
+  })();
+  try { return await baseLoading; } finally { baseLoading = null; }
+}
+
+function normTxt(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+
+function authorCountries(a) {
+  const qids = ((a.natQids || []).concat(a.natQid ? [a.natQid] : []));
+  const out = [];
+  for (const q of qids) { if (NAT_MAP[q] && out.findIndex(x => x.q === q) < 0) out.push({ q, code: NAT_MAP[q][0], name: NAT_MAP[q][1] }); }
+  return out.slice(0, 3);
+}
+
+function authorCentury(a) {
+  const y = parseInt(a.birth, 10);
+  if (!y || y < 1) return null;
+  return Math.floor((y - 1) / 100) + 1;
+}
+
+function searchBase(base, params) {
+  const q = normTxt(params.get('q') || '');
+  const pays = params.get('pays') || '';
+  const siecle = parseInt(params.get('siecle') || '0', 10);
+  const offset = Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
+  const PAGE = 50;
+  const hits = [];
+  const countries = new Map();
+  for (const a of (base.authors || [])) {
+    if (a.status !== 'library') continue;
+    const cs = authorCountries(a);
+    for (const c of cs) countries.set(c.q, c);
+    if (pays && !cs.some(c => c.q === pays)) continue;
+    if (siecle && authorCentury(a) !== siecle) continue;
+    if (q) {
+      const hay = normTxt([a.fullName, a.first, a.last, a.description].filter(Boolean).join(' '));
+      if (hay.indexOf(q) < 0) continue;
+    }
+    hits.push(a);
+  }
+  hits.sort((x, y) => String(x.last || x.fullName || '').localeCompare(String(y.last || y.fullName || ''), 'fr'));
+  const toRoman = (n) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI'][n - 1] || String(n);
+  return {
+    total: hits.length,
+    offset,
+    page: hits.slice(offset, offset + PAGE).map(a => ({
+      nom: [a.first, a.last].filter(Boolean).join(' ') || a.fullName,
+      naissance: a.birth || null, deces: a.death || null,
+      siecle: toRoman(authorCentury(a) || 0),
+      pays: authorCountries(a),
+      description: (a.description || '').slice(0, 140),
+      oeuvres: (a.works || []).length,
+      certifiees: Object.keys(a.workCert || {}).length,
+      bio: Boolean(a.bio),
+      sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]).length
+    })),
+    pays: Array.from(countries.values()).sort((x, y) => x.name.localeCompare(y.name, 'fr')),
+    siecles: Array.from(new Set((base.authors || []).map(authorCentury).filter(Boolean))).sort((x, y) => x - y)
+      .map(n => ({ n, label: toRoman(n) }))
+  };
+}
+
 const state = {
   running: false,
   done: 0,
@@ -104,6 +199,8 @@ function startJob(opts) {
   child.stderr.on('data', onData);
   child.on('exit', (code) => {
     if (buf.trim()) pushLog(buf);
+    pushLog(code === 0 ? '\u2705  PASSAGE TERMIN\u00c9 \u2014 rapports t\u00e9l\u00e9chargeables ci-dessous. Vous pouvez relancer ou fermer.'
+                       : '\u26a0  Passage arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
     state.running = false;
     state.exitCode = code;
     state.reportReady = fs.existsSync(REPORT_FILE);
@@ -160,7 +257,7 @@ const PAGE = `<!doctype html>
   <div class="card">
     <h2>Lancer un passage</h2>
     <div class="row">
-      <div><label>Nombre d'auteurs (vide = tous)</label><input type="number" id="limit" placeholder="200 pour un essai"></div>
+      <div><label>Nouveaux auteurs \u00e0 traiter (vide = tous)</label><input type="number" id="limit" placeholder="10 = les 10 prochains non trait\u00e9s"></div>
       <div><label>Requêtes en parallèle</label><input type="number" id="workers" value="3" min="1" max="5"></div>
     </div>
     <div class="checks">
@@ -190,6 +287,17 @@ const PAGE = `<!doctype html>
   </div>
 
   <div class="card">
+    <h2>Explorer la base (recherche sur PC)</h2>
+    <div class="row">
+      <div style="flex:2"><label>Nom, description…</label><input type="text" id="sq" placeholder="ex. Samain, poétesse, Madagascar…"></div>
+      <div><label>Pays</label><select id="spays"><option value="">Tous</option></select></div>
+      <div><label>Siècle</label><select id="ssiecle"><option value="">Tous</option></select></div>
+    </div>
+    <div style="margin-top:12px"><button id="sbtn">Rechercher</button></div>
+    <div id="sres" style="margin-top:14px"></div>
+  </div>
+
+  <div class="card">
     <h2>Journal</h2>
     <pre id="log"></pre>
     <p id="reports" style="display:none;margin:12px 0 0">
@@ -201,6 +309,45 @@ const PAGE = `<!doctype html>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
+const FLAG = (code) => String.fromCodePoint(...code.split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
+let sFacetsLoaded = false, sOffset = 0;
+function escHtml(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+async function doSearch(off) {
+  sOffset = off || 0;
+  $('sres').innerHTML = '<p style="color:var(--mut)">Recherche…</p>';
+  try {
+    const u = new URL('/api/search', location);
+    u.searchParams.set('q', $('sq').value); u.searchParams.set('pays', $('spays').value);
+    u.searchParams.set('siecle', $('ssiecle').value); u.searchParams.set('offset', sOffset);
+    const d = await (await fetch(u)).json();
+    if (d.error) { $('sres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
+    if (!sFacetsLoaded) {
+      for (const c of (d.pays || [])) $('spays').insertAdjacentHTML('beforeend', '<option value="' + c.q + '">' + FLAG(c.code) + ' ' + escHtml(c.name) + '</option>');
+      for (const sc of (d.siecles || [])) $('ssiecle').insertAdjacentHTML('beforeend', '<option value="' + sc.n + '">' + escHtml(sc.label) + 'e siècle</option>');
+      sFacetsLoaded = true;
+    }
+    let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s) trouvé(s)</p>';
+    html += d.page.map(a =>
+      '<div style="padding:8px 0;border-bottom:1px solid #eee7d8">' +
+      '<b>' + escHtml(a.nom) + '</b>' +
+      (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') +
+      ' <span style="color:var(--mut);font-size:13px">' + (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') + (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') + '</span>' +
+      (a.description ? '<div style="font-size:14px;color:var(--mut)">' + escHtml(a.description) + '</div>' : '') +
+      '<div style="font-size:13px">' + a.oeuvres + ' œuvre(s), ' + a.certifiees + ' certifiée(s)' +
+      (a.bio ? ' · bio ✓' : ' · bio ✗') + ' · ' + a.sources + ' source(s) officielle(s)</div>' +
+      '</div>').join('');
+    if (sOffset + d.page.length < d.total) {
+      html += '<p><button class="secondary" id="smore">Suivant (déjà affichés : ' + (sOffset + d.page.length) + ')</button></p>';
+    }
+    $('sres').innerHTML = html;
+    const more = $('smore');
+    if (more) more.addEventListener('click', () => doSearch(sOffset + 50));
+  } catch (e) {
+    $('sres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
+  }
+}
+$('sbtn').addEventListener('click', () => doSearch(0));
+$('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(0); });
 let cur = null;
 function render(s) {
   cur = s;
@@ -284,6 +431,14 @@ const server = http.createServer((req, res) => {
     if (child) child.kill();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
+  } else if (u.pathname === '/api/search') {
+    loadBase().then((base) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(searchBase(base, u.searchParams)));
+    }).catch((e) => {
+      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
+    });
   } else if (u.pathname === '/rapport-oeuvres') {
     const csvPath = REPORT_FILE.replace(/\.json$/, '') + '-oeuvres.csv';
     if (!fs.existsSync(csvPath)) {
