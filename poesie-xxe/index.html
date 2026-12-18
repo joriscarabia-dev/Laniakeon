@@ -305,10 +305,13 @@
           <option value="wikidata:continuous">Wikidata — poètes de langue française, même sans article — continu</option>
           <option value="wikidata:arabic">Wikidata — poètes de langue arabe, même sans article — continu</option>
           <option value="wikidata:francophonie">Wikidata — francophonie élargie (Belgique, Suisse, Canada, Maghreb…) — continu</option>
+          <option value="wikidata:poetesses">Wikidata — poétesses du monde, même sans article — continu</option>
+          <option value="wikidata:afrique">Wikidata — Afrique &amp; Caraïbes francophones — continu</option>
         </optgroup>
         <optgroup label="Bibliothèques & catalogues d'autorité">
           <option value="bnf:continuous">BnF — notices de poètes, rares et inconnus compris — continu</option>
           <option value="gnd:continuous">GND (catalogue allemand) — poètes francophones et arabes rares — continu</option>
+          <option value="ol:continuous">Open Library — catalogue mondial, poètes publiés 1900-2000 — continu</option>
         </optgroup>
       </select>
       <label class="fl" for="in-custom-cat">…ou une catégorie Wikipédia personnalisée</label>
@@ -412,7 +415,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v41';
+const APP_VERSION = 'v42';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -2693,6 +2696,48 @@ async function wikidataPoetsFrancophonie(year) {
   return out;
 }
 
+async function wikidataPoetsByNats(year, natQids, limit) {
+  const query =
+    'SELECT ?item ?label ?nat WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P27 ?nat .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' FILTER(?nat IN (wd:' + natQids.join(', wd:') + '))' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?lar . FILTER(LANG(?lar) = "ar") }' +
+    ' BIND(COALESCE(?lfr, ?lar, "") AS ?label)' +
+    '} LIMIT ' + (limit || 80);
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = (b.item && b.item.value || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    const nat = (b.nat && b.nat.value || '').split('/').pop();
+    if (qid && label) out.push({ qid, label, natQid: nat });
+  }
+  return out;
+}
+
+async function wikidataPoetesses(year) {
+  const query =
+    'SELECT ?item ?label ?nat WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P21 wd:Q6581072 .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' OPTIONAL { ?item wdt:P27 ?nat }' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?lar . FILTER(LANG(?lar) = "ar") }' +
+    ' BIND(COALESCE(?lfr, ?lar, "") AS ?label)' +
+    '} LIMIT 80';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = (b.item && b.item.value || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    const nat = (b.nat && b.nat.value || '').split('/').pop();
+    if (qid && label) out.push({ qid, label, natQid: nat });
+  }
+  return out;
+}
+
 function setDiscoverProgress(text, ratio) {
   $('discover-text').textContent = text;
   $('discover-bar').style.width = Math.round((ratio || 0) * 100) + '%';
@@ -3060,6 +3105,62 @@ async function runDiscoverGnd() {
   }
 }
 
+/* ================= Open Library (openlibrary.org, catalogue mondial) ================= */
+
+async function openLibraryStep(state) {
+  const LIMIT = 100;
+  const TOTAL = 1000;
+  const offset = state.offset || 0;
+  const url = 'https://openlibrary.org/subjects/poets.json?published_in=1900-2000&limit=' + LIMIT + '&offset=' + offset;
+  const data = await apiJSON(url);
+  const works = data.works || [];
+  let added = 0;
+  for (const w of works) {
+    if (discover.stop) break;
+    for (const au of (w.authors || [])) {
+      if (discover.stop) break;
+      const name = String((au && au.name) || '').trim();
+      if (!name || name.length < 4) continue;
+      if (addSuggestion(name, null, 'Open Library — poètes publiés de 1900 à 2000', { source: 'Open Library — catalogue mondial' })) { discover.found++; added++; }
+    }
+  }
+  let next = offset + LIMIT;
+  let wrapped = false;
+  if (!works.length || next >= TOTAL) { next = 0; wrapped = works.length > 0; }
+  state.offset = next;
+  const label = works.length
+    ? 'Open Library : œuvres ' + (offset + 1) + ' à ' + (offset + works.length) + ' sur ~' + TOTAL
+    : 'Open Library : fin du catalogue — reprise au début';
+  return { label, added, ratio: (offset % TOTAL) / TOTAL, wrapped };
+}
+
+async function runDiscoverOpenLibrary() {
+  let state;
+  try { state = JSON.parse(localStorage.getItem('poesie_xxe_ol') || 'null') || { offset: 0 }; }
+  catch (e) { state = { offset: 0 }; }
+  try {
+    while (!discover.stop) {
+      let label, added, ratio;
+      try {
+        ({ label, added, ratio } = await openLibraryStep(state));
+      } catch (err) {
+        setDiscoverProgress('Open Library : erreur (' + err.message + '), reprise dans 5 s…', 0);
+        await sleep(5000);
+        continue;
+      }
+      localStorage.setItem('poesie_xxe_ol', JSON.stringify(state));
+      save();
+      renderSuggestions();
+      setDiscoverProgress(label + ' — ' + discover.found + ' suggestion(s) nouvelle(s) (' + added + ' ici)', Math.min(1, ratio));
+      await sleep(added ? 1200 : 400);
+    }
+    setDiscoverProgress('Recherche Open Library arrêtée — ' + discover.found + ' suggestion(s) nouvelle(s). Elle reprendra où elle s\'est arrêtée.', 1);
+  } catch (err) {
+    console.warn(err);
+    setDiscoverProgress('Erreur : ' + err.message, 0);
+  }
+}
+
 const WD_FIRST_YEAR = 1830;
 const WD_LAST_YEAR = 2005;
 
@@ -3188,6 +3289,42 @@ function wdFrancophonieCfg() {
   };
 }
 
+function wdPoetessesCfg() {
+  return {
+    pointerKey: 'poesie_xxe_wd_fem_year',
+    first: WD_FIRST_YEAR,
+    last: WD_LAST_YEAR,
+    extras: {},
+    sources: [
+      {
+        fn: wikidataPoetesses,
+        label: y => 'Wikidata : poétesses nées en ' + y,
+        source: y => 'Wikidata — poétesses, nées en ' + y
+      }
+    ],
+    progress: (y, total) =>
+      'Wikidata (poétesses) : ' + total + ' né(e)s en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)'
+  };
+}
+
+function wdAfriqueCfg() {
+  return {
+    pointerKey: 'poesie_xxe_wd_afrique_year',
+    first: WD_FIRST_YEAR,
+    last: WD_LAST_YEAR,
+    extras: {},
+    sources: [
+      {
+        fn: y => wikidataPoetsByNats(y, ['Q1041', 'Q912', 'Q1008', 'Q1006', 'Q1009', 'Q1019', 'Q790', 'Q962', 'Q965', 'Q945', 'Q1032', 'Q971', 'Q974', 'Q1000']),
+        label: y => 'Wikidata : poètes d’Afrique & Caraïbes francophones nés en ' + y,
+        source: y => 'Wikidata — Afrique & Caraïbes francophones, nés en ' + y
+      }
+    ],
+    progress: (y, total) =>
+      'Wikidata (Afrique & Caraïbes) : ' + total + ' nés en ' + y + ' — ' + discover.found + ' suggestion(s) nouvelle(s)'
+  };
+}
+
 async function runDiscoverWikidata() {
   await runWikidataYearLoop(wdContinuousCfg());
 }
@@ -3202,6 +3339,14 @@ async function runDiscoverWikidataArabic() {
 
 async function runDiscoverWikidataFrancophonie() {
   await runWikidataYearLoop(wdFrancophonieCfg());
+}
+
+async function runDiscoverWikidataPoetesses() {
+  await runWikidataYearLoop(wdPoetessesCfg());
+}
+
+async function runDiscoverWikidataAfrique() {
+  await runWikidataYearLoop(wdAfriqueCfg());
 }
 
 let wakeLock = null;
@@ -3277,7 +3422,10 @@ function resumeLabel(category) {
     'wikidata:continuous': 'Wikidata — langue française',
     'wikidata:arabic': 'Wikidata — langue arabe',
     'wikidata:francophonie': 'Wikidata — francophonie élargie',
-    'gnd:continuous': 'GND — catalogue allemand'
+    'gnd:continuous': 'GND — catalogue allemand',
+    'wikidata:poetesses': 'Wikidata — poétesses du monde',
+    'wikidata:afrique': 'Wikidata — Afrique & Caraïbes francophones',
+    'ol:continuous': 'Open Library — catalogue mondial'
   };
   return labels[category] || String(category || '').replace(/^Catégorie:/, '');
 }
@@ -3332,6 +3480,18 @@ async function runDiscover(forceCategory) {
     }
     if (category === 'gnd:continuous') {
       await runDiscoverGnd();
+      return;
+    }
+    if (category === 'wikidata:poetesses') {
+      await runDiscoverWikidataPoetesses();
+      return;
+    }
+    if (category === 'wikidata:afrique') {
+      await runDiscoverWikidataAfrique();
+      return;
+    }
+    if (category === 'ol:continuous') {
+      await runDiscoverOpenLibrary();
       return;
     }
     setDiscoverProgress('Consultation de « ' + category.replace(/^Catégorie:/, '') + ' »…', 0);
@@ -3461,29 +3621,41 @@ async function runAutoPilot() {
       }
       if (discover.stop) break;
       try {
-        if (rot % 4 === 0) {
+        if (rot % 9 === 0) {
           const state = bnfLoadState();
           const r = await bnfStepOnce(state);
           localStorage.setItem('poesie_xxe_bnf', JSON.stringify(state));
           save();
           renderSuggestions();
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
-        } else if (rot % 4 === 1) {
+        } else if (rot % 9 === 1) {
           const r = await wikidataYearStep(wdFrenchNatCfg());
           setDiscoverProgress('Auto-pilote — Wikidata nationalité française, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 6 === 2) {
+        } else if (rot % 9 === 2) {
           const r = await wikidataYearStep(wdArabicCfg());
           setDiscoverProgress('Auto-pilote — Wikidata langue arabe, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 6 === 3) {
+        } else if (rot % 9 === 3) {
           const r = await wikidataYearStep(wdContinuousCfg());
           setDiscoverProgress('Auto-pilote — Wikidata article FR, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 6 === 4) {
+        } else if (rot % 9 === 4) {
           const r = await wikidataYearStep(wdFrancophonieCfg());
           setDiscoverProgress('Auto-pilote — Wikidata francophonie élargie, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else {
+        } else if (rot % 9 === 5) {
           const gs = gndLoadState();
           const r = await gndStepOnce(gs);
           localStorage.setItem('poesie_xxe_gnd', JSON.stringify(gs));
+          setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
+        } else if (rot % 9 === 6) {
+          const r = await wikidataYearStep(wdPoetessesCfg());
+          setDiscoverProgress('Auto-pilote — Wikidata poétesses, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
+        } else if (rot % 9 === 7) {
+          const r = await wikidataYearStep(wdAfriqueCfg());
+          setDiscoverProgress('Auto-pilote — Wikidata Afrique & Caraïbes, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
+        } else {
+          let os = null;
+          try { os = JSON.parse(localStorage.getItem('poesie_xxe_ol') || 'null') || { offset: 0 }; } catch (e2) { os = { offset: 0 }; }
+          const r = await openLibraryStep(os);
+          localStorage.setItem('poesie_xxe_ol', JSON.stringify(os));
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
         }
       } catch (e) {
