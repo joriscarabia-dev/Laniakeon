@@ -10,8 +10,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
         registerPlugin(BackgroundServicePlugin.class);
+        super.onCreate(savedInstanceState);
         try {
             NotificationChannel ch = new NotificationChannel(KEEPALIVE_CHANNEL,
                     "Recherche en arriere-plan", NotificationManager.IMPORTANCE_DEFAULT);
