@@ -431,7 +431,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v50';
+const APP_VERSION = 'v51';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -4413,7 +4413,11 @@ async function userLogin(create) {
   if (!slug) { st.textContent = 'Identifiant invalide (lettres et chiffres uniquement).'; return; }
   st.textContent = 'V\u00e9rification\u2026';
   try {
-    if (!ghCfg().token) { st.textContent = 'Sauvegarde GitHub non configur\u00e9e \u2014 cr\u00e9ez un compte depuis l\u2019appareil de l\u2019administrateur.'; return; }
+    if (!ghCfg().token) {
+      st.textContent = 'Sauvegarde GitHub non configur\u00e9e \u2014 cr\u00e9ez un compte depuis l\u2019appareil de l\u2019administrateur.';
+      toast('Comptes indisponibles sur cette installation : jeton administrateur absent de l\u2019APK. Installez l\u2019APK construit apr\u00e8s la cr\u00e9ation du secret ADMIN_GH_TOKEN.', 6000);
+      return;
+    }
     const users = await fetchUserIndex();
     const rec = users.find(x => (x.slug || x.id) === slug);
     let userId = slug;
