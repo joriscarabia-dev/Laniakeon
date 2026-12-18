@@ -43,23 +43,23 @@ jobs:
         env:
           ADMIN_GH_TOKEN: ${{ secrets.ADMIN_GH_TOKEN }}
         run: |
-          if [ -n "$ADMIN_GH_TOKEN" ]; then
-            python3 - <<'PY'
-            import json, os
-            cfg = {"repo": "joriscarabia-dev/Laniakeon", "path": "poesie-xxe/data/base.json", "token": os.environ["ADMIN_GH_TOKEN"]}
-            p = "apkbuild/www/index.html"
-            s = open(p, encoding="utf-8").read()
-            needle = "window.__ADMIN_CFG__=null;"
-            if needle in s:
-                s = s.replace(needle, "window.__ADMIN_CFG__=" + json.dumps(cfg) + ";")
-                open(p, "w", encoding="utf-8").write(s)
-                print("Configuration administrateur injectee dans l'APK.")
-            else:
-                print("Placeholder absent - injection sautee.")
-            PY
-          else
-            echo "Secret ADMIN_GH_TOKEN absent - configuration non injectee (saisie manuelle conservee)."
-          fi
+          python3 - <<'PY'
+          import json, os
+          tok = os.environ.get("ADMIN_GH_TOKEN", "").strip()
+          if not tok:
+              print("Secret ADMIN_GH_TOKEN absent - configuration non injectee (saisie manuelle conservee).")
+          else:
+              cfg = {"repo": "joriscarabia-dev/Laniakeon", "path": "poesie-xxe/data/base.json", "token": tok}
+              p = "apkbuild/www/index.html"
+              s = open(p, encoding="utf-8").read()
+              needle = "window.__ADMIN_CFG__=null;"
+              if needle in s:
+                  s = s.replace(needle, "window.__ADMIN_CFG__=" + json.dumps(cfg) + ";")
+                  open(p, "w", encoding="utf-8").write(s)
+                  print("Configuration administrateur injectee dans l'APK.")
+              else:
+                  print("Placeholder absent - injection sautee.")
+          PY
 
       - name: Injecter le service natif d'arrière-plan et la signature stable
         run: python3 .github/native/apply_native.py apkbuild/android
