@@ -47,6 +47,10 @@ public class KeepAliveService extends Service {
                     .setSmallIcon(android.R.drawable.ic_menu_myplaces)
                     .setOngoing(true)
                     .setOnlyAlertOnce(true);
+            android.content.Intent launch = new android.content.Intent(ctx, MainActivity.class);
+            launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            b.setContentIntent(android.app.PendingIntent.getActivity(ctx, 0, launch,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE));
             NotificationManager nm = ctx.getSystemService(NotificationManager.class);
             if (nm != null) {
                 nm.notify(NOTIF_ID, b.build());
@@ -66,6 +70,10 @@ public class KeepAliveService extends Service {
                 .setSmallIcon(android.R.drawable.ic_menu_myplaces)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true);
+        Intent launch = new Intent(this, MainActivity.class);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        b.setContentIntent(android.app.PendingIntent.getActivity(this, 0, launch,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE));
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
