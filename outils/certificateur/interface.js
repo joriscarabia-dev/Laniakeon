@@ -217,6 +217,28 @@ function render(s) {
   $('log').scrollTop = $('log').scrollHeight;
 }
 $('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
+const OPTKEY = 'certificateur_options';
+function saveOpts() {
+  try { localStorage.setItem(OPTKEY, JSON.stringify({
+    limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
+    ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked
+  })); } catch (e) {}
+}
+function loadOpts() {
+  try {
+    const o = JSON.parse(localStorage.getItem(OPTKEY) || 'null');
+    if (!o) return;
+    $('limit').value = o.limit || '';
+    $('workers').value = o.workers || '3';
+    $('push').checked = !!o.push;
+    $('ollama').checked = !!o.ollama;
+    $('model').value = o.model || 'mistral-small';
+    $('pruneAuthors').checked = !!o.pruneAuthors;
+    $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
+  } catch (e) {}
+}
+loadOpts();
+['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
