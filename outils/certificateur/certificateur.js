@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /*
- * Classifieur de bureau — « Poètes du XXe siècle »
+ * Certificateur de bureau — « Poètes du XXe siècle »
  * Compagnon de l'APK : certification et tri massifs des œuvres, sur un vrai ordinateur.
  * Sans dépendance : Node.js 18+ uniquement. LLM local optionnel (Ollama).
  *
  * Usage :
- *   GH_TOKEN=ghp_xxxx node classifieur.js --push
- *   node classifieur.js --download --out base-certifie.json --limit 200
- *   node classifieur.js --push --ollama http://localhost:11434 --model mistral-small
+ *   GH_TOKEN=ghp_xxxx node certificateur.js --push
+ *   node certificateur.js --download --out base-certifie.json --limit 200
+ *   node certificateur.js --push --ollama http://localhost:11434 --model mistral-small
  * Voir README.md pour le détail.
  */
 'use strict';
@@ -67,7 +67,7 @@ async function apiJSON(url) {
     lastSparql = Date.now();
     let res;
     try {
-      res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Classifieur/1.0 (poesie-xxe)' } });
+      res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
     } catch (e) {
       if (attempt === 2) throw e;
       await sleep(1500 * (attempt + 1));
@@ -284,21 +284,21 @@ async function pool(items, n, fn) {
 
 async function ghDownloadBase(repo) {
   const url = 'https://raw.githubusercontent.com/' + repo + '/main/poesie-xxe/data/base.json';
-  const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Classifieur/1.0' } });
+  const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
   if (!res.ok) throw new Error('Téléchargement base.json : HTTP ' + res.status);
   return JSON.parse(await res.text());
 }
 
 async function ghPushBase(repo, token, base, message) {
   const url = 'https://api.github.com/repos/' + repo + '/contents/poesie-xxe/data/base.json';
-  const metaRes = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Classifieur/1.0', Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
+  const metaRes = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
   let sha = null;
   if (metaRes.ok) sha = (await metaRes.json()).sha;
   const payload = { message, content: Buffer.from(JSON.stringify(base), 'utf8').toString('base64'), branch: 'main' };
   if (sha) payload.sha = sha;
   const res = await fetch(url, {
     method: 'PUT',
-    headers: { 'User-Agent': 'Laniakeon-Classifieur/1.0', Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
   if (!res.ok) throw new Error('Publication base.json : HTTP ' + res.status + ' — ' + (await res.text()).slice(0, 200));
@@ -389,7 +389,7 @@ async function main() {
     if (opts.dryRun) { console.log('--dry-run : publication ignorée.'); return; }
     if (!opts.token) { console.error('--push nécessite un jeton : --token ghp_… ou variable d\'environnement GH_TOKEN (scope repo).'); process.exit(1); }
     process.stderr.write('Publication de base.json sur main…\n');
-    await ghPushBase(opts.repo, opts.token, base, 'Classifieur de bureau — certification des œuvres (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées)');
+    await ghPushBase(opts.repo, opts.token, base, 'Certificateur de bureau — certification des œuvres (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées)');
     console.log('Publié sur ' + opts.repo + ' (main) — l\'APK téléchargera la base à jour.');
   } else if (!opts.out) {
     console.log('Aperçu uniquement (ni --out ni --push) : aucune donnée écrite.');
