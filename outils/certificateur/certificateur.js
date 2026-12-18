@@ -139,13 +139,116 @@ async function ollamaClassify(base, model, author, titles) {
  * opts : {} — le LLM certifie uniquement, il ne supprime jamais.
  * Retour : { works, cert, certified, removed, flagged } — n'affecte jamais owned/manual.
  */
+/* ============ Réseau : BnF catalogue (SRU) & OpenLibrary ============ */
+
+let lastBnf = 0, lastOl = 0;
+
+async function httpText(url, which) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const GAP = which === 'bnf' ? 250 : 1100;
+    const last = which === 'bnf' ? lastBnf : lastOl;
+    const gap = Date.now() - last;
+    if (gap < GAP) await sleep(GAP - gap);
+    if (which === 'bnf') lastBnf = Date.now(); else lastOl = Date.now();
+    let res;
+    try {
+      res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
+    } catch (e) {
+      if (attempt === 2) throw e;
+      await sleep(1500 * (attempt + 1));
+      continue;
+    }
+    if (res.status === 429 || res.status >= 500) {
+      await sleep(4000 * (attempt + 1));
+      continue;
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.text();
+  }
+  throw new Error('Service indisponible après 3 essais');
+}
+
+/* Types de documents BnF (champ 051) qui ne peuvent pas être des recueils de poésie */
+const BNF_MEDIA = {
+  ntm: 'partition', prm: 'musique enregistr\u00e9e', snd: 'document sonore',
+  sti: 'image', cri: 'carte ou plan', mov: 'vid\u00e9o', tdf: 'fichier de donn\u00e9es'
+};
+
+function titleMatches(a, b) {
+  const ka = normWorkKey(a), kb = normWorkKey(b);
+  if (!ka || !kb) return false;
+  return ka === kb || (kb.length >= 4 && ka.indexOf(kb) >= 0) || (ka.length >= 4 && kb.indexOf(ka) >= 0);
+}
+
+function parseBnfTypes(xml) {
+  const out = [];
+  const recRe = /<srw:recordData>([\s\S]*?)<\/srw:recordData>/g;
+  let m;
+  while ((m = recRe.exec(xml))) {
+    const rec = m[1];
+    const f245 = /tag="245"[^>]*>([\s\S]*?)<\/mxc:datafield>/.exec(rec);
+    const title = f245 ? ((/code="a">([^<]*)</.exec(f245[1]) || [])[1] || '') : '';
+    const types = [];
+    const f051re = /tag="051"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
+    let f;
+    while ((f = f051re.exec(rec))) {
+      const c = /code="a">([^<]*)</.exec(f[1]);
+      if (c) types.push(c[1]);
+    }
+    if (title) out.push({ title, types });
+  }
+  return out;
+}
+
+/* Verdict d'une œuvre d'après les notices du catalogue BnF : null si aucune notice
+ * ne correspond au titre ; 'texte' si BnF connaît un imprimé (genre non précisé) ;
+ * 'prose' si le document est une partition, un son, une image, une carte… */
+function bnfWorkVerdict(records, workTitle) {
+  const rec = (records || []).find(r => titleMatches(r.title, workTitle));
+  if (!rec) return null;
+  const special = (rec.types || []).find(t => BNF_MEDIA[t]);
+  if (special) return { verdict: 'prose', src: 'BnF : ' + BNF_MEDIA[special] };
+  if (rec.types.indexOf('txt') >= 0) return { verdict: 'texte', src: 'BnF : texte imprimé' };
+  return null;
+}
+
+async function bnfWorkLookup(title, author) {
+  const q = 'bib.author all "' + String(author).replace(/"/g, ' ') + '" and bib.title all "' + String(title).replace(/"/g, ' ').slice(0, 80) + '"';
+  const xml = await httpText('https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent(q) + '&maximumRecords=5&recordSchema=intermarcxchange', 'bnf');
+  return parseBnfTypes(xml);
+}
+
+function parseOlDocs(txt) {
+  let data;
+  try { data = JSON.parse(txt); } catch (e) { return []; }
+  return ((data && data.docs) || []).map(d => ({ title: d.title || '', subjects: d.subject || [] }));
+}
+
+const OL_POETRY_RE = /^(poetry|poem|poems|po[eé]sie|po[eé]sies|french poetry|verse)/i;
+const OL_PROSE_RE = /^(novel|novels|roman|romans|fiction|theater|drama|th[eé][âa]tre|essays?|essais?|letters|correspondence|short stories|speeches|discours)/i;
+
+/* Verdict d'après les sujets OpenLibrary d'une édition au titre correspondant */
+function olWorkVerdict(docs, workTitle) {
+  const rec = (docs || []).find(d => titleMatches(d.title, workTitle) && (d.subjects || []).length);
+  if (!rec) return null;
+  if (rec.subjects.some(su => OL_POETRY_RE.test(su))) return { verdict: 'poetic', src: 'OpenLibrary' };
+  if (rec.subjects.some(su => OL_PROSE_RE.test(su))) return { verdict: 'prose', src: 'OpenLibrary' };
+  return null;
+}
+
+async function olWorkLookup(title, author) {
+  const q = 'author=' + encodeURIComponent(author) + '&title=' + encodeURIComponent(String(title).slice(0, 80));
+  const txt = await httpText('https://openlibrary.org/search.json?' + q + '&fields=title,subject&limit=3', 'ol');
+  return parseOlDocs(txt);
+}
+
 function applyCertification(a, wdWorks, llmMap, opts) {
   const detail = (opts && opts.detail) || null;
   const note = (w, action, source) => { if (detail) detail.push({ id: a.id, auteur: authorName(a), oeuvre: w, action, source: source || '' }); };
   const byKey = {};
   for (const it of (wdWorks || [])) {
     const k = normWorkKey(it && it.title);
-    if (k && it.verdict && !byKey[k]) byKey[k] = it.verdict;
+    if (k && it.verdict && !byKey[k]) byKey[k] = { v: it.verdict, src: it.src || 'Wikidata' };
   }
   const manual = new Set(a.manualWorks || []);
   const owned = a.owned || [];
@@ -157,18 +260,21 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     if (manual.has(w) || owned.indexOf(w) >= 0) { note(w, 'poss\u00e9d\u00e9e ou manuelle \u2014 prot\u00e9g\u00e9e'); works.push(w); continue; }
     if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 titre hors po\u00e9sie', 'filtre de titre'); removed++; continue; }
     const k = normWorkKey(w) || String(w).toLowerCase();
-    const v = byKey[k];
+    const entry = byKey[k];
+    const v = entry ? entry.v : null;
+    const vsrc = entry ? entry.src : 'Wikidata';
     const lv = llm[w] || llm[normWorkKey(w)] || null;
     if (v === 'poetic') {
       if (!cert[k]) certified++;
-      cert[k] = 'wd';
-      note(w, 'certifi\u00e9e', 'Wikidata');
+      cert[k] = vsrc === 'Wikidata' ? 'wd' : (vsrc.indexOf('BnF') >= 0 ? 'bnf' : 'ol');
+      note(w, 'certifi\u00e9e', vsrc);
       works.push(w);
       continue;
     }
     if (v === 'prose') {
-      if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 prose (double signal)', 'Wikidata + titre'); removed++; continue; }
-      note(w, 'conserv\u00e9e \u2014 le titre po\u00e9tique l\'emporte', 'Wikidata (prose) vs titre');
+      if (vsrc.indexOf('BnF') === 0) { note(w, 'retir\u00e9e \u2014 type de document', vsrc); removed++; continue; }
+      if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 prose (double signal)', vsrc + ' + titre'); removed++; continue; }
+      note(w, 'conserv\u00e9e \u2014 le titre po\u00e9tique l\'emporte', vsrc + ' (prose) vs titre');
       works.push(w);
       continue;
     }
@@ -209,7 +315,37 @@ async function certifyAuthor(a, opts) {
       opts.ollama = null;
     }
   }
-  const r = applyCertification(a, wdWorks, llmMap, opts);
+  const webCap = opts.webCap || 30;
+  const extra = [];
+  const indecises = (a.works || []).filter(w => {
+    if ((a.manualWorks || []).indexOf(w) >= 0 || (a.owned || []).indexOf(w) >= 0) return false;
+    const k = normWorkKey(w);
+    const wd = wdWorks.find(x => normWorkKey(x.title) === k);
+    if (wd && (wd.verdict === 'poetic' || wd.verdict === 'prose')) return false;
+    if (llmMap && (llmMap[w] || llmMap[k]) === 'poesie') return false;
+    if (!isPoetryWork(w)) return false;
+    return true;
+  }).slice(0, webCap);
+  for (const w of indecises) {
+    try {
+      const recs = await bnfWorkLookup(w, authorName(a));
+      const bv = bnfWorkVerdict(recs, w);
+      if (bv && bv.verdict === 'prose') {
+        extra.push({ title: w, verdict: 'prose', src: bv.src });
+        process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = ' + bv.src.replace('BnF : ', '') + ' \u2014 hors po\u00e9sie\n');
+        continue;
+      }
+      const docs = await olWorkLookup(w, authorName(a));
+      const ov = olWorkVerdict(docs, w);
+      if (ov) {
+        extra.push({ title: w, verdict: ov.verdict, src: ov.src });
+        process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = ' + (ov.verdict === 'poetic' ? 'po\u00e9sie' : 'prose') + '\n');
+      } else if (bv && bv.verdict === 'texte') {
+        process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e\n');
+      }
+    } catch (e) { /* réseau indisponible : l'œuvre reste conservée */ }
+  }
+  const r = applyCertification(a, wdWorks.concat(extra), llmMap, opts);
   return r;
 }
 
@@ -325,6 +461,7 @@ function parseArgs(argv) {
     else if (a === '--in') o.in = argv[++i];
     else if (a === '--out') o.out = argv[++i];
     else if (a === '--workers') o.workers = parseInt(argv[++i], 10) || 3;
+    else if (a === '--web-cap') o.webCap = parseInt(argv[++i], 10) || 30;
     else if (a === '--limit') o.limit = parseInt(argv[++i], 10) || 0;
     else if (a === '--ollama') o.ollama = argv[++i];
     else if (a === '--model') o.model = argv[++i];
@@ -449,4 +586,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches };

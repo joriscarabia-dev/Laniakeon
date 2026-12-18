@@ -1,7 +1,7 @@
 /* Tests du certificateur — node outils/certificateur/test.js */
 'use strict';
 const assert = require('assert');
-const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict } = require('./certificateur.js');
+const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches } = require('./certificateur.js');
 
 let ok = 0;
 function T(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else { ok++; console.log('ok: ' + m); } }
@@ -77,5 +77,26 @@ T(det.length === 3, 'rapport détaillé : une ligne par œuvre traitée');
 T(det.some(d => d.action.indexOf('certifiée') >= 0 && d.source === 'Wikidata'), 'détail : œuvre certifiée avec sa source');
 T(det.some(d => d.action.indexOf('retirée') >= 0), 'détail : œuvre retirée avec le motif');
 T(det.some(d => d.action.indexOf('à vérifier') >= 0), 'détail : œuvre incertifiable conservée, signalée à vérifier');
+
+
+/* Catalogue BnF et OpenLibrary */
+T(titleMatches("Au jardin de l’infante", 'Au Jardin de l’Infante') === true, 'correspondance de titres (apostrophes, casse)');
+T(titleMatches('Germinal', 'Poèmes saturniens') === false, 'titres différents non appariés');
+const xmlBnf = '<srw:records><srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Clair de lune</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">prm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record></srw:records>';
+const recsBnf = parseBnfTypes(xmlBnf);
+T(recsBnf.length === 1 && recsBnf[0].types[0] === 'prm', 'parseBnfTypes : type 051 extrait');
+T(bnfWorkVerdict(recsBnf, 'Clair de lune').verdict === 'prose' && bnfWorkVerdict(recsBnf, 'Clair de lune').src.indexOf('musique') >= 0, 'BnF : partition/musique → hors poésie');
+T(bnfWorkVerdict([{ title: 'Au jardin de l’infante', types: ['txt'] }], 'Au jardin de l’infante').verdict === 'texte', 'BnF : imprimé connu, genre non précisé');
+T(bnfWorkVerdict(recsBnf, 'Autre chose') === null, 'BnF : titre non apparié → aucun verdict');
+const olDocs = parseOlDocs(JSON.stringify({ docs: [{ title: 'Poèmes saturniens', subject: ['French Poets', 'Poetry'] }, { title: 'Germinal', subject: ['Novels'] }] }));
+T(olWorkVerdict(olDocs, 'Poèmes saturniens').verdict === 'poetic', 'OpenLibrary : sujet Poetry → poésie');
+T(olWorkVerdict(olDocs, 'Germinal').verdict === 'prose', 'OpenLibrary : sujet Novels → prose');
+T(olWorkVerdict(olDocs, 'Titre inconnu') === null, 'OpenLibrary : sans sujet ni correspondance → aucun verdict');
+r = applyCertification({ works: ['Recueil mystère', 'Marche militaire'], owned: [], manualWorks: [], workCert: {} }, [
+  { title: 'Recueil mystère', verdict: 'poetic', src: 'OpenLibrary' },
+  { title: 'Marche militaire', verdict: 'prose', src: 'BnF : partition' }
+], null, {});
+T(r.cert['recueil mystere'] === 'ol', 'certification OpenLibrary : tampon ol');
+T(r.removed === 1, 'BnF partition + titre : retrait appliqué');
 
 console.log(ok + ' tests OK');
