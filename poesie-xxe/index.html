@@ -431,7 +431,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -4339,6 +4339,11 @@ function renderUserBadge() {
     if (dl) dl.style.display = isUser ? '' : 'none';
     const sync = $('btn-sync-gh');
     if (sync) sync.style.display = isUser ? 'none' : '';
+    const disc = $('tab-discover');
+    if (disc) {
+      disc.style.display = isUser ? 'none' : '';
+      if (isUser && disc.classList.contains('active')) switchTab('library');
+    }
   } else {
     el.style.display = 'none';
     el.onclick = null;
@@ -4346,6 +4351,8 @@ function renderUserBadge() {
     if (dl) dl.style.display = 'none';
     const sync = $('btn-sync-gh');
     if (sync) sync.style.display = '';
+    const disc = $('tab-discover');
+    if (disc) disc.style.display = '';
   }
 }
 
