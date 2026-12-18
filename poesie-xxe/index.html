@@ -249,12 +249,20 @@
         <option value="lastname">Nom de famille</option>
         <option value="alpha">Prénom (A → Z)</option>
         <option value="date">Par date</option>
+        <option value="quality">Fiches les plus compl\u00e8tes</option>
+      </select>
+      <select id="in-own" style="flex:0 0 auto;width:auto;font-size:14px">
+        <option value="all">Toutes les fiches</option>
+        <option value="owned">Avec \u0153uvres poss\u00e9d\u00e9es</option>
+        <option value="no">Sans \u0153uvre poss\u00e9d\u00e9e</option>
       </select>
     </div>
     <div class="btn-col" style="margin:0 0 10px">
       <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
       <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
       <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
+      <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
+      <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
     </div>
     <div id="author-list"></div>
     <div id="alpha-rail" class="hidden"></div>
@@ -422,7 +430,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v47';
+const APP_VERSION = 'v48';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -568,6 +576,15 @@ function datesLabel(a) {
   return (a.birth || '?') + ' – ' + (a.death || '?');
 }
 function libraryAuthors() { return db.authors.filter(a => a.status === 'library'); }
+
+function authorCompleteness(a) {
+  let sc = 0;
+  if (a.bio || a.description) sc += 2;
+  if ((a.works || []).length) sc += 2;
+  if (a.natQid) sc += 1;
+  if (a.birth) sc += 1;
+  return sc;
+}
 function pendingAuthors() { return db.authors.filter(a => a.status === 'pending'); }
 function findExisting(name) {
   const n = name.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -712,12 +729,22 @@ function renderLibrary() {
   const authors = lib
     .filter(a => matchWords(normSearch(displayName(a) + ' ' + authorName(a) + ' ' + (a.nameLatin || '')), filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
+    .filter(a => {
+      const ownSel = ($('in-own') || {}).value || 'all';
+      if (ownSel === 'owned') return (a.owned || []).length > 0;
+      if (ownSel === 'no') return !(a.owned || []).length;
+      return true;
+    })
     .sort((a, b) => {
       if (sortMode === 'date') {
         const ba = parseInt(a.birth, 10) || 9999, bb = parseInt(b.birth, 10) || 9999;
         if (ba !== bb) return ba - bb;
       }
       if (sortMode === 'alpha') return authorName(a).localeCompare(authorName(b), 'fr');
+      if (sortMode === 'quality') {
+        const qa = authorCompleteness(a), qb = authorCompleteness(b);
+        if (qa !== qb) return qb - qa;
+      }
       const ka = familyKey(a), kb = familyKey(b);
       return ka.localeCompare(kb, 'fr') || authorName(a).localeCompare(authorName(b), 'fr');
     });
@@ -747,6 +774,7 @@ function renderLibrary() {
           (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
+          ((a.owned && a.owned.length ? 6 : authorCompleteness(a)) < 4 ? '<span class="tag" title="Compl\u00e9tude de la fiche (bio, \u0153uvres, nationalit\u00e9, dates)">' + authorCompleteness(a) + '/6</span>' : '') +
         '</div>' +
       '</div>';
   }
@@ -923,6 +951,59 @@ $('in-sort').addEventListener('change', () => {
   libShown = LIB_PAGE; renderLibrary();
 });
 $('in-lang').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+$('in-own').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+
+$('btn-light-mode').addEventListener('click', toggleLightMode);
+
+$('btn-download-shared').addEventListener('click', async () => {
+  const btn = $('btn-download-shared');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> T\u00e9l\u00e9chargement\u2026';
+  try {
+    await downloadSharedBase();
+  } catch (err) {
+    toast('Erreur de t\u00e9l\u00e9chargement : ' + err.message, 4500);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '\u21e9 T\u00e9l\u00e9charger la base compl\u00e8te (partag\u00e9e)';
+  }
+});
+
+async function downloadSharedBase() {
+  const c = ghCfg();
+  const u = currentUser();
+  if (!c.token) { toast('Sauvegarde GitHub non configur\u00e9e.'); return; }
+  toast('T\u00e9l\u00e9chargement de la base partag\u00e9e\u2026');
+  const j = JSON.parse(await ghRawFile(c.path));
+  if (!j || !Array.isArray(j.authors)) throw new Error('fichier de base illisible');
+  const byKey = new Map(db.authors.map(a => [normNameKey(authorName(a)), a]));
+  let added = 0, filled = 0;
+  for (const raw of j.authors) {
+    const k = normNameKey(authorName(raw));
+    if (!k || tombstones.has(k)) continue;
+    const local = byKey.get(k);
+    if (local) {
+      if (!(local.bio || '').length && raw.bio) { local.bio = raw.bio; filled++; }
+      if (!(local.works || []).length && (raw.works || []).length) { local.works = raw.works; local.workYears = raw.workYears || {}; filled++; }
+      if (!local.natQid && raw.natQid) { local.natQid = raw.natQid; filled++; }
+      if (!local.wikidataId && raw.wikidataId) local.wikidataId = raw.wikidataId;
+      if (!local.birth && raw.birth) local.birth = raw.birth;
+      if (!local.death && raw.death) local.death = raw.death;
+      if (!local.imageUrl && raw.imageUrl) local.imageUrl = raw.imageUrl;
+      local.owned = local.owned || [];
+      continue;
+    }
+    const copy = Object.assign({}, raw, { id: uid(), status: 'library', addedAt: Date.now(), owned: [] });
+    db.authors.push(copy);
+    byKey.set(k, copy);
+    added++;
+  }
+  save();
+  renderLibrary();
+  updatePendingBadge();
+  toast('Base partag\u00e9e fusionn\u00e9e : +' + added + ' auteur(s), ' + filled + ' fiche(s) compl\u00e9t\u00e9e(s). Vos \u0153uvres poss\u00e9d\u00e9es sont conserv\u00e9es.', 6000);
+}
 $('author-list').addEventListener('click', e => {
   const card = e.target.closest('[data-author-id]');
   if (card) openDetail(card.getAttribute('data-author-id'));
@@ -3006,7 +3087,45 @@ async function bnfStepOnce(state) {
   return { label, added, ratio };
 }
 
-function sleep(ms) { return bgSleep(ms); }
+const batteryState = { level: 1, charging: true };
+
+async function initBatteryWatch() {
+  try {
+    if (!navigator.getBattery) return;
+    const b = await navigator.getBattery();
+    const upd = () => { batteryState.level = b.level; batteryState.charging = b.charging; };
+    upd();
+    b.addEventListener('levelchange', upd);
+    b.addEventListener('chargingchange', upd);
+  } catch (e) { /* API indisponible */ }
+}
+
+function batteryPause() {
+  return !batteryState.charging && batteryState.level <= 0.2;
+}
+
+function lightMode() {
+  try { return localStorage.getItem('poesie_xxe_light') === '1'; } catch (e) { return false; }
+}
+
+function toggleLightMode() {
+  const on = !lightMode();
+  try { localStorage.setItem('poesie_xxe_light', on ? '1' : '0'); } catch (e) { /* stockage plein */ }
+  const btn = $('btn-light-mode');
+  if (btn) btn.innerHTML = on
+    ? '\uD83D\uDCAD Mode consultation : ACTIF (relancez l\u2019app pour un d\u00e9marrage all\u00e9g\u00e9) \u2014 toucher pour d\u00e9sactiver'
+    : '\uD83D\uDCAD Mode consultation : inactif \u2014 toucher pour all\u00e9ger l\u2019app';
+  toast(on
+    ? 'Mode consultation activ\u00e9 \u2014 plus de travail automatique en arri\u00e8re-plan, recherche de donn\u00e9es la batterie au-dessus de 20 %.'
+    : 'Mode consultation d\u00e9sactiv\u00e9 \u2014 les travaux automatiques reprennent.', 4500);
+}
+
+async function sleep(ms) {
+  if (ms >= 1000 && batteryPause()) {
+    while (batteryPause()) await bgSleep(60000);
+  }
+  return bgSleep(ms);
+}
 const bgSleeps = [];
 let bgKeepActive = false;
 function bgSleep(ms) {
@@ -4035,9 +4154,18 @@ function renderUserBadge() {
       localStorage.removeItem('poesie_xxe_user');
       location.reload();
     };
+    const isUser = u.id !== 'admin';
+    const dl = $('btn-download-shared');
+    if (dl) dl.style.display = isUser ? '' : 'none';
+    const sync = $('btn-sync-gh');
+    if (sync) sync.style.display = isUser ? 'none' : '';
   } else {
     el.style.display = 'none';
     el.onclick = null;
+    const dl = $('btn-download-shared');
+    if (dl) dl.style.display = 'none';
+    const sync = $('btn-sync-gh');
+    if (sync) sync.style.display = '';
   }
 }
 
@@ -4191,10 +4319,16 @@ async function autoRepairWorks() {
   renderSuggestions();
   ghInitInputs();
   renderUserBadge();
+  try { const lm = $('btn-light-mode'); if (lm && lightMode()) lm.innerHTML = '\uD83D\uDCAD Mode consultation : ACTIF (relancez l\u2019app pour un d\u00e9marrage all\u00e9g\u00e9) \u2014 toucher pour d\u00e9sactiver'; } catch (e) { /* bouton absent */ }
+  await initBatteryWatch();
   if (!currentUser()) $('login-gate').style.display = 'block';
-  await autoSyncFromGitHub();
-  await backfillNatQids();
-  await autoRepairWorks();
+  if (lightMode()) {
+    toast('Mode consultation \u2014 travaux automatiques en pause. Recherche manuelle et sauvegarde restent disponibles.', 4500);
+  } else {
+    await autoSyncFromGitHub();
+    await backfillNatQids();
+    await autoRepairWorks();
+  }
   try { const p = bgPlugin(); if (p) p.requestNotifications(); } catch (e) { /* navigateur */ }
   (function () {
     const r = savedRun();
