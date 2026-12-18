@@ -389,6 +389,7 @@
       <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span><div id="credit-date" style="font-size:12px;color:var(--ink-dim);margin-top:6px"></div></div>
       <div style="font-size:15px;margin-bottom:4px">Conçu et développé par</div>
       <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
+      <div id="credit-cert" style="font-size:12px;color:var(--ink-dim);margin-top:10px"></div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:6px">© <span id="credit-year"></span> Joris Carabia — Tous droits réservés</div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:16px;line-height:1.5">
         Données : Wikipédia &amp; Wikidata (CC BY-SA), BnF (data.bnf.fr &amp; catalogue), Library of Congress.<br>
@@ -436,10 +437,10 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v53';
+const APP_VERSION = 'v54';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
-try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
+try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => { try { updateCreditStats(); } catch (e2) { /* stats indisponibles */ } switchTab('credit'); }); } catch (e) { /* badge absent */ }
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
@@ -2152,6 +2153,75 @@ function pruneNonPoets() {
   return suspects.length;
 }
 
+/* ================= Certification des oeuvres (BnF genre + Wikidata type) ================= */
+
+function certLoadState() {
+  let st;
+  try { st = JSON.parse(localStorage.getItem('poesie_xxe_cert') || 'null'); } catch (e) { st = null; }
+  if (!st || !Array.isArray(st.done)) st = { done: [], certified: 0, removed: 0 };
+  return st;
+}
+
+function certStats() {
+  let total = 0, cert = 0;
+  for (const a of libraryAuthors()) {
+    const m = a.workCert || {};
+    for (const w of (a.works || [])) {
+      total++;
+      const k = normWorkKey(w);
+      if (k && m[k]) cert++;
+    }
+  }
+  const st = certLoadState();
+  return { cert, total, authors: st.done.length, removed: st.removed || 0 };
+}
+
+function updateCreditStats() {
+  const el = document.getElementById('credit-cert');
+  if (!el) return;
+  const st = certStats();
+  el.textContent = '\u0152uvres certifi\u00e9es po\u00e9sie : ' + st.cert + ' / ' + st.total +
+    ' \u2014 ' + st.authors + ' auteur(s) v\u00e9rifi\u00e9(s) en ligne, ' + st.removed + ' hors po\u00e9sie retir\u00e9(s).';
+}
+
+async function certStepOnce(state) {
+  const targets = libraryAuthors().filter(a => (a.works || []).length && state.done.indexOf(a.id) < 0).slice(0, 3);
+  let certified = 0, removed = 0;
+  for (const a of targets) {
+    state.done.push(a.id);
+    let qid = a.wikidataId;
+    if (!qid && a.bnfArk) {
+      try { qid = await wikidataEntityByArk(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
+    }
+    if (!qid) continue;
+    let wdWorks = null;
+    try { wdWorks = await wikidataAuthorWorks(qid); } catch (e) { continue; }
+    const byKey = {};
+    for (const it of (wdWorks || [])) {
+      const k = normWorkKey(it && it.title);
+      if (k && it.verdict && !byKey[k]) byKey[k] = it.verdict;
+    }
+    const manual = new Set(a.manualWorks || []);
+    const owned = a.owned || [];
+    const cert = a.workCert || {};
+    const before = (a.works || []).length;
+    a.works = (a.works || []).filter(w => {
+      if (manual.has(w) || owned.indexOf(w) >= 0) return true;
+      const k = normWorkKey(w) || String(w).toLowerCase();
+      const v = byKey[k];
+      if (v === 'poetic') { if (!cert[k]) certified++; cert[k] = 'wd'; return true; }
+      if (v === 'prose' && !isPoetryWork(w)) { removed++; return false; }
+      return true;
+    });
+    a.workCert = cert;
+    if ((a.works || []).length !== before) { save(); renderLibrary(); }
+  }
+  state.certified = (state.certified || 0) + certified;
+  state.removed = (state.removed || 0) + removed;
+  localStorage.setItem('poesie_xxe_cert', JSON.stringify(state));
+  return { label: 'Certification des \u0153uvres \u2014 ' + targets.length + ' auteur(s) v\u00e9rifi\u00e9(s)', certified, removed, ratio: Math.min(1, state.done.length / Math.max(1, libraryAuthors().length)) };
+}
+
 const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture|\bmesse\b|requiem|op\u00e9ra\b|quatuor|quintette|trio pour|pr\u00e9lude|fugue\b|toccata|passacaille|rhapsodie|s\u00e9r\u00e9nade|divertimento|concertino|oratorio|cantate|nocturne pour|impromptu|bagatelle|intermezzo|po\u00e8me symphonique|suite pour|variations pour|chanson pour|concert pour)/i;
 const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|\u00e9loge de|hommage \u00e0|pendant le si\u00e8ge|souvenirs de|\u00e9tude sur|essai sur|tombeau de|\u00e0 la m\u00e9moire de)/i;
 const MUSIC_OCC_RE = /(organiste|compositeur|compositrice|pianiste|violoniste|celliste|chef d'orchestre|chanteur|chanteuse|musicien|musicienne|improvisateur|arrangeur|arrangeuse|fl\u00fbtiste|trompettiste|claveciniste|accord\u00e9oniste|guitariste|cantatrice|baryton|t\u00e9nor|soprano|alt0|mezzo)/i;
@@ -2532,8 +2602,20 @@ async function recomputeWorks(a, opts) {
   if (srcOk === 0 && srcFail > 0 && (a.works || []).length && !workItems.some(x => x && x.source !== 'manual')) {
     return;
   }
+  const certStamps = {};
+  workItems.forEach(it => {
+    if (!it || it.source === 'manual' || it.verdict !== 'poetic') return;
+    const k = normWorkKey(String(it.title || ''));
+    if (k && !certStamps[k]) certStamps[k] = it.source === 'bnf' ? 'bnf' : 'wd';
+  });
   const merged = mergeWorks(workItems, poetryOnly, musicianOnly);
   const kept = merged.filter(x => !ignored.has(x.title) || manualTitles.indexOf(x.title) >= 0);
+  const cert = a.workCert || {};
+  kept.forEach(x => {
+    const k = normWorkKey(String(x.title || ''));
+    if (k && certStamps[k] && !cert[k]) cert[k] = certStamps[k];
+  });
+  a.workCert = cert;
   a.works = kept.map(x => x.title);
   const yrs = {};
   kept.forEach(x => { if (x.year) yrs[x.title] = x.year; });
@@ -4027,30 +4109,33 @@ async function runAutoPilot() {
       }
       if (discover.stop) break;
       try {
-        if (rot % 5 === 0) {
+        if (rot % 6 === 0) {
           const state = bnfLoadState();
           const r = await bnfStepOnce(state);
           localStorage.setItem('poesie_xxe_bnf', JSON.stringify(state));
           save();
           renderSuggestions();
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
-        } else if (rot % 5 === 1) {
+        } else if (rot % 6 === 1) {
           const r = await wikidataYearStep(wdToutCfg());
           setDiscoverProgress('Auto-pilote — Wikidata toutes pistes, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 5 === 2) {
+        } else if (rot % 6 === 2) {
           const gs = gndLoadState();
           const r = await gndStepOnce(gs);
           localStorage.setItem('poesie_xxe_gnd', JSON.stringify(gs));
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
-        } else if (rot % 5 === 3) {
+        } else if (rot % 6 === 3) {
           let os = null;
           try { os = JSON.parse(localStorage.getItem('poesie_xxe_ol') || 'null') || { offset: 0 }; } catch (e2) { os = { offset: 0 }; }
           const r = await openLibraryStep(os);
           localStorage.setItem('poesie_xxe_ol', JSON.stringify(os));
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
-        } else {
+        } else if (rot % 6 === 4) {
           const n = pruneNonPoets();
           setDiscoverProgress('Auto-pilote \u2014 \u00e9lagage : ' + n + ' fiche(s) sans \u0153uvre de po\u00e9sie \u00e9cart\u00e9e(s)', 0.8);
+        } else {
+          const r = await certStepOnce(certLoadState());
+          setDiscoverProgress('Auto-pilote \u2014 certification : ' + r.certified + ' \u0153uvre(s) certifi\u00e9e(s), ' + r.removed + ' hors po\u00e9sie retir\u00e9e(s)', r.ratio);
         }
       } catch (e) {
         setDiscoverProgress('Auto-pilote : erreur (' + e.message + '), nouvelle tranche…', 0.2);
