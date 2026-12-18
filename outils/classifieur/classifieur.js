@@ -1,0 +1,415 @@
+#!/usr/bin/env node
+/*
+ * Classifieur de bureau — « Poètes du XXe siècle »
+ * Compagnon de l'APK : certification et tri massifs des œuvres, sur un vrai ordinateur.
+ * Sans dépendance : Node.js 18+ uniquement. LLM local optionnel (Ollama).
+ *
+ * Usage :
+ *   GH_TOKEN=ghp_xxxx node classifieur.js --push
+ *   node classifieur.js --download --out base-certifie.json --limit 200
+ *   node classifieur.js --push --ollama http://localhost:11434 --model mistral-small
+ * Voir README.md pour le détail.
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+/* ================= Règles de classification (portées de l'APK, identiques) ================= */
+
+const JUNK_WORK_RE = /^(gallica|wikisource|wikimedia commons|commons|internet archive|archive\.org|google books|google livres|bnf|b\.n\.f\.|data\.bnf\.fr|catalogue\.bnf\.fr|ark:|notice|lire en ligne|en ligne|texte intégral|pdf|epub|télécharger|voir en ligne|document numérique)$/i;
+const JUNK_WORK_HINT_RE = /lire en ligne|sur gallica|sur wikisource|ark:\/12148|https?:\/\/|\bwww\.|consulté le|\bISBN\b/i;
+const REF_SOURCE_RE = /(b[ée]n[ée]zit|grove art|base l[ée]onore|l[ée]onore|kunstindeks|british museum|mus[ée]e d'orsay|mus[ée]e du louvre|mus[ée]e rodin|dictionnaire (critique|biographique|des peintres|des sculpteurs|des auteurs)|encyclop[eé]die|idref|worldcat|viaf|isni\b|biblioth[èe]que nationale|base de donn[ée]es|archives nationales|site officiel|dictionnaire amandel|deutsche biographie|dictionary of|slub|sudoc|worldcat|opus musicum|rilm|grove dictionary)/i;
+const SCULPT_MEDIUM_RE = /(\bstatue\b|\bstatues\b|\bbronze\b|\bmarbre\b|\bpl[âa]tre\b|\bbuste\b|\bbas-relief\b|\bm[ée]daillon\b|\bfresque\b|\baquarelle\b|\bdesin\b|\bdessin\b|\bgravure\b|\bpeinture\b|\bterracotta\b|\bpierre de\b|\bbois polychrome\b)/i;
+const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture|\bmesse\b|requiem|op[ée]ra\b|quatuor|quintette|trio pour|pr[ée]lude|fugue\b|toccata|passacaille|rhapsodie|s[ée]r[ée]nade|divertimento|concertino|oratorio|cantate|nocturne pour|impromptu|bagatelle|intermezzo|po[èe]me symphonique|suite pour|variations pour|chanson pour|concert pour)/i;
+const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|[ée]loge de|hommage [àa]|pendant le si[èe]ge|souvenirs de|[ée]tude sur|essai sur|tombeau de|[àa] la m[ée]moire de)/i;
+const NONPOETRY_TITLE_RE = /(math[ée]matiques|\bmaths?\b|terminale|1re g[ée]n[ée]rale|2nde|grand oral|physique-chimie|\bsvt\b|livre scolaire|manuel scolaire|exercices? de|corrig[ée]s? de|concours de|dissertation|monographie de|m[ée]moire de|th[èe]se de|th[èe]se pour|cours de|m[ée]thodologie|annales du|nouveau bac|bac 20|baccalaur[ée]at|[ée]preuve de)/i;
+const WORK_POETRY_RE = /(po[eè]me|po[eé]sie|po[eé]tique|poetic|poetry|lyrisme|lyric|recueil|sonnet|élégie|elegy|alexandrin|\bvers\b)/i;
+const WORK_PROSE_RE = /(essai|essay|roman|novel|nouvelle|novella|short story|conte|tale|récit|thé[âa]tre|play|drame|com[ée]die|trag[ée]die|mystère|vaudeville|pi[èe]ce|lettre|letters|correspondance|épistolaire|article|discours|speech|conférence|journal\b|mémoires|memoir|autobiograph|diary|sc[ée]nario|screenplay|op[ée]ra|chanson|song|traduction|translation|chronique|pamphlet|entretien|interview|dictionnaire|encyclop[ée]die|anthologie)/i;
+
+function isPoetryWork(w) {
+  const t = String(w || '');
+  if (!t) return false;
+  if (JUNK_WORK_RE.test(t) || JUNK_WORK_HINT_RE.test(t) || REF_SOURCE_RE.test(t) || SCULPT_MEDIUM_RE.test(t)) return false;
+  if (/symphonique/i.test(t)) return false;
+  if (MUSIC_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  if (PROSE_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  if (NONPOETRY_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  return true;
+}
+
+function workVerdict(labels) {
+  const parts = (labels || []).filter(Boolean).map(l => String(l).toLowerCase())
+    .filter(l => l !== 'version, édition ou traduction' && l !== 'version, edition ou traduction');
+  const t = parts.join(' ');
+  if (WORK_POETRY_RE.test(t)) return 'poetic';
+  if (WORK_PROSE_RE.test(t)) return 'prose';
+  return 'neutral';
+}
+
+function normWorkKey(s) {
+  return String(s || '').toLowerCase().replace(/\u0153/g, 'oe').replace(/\u0152/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
+}
+
+function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
+
+/* ================= Réseau : Wikidata SPARQL ================= */
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let lastSparql = 0;
+const SPARQL_GAP = 250;
+
+async function apiJSON(url) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const gap = Date.now() - lastSparql;
+    if (gap < SPARQL_GAP) await sleep(SPARQL_GAP - gap);
+    lastSparql = Date.now();
+    let res;
+    try {
+      res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Classifieur/1.0 (poesie-xxe)' } });
+    } catch (e) {
+      if (attempt === 2) throw e;
+      await sleep(1500 * (attempt + 1));
+      continue;
+    }
+    if (res.status === 429) {
+      await sleep(5000 * (attempt + 1));
+      continue;
+    }
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' — ' + url.slice(0, 90));
+    return res.json();
+  }
+  throw new Error('API indisponible après 3 essais');
+}
+
+async function wikidataAuthorWorks(qid) {
+  const query =
+    'SELECT ?work ?workLabel ?gLabel ?cLabel ?lLabel ?date WHERE { ?work wdt:P50 wd:' + qid + ' .' +
+    ' OPTIONAL { ?work wdt:P136 ?g } OPTIONAL { ?work wdt:P31 ?c } OPTIONAL { ?work wdt:P407 ?l } OPTIONAL { ?work wdt:P577 ?date }' +
+    ' SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT 250';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const title = (b.workLabel && b.workLabel.value) || '';
+    if (!title || /^[Qq]\d+$/.test(title)) continue;
+    out.push({
+      title,
+      verdict: workVerdict([b.gLabel && b.gLabel.value, b.cLabel && b.cLabel.value]),
+      lang: (b.lLabel && b.lLabel.value) || null,
+      year: b.date ? rawYear(b.date.value) : null
+    });
+  }
+  return out;
+}
+
+function rawYear(v) { const m = /(\d{4})/.exec(String(v || '')); return m ? m[1] : null; }
+
+async function wikidataEntityByProp(prop, value) {
+  const query = 'SELECT ?item WHERE { ?item wdt:' + prop + ' "' + value + '" } LIMIT 1';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const b = ((data.results && data.results.bindings) || [])[0];
+  return b ? (b.item.value.split('/').pop()) : null;
+}
+const wikidataEntityByArk = ark => wikidataEntityByProp('P268', String(ark || '').replace(/^cb/i, ''));
+
+/* ================= LLM local optionnel (Ollama) — signal, jamais juge unique ================= */
+
+async function ollamaClassify(base, model, author, titles) {
+  const sys = 'Tu es un bibliographe expert de la littérature francophone. Pour chaque titre d\'œuvre, réponds uniquement en JSON : {"titres":{"<titre>":"poesie"|"inconnu"}}. "poesie" seulement si tu CONNAIS l\'œuvre et qu\'elle est un recueil ou un poème. Si tu ne connais pas l\'œuvre, ou que tu hésites : "inconnu". Ne devine jamais à partir du seul style du titre. Une œuvre que tu ne connais pas doit rester "inconnu".';
+  const user = 'Auteur : ' + author + '\nTitres :\n' + titles.map((t, i) => (i + 1) + '. ' + t).join('\n');
+  const res = await fetch(base.replace(/\/$/, '') + '/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, stream: false, format: 'json', messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] })
+  });
+  if (!res.ok) throw new Error('Ollama HTTP ' + res.status);
+  const data = await res.json();
+  const txt = (data.message && data.message.content) || '';
+  const j = JSON.parse(txt);
+  return j && j.titres ? j.titres : {};
+}
+
+/* ================= Certification : pur (testable) ================= */
+
+/*
+ * a : { works, owned, manualWorks, workCert }
+ * wdWorks : [{ title, verdict }] (verdict issue des types/genres Wikidata)
+ * llmMap : { titre: 'poesie'|'prose'|'inconnu' } (signal facultatif)
+ * opts : {} — le LLM certifie uniquement, il ne supprime jamais.
+ * Retour : { works, cert, certified, removed, flagged } — n'affecte jamais owned/manual.
+ */
+function applyCertification(a, wdWorks, llmMap, opts) {
+  const byKey = {};
+  for (const it of (wdWorks || [])) {
+    const k = normWorkKey(it && it.title);
+    if (k && it.verdict && !byKey[k]) byKey[k] = it.verdict;
+  }
+  const manual = new Set(a.manualWorks || []);
+  const owned = a.owned || [];
+  const cert = Object.assign({}, a.workCert || {});
+  const llm = llmMap || {};
+  const works = [];
+  let certified = 0, removed = 0, flagged = 0;
+  for (const w of (a.works || [])) {
+    if (manual.has(w) || owned.indexOf(w) >= 0) { works.push(w); continue; }
+    if (!isPoetryWork(w)) { removed++; continue; }
+    const k = normWorkKey(w) || String(w).toLowerCase();
+    const v = byKey[k];
+    const lv = llm[w] || llm[normWorkKey(w)] || null;
+    if (v === 'poetic') {
+      if (!cert[k]) certified++;
+      cert[k] = 'wd';
+      works.push(w);
+      continue;
+    }
+    if (v === 'prose') {
+      if (!isPoetryWork(w)) { removed++; continue; }
+      works.push(w);
+      continue;
+    }
+    if (v == null && lv === 'poesie') {
+      if (!cert[k]) certified++;
+      cert[k] = 'llm';
+      works.push(w);
+      continue;
+    }
+    if (v === 'neutral' || v == null) flagged++;
+    works.push(w);
+  }
+  return { works, cert, certified, removed, flagged };
+}
+
+async function certifyAuthor(a, opts) {
+  let qid = a.wikidataId;
+  if (!qid && a.bnfArk) {
+    try { qid = await wikidataEntityByArk(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
+  }
+  if (!qid) return { skipped: 'pas de Qid', certified: 0, removed: 0, flagged: (a.works || []).length };
+  const wdWorks = await wikidataAuthorWorks(qid);
+  let llmMap = null;
+  const ambigu = (a.works || []).filter(w => {
+    if ((a.manualWorks || []).indexOf(w) >= 0 || (a.owned || []).indexOf(w) >= 0) return false;
+    const k = normWorkKey(w);
+    const v = wdWorks.find(x => normWorkKey(x.title) === k);
+    return !v || v.verdict === 'neutral';
+  });
+  if (opts.ollama && opts.model && ambigu.length) {
+    try { llmMap = await ollamaClassify(opts.ollama, opts.model, authorName(a), ambigu.slice(0, 40)); } catch (e) {
+      process.stderr.write('Ollama indisponible (' + e.message + ') — poursuite sans LLM\n');
+      opts.ollama = null;
+    }
+  }
+  const r = applyCertification(a, wdWorks, llmMap, opts);
+  return r;
+}
+
+/* ================= Validation des auteurs par sources officielles ================= */
+
+const POET_HINT_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|[\u00e9e]crivain|[\u00e9e]crivaine|romancier|romanci[\u00e8e]re|essayiste|dramaturge|poet\b|writer|poems)/i;
+const MUSIC_OCC_RE = /(organiste|compositeur|compositrice|pianiste|violoniste|celliste|chef d'orchestre|chanteur|chanteuse|musicien|musicienne|improvisateur|arrangeur|arrangeuse|fl\u00fbtiste|trompettiste|claveciniste|accord\u00e9oniste|guitariste|cantatrice|baryton|t\u00e9nor|soprano|alt0|mezzo)/i;
+const CLERGY_RE = /(\u00e9v\u00eaque|\u00e9v\u00e8que|pr\u00eatre|pr\u00e9lat|cardinal|cur\u00e9\b|pasteur\b|rabbin|imam|moine|moniale|religieuse|s\u00e9minariste|bishop|priest|clergyman)/i;
+const OTHER_NONPOET_RE = /(homme politique|femme politique|politicien|politicienne|footballeur|footballeuse|joueur de|joueuse de|g\u00e9n\u00e9ral de division|amiral|mar[ée]chal|math\u00e9maticien|m\u00e9decin|chirurgien|ing\u00e9nieur|juriste|magistrat|industriel|chef d'entreprise|escrimeur|boxeur|cycliste|tennisman)/i;
+const NON_PERSON_RE = /(commune fran|commune du d\u00e9partement|canton fran|arrondissement|communaut\u00e9 de communes|groupe musical|\balbum\b|extended play|\bfilm\b|s\u00e9rie t\u00e9l\u00e9vis\u00e9e|[\u00e9e]mission de t\u00e9l\u00e9vision|[\u00e9e]glise|ch\u00e2teau|monument historique|\bstade\b|\bprovince\b|district historique|municipality|circonscription [\u00e9e]lectorale|station de m\u00e9tro|gare de|\brue\b|\bavenue\b|\bboulevard\b|\bquartier\b)/i;
+
+function isNonPoetAuthor(a) {
+  const short = [(a.occupations || []).join(' '), a.description || ''].join(' ');
+  const bioHead = String(a.bio || '').slice(0, 300);
+  if (POET_HINT_RE.test(short + ' ' + bioHead)) return false;
+  if (/\bacteur\b|\bactrice\b|\bactor\b|\bactress\b/i.test(short)) return true;
+  if (CLERGY_RE.test(short) || CLERGY_RE.test(bioHead)) return true;
+  return OTHER_NONPOET_RE.test(short) || OTHER_NONPOET_RE.test(bioHead);
+}
+function isMusicianAuthor(a) {
+  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
+  return MUSIC_OCC_RE.test(txt) && !POET_HINT_RE.test(txt);
+}
+function suspectAuthor(a) {
+  if (POET_HINT_RE.test([(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' '))) return false;
+  if (NON_PERSON_RE.test(a.description || '')) return true;
+  return isNonPoetAuthor(a);
+}
+
+/*
+ * Sources officielles stockées dans la fiche : notice BnF (bnfArk — Bibliothèque nationale de France),
+ * ISNI/VIAF (autorités internationales), Wikidata. Une fiche sans aucune de ces ancres ne peut pas
+ * être validée en ligne : elle est listée « sans source officielle » — jamais supprimée pour autant.
+ */
+function officialSources(a) {
+  const src = [];
+  if (a.bnfArk) src.push('BnF');
+  if (a.isniId) src.push('ISNI');
+  if (a.viafId) src.push('VIAF');
+  if (a.gndId) src.push('GND');
+  if (a.locId) src.push('LoC');
+  if (a.wikidataId) src.push('Wikidata');
+  return src;
+}
+
+function authorVerdict(a) {
+  const src = officialSources(a);
+  if (suspectAuthor(a) || isMusicianAuthor(a)) return { verdict: 'suspect', sources: src };
+  if (!src.length) return { verdict: 'sans-source', sources: src };
+  return { verdict: 'valide', sources: src };
+}
+
+function auditAuthors(authors) {
+  const out = { valide: [], suspect: [], 'sans-source': [] };
+  for (const a of authors) {
+    const v = authorVerdict(a);
+    out[v.verdict].push({ id: a.id, nom: authorName(a), sources: v.sources, oeuvres: (a.works || []).length });
+  }
+  return out;
+}
+
+/* ================= Pool de workers ================= */
+
+async function pool(items, n, fn) {
+  let i = 0;
+  const workers = [];
+  for (let w = 0; w < Math.max(1, n); w++) {
+    workers.push((async () => {
+      while (i < items.length) {
+        const idx = i++;
+        try { await fn(items[idx], idx); } catch (e) {
+          process.stderr.write('Erreur sur l\'élément ' + idx + ' : ' + e.message + '\n');
+        }
+      }
+    })());
+  }
+  await Promise.all(workers);
+}
+
+/* ================= GitHub : téléchargement / publication ================= */
+
+async function ghDownloadBase(repo) {
+  const url = 'https://raw.githubusercontent.com/' + repo + '/main/poesie-xxe/data/base.json';
+  const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Classifieur/1.0' } });
+  if (!res.ok) throw new Error('Téléchargement base.json : HTTP ' + res.status);
+  return JSON.parse(await res.text());
+}
+
+async function ghPushBase(repo, token, base, message) {
+  const url = 'https://api.github.com/repos/' + repo + '/contents/poesie-xxe/data/base.json';
+  const metaRes = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Classifieur/1.0', Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
+  let sha = null;
+  if (metaRes.ok) sha = (await metaRes.json()).sha;
+  const payload = { message, content: Buffer.from(JSON.stringify(base), 'utf8').toString('base64'), branch: 'main' };
+  if (sha) payload.sha = sha;
+  const res = await fetch(url, {
+    method: 'PUT',
+    headers: { 'User-Agent': 'Laniakeon-Classifieur/1.0', Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error('Publication base.json : HTTP ' + res.status + ' — ' + (await res.text()).slice(0, 200));
+  return true;
+}
+
+/* ================= Main ================= */
+
+function parseArgs(argv) {
+  const o = { workers: 3, limit: 0, sleep: 0 };
+  for (let i = 2; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--repo') o.repo = argv[++i];
+    else if (a === '--token') o.token = argv[++i];
+    else if (a === '--in') o.in = argv[++i];
+    else if (a === '--out') o.out = argv[++i];
+    else if (a === '--workers') o.workers = parseInt(argv[++i], 10) || 3;
+    else if (a === '--limit') o.limit = parseInt(argv[++i], 10) || 0;
+    else if (a === '--ollama') o.ollama = argv[++i];
+    else if (a === '--model') o.model = argv[++i];
+    else if (a === '--report') o.report = argv[++i];
+    else if (a === '--prune-authors') o.pruneAuthors = true;
+    else if (a === '--push') o.push = true;
+    else if (a === '--download') o.download = true;
+    else if (a === '--dry-run') o.dryRun = true;
+  }
+  return o;
+}
+
+async function main() {
+  const opts = parseArgs(process.argv);
+  opts.repo = opts.repo || 'joriscarabia-dev/Laniakeon';
+  opts.token = opts.token || process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
+  const t0 = Date.now();
+
+  let base;
+  if (opts.in) {
+    base = JSON.parse(fs.readFileSync(opts.in, 'utf8'));
+  } else if (opts.download || opts.push) {
+    process.stderr.write('Téléchargement de la base partagée…\n');
+    base = await ghDownloadBase(opts.repo);
+  } else {
+    console.error('Précisez --in <fichier> ou --download. Exemples dans README.md.');
+    process.exit(1);
+  }
+  const libAll = (base.authors || []).filter(a => a.status === 'library');
+  const authors = libAll.filter(a => (a.works || []).length);
+  const targets = opts.limit ? authors.slice(0, opts.limit) : authors;
+  process.stderr.write('Auteurs à certifier : ' + targets.length + ' (sur ' + (base.authors || []).length + ' fiches)\n');
+
+  const audit = auditAuthors(libAll);
+  console.log('--- Auteurs / sources officielles ---');
+  console.log('validés (notice BnF, ISNI/VIAF, GND, LoC ou Wikidata) : ' + audit.valide.length);
+  console.log('suspects non poétiques (musiciens, politiques…) : ' + audit.suspect.length);
+  console.log('sans source officielle (aucune ancre en ligne) : ' + audit['sans-source'].length + ' — conservés, jamais supprimés');
+  if (opts.report) {
+    fs.writeFileSync(opts.report, JSON.stringify(audit, null, 2));
+    console.log('Rapport auteurs écrit : ' + opts.report);
+  }
+  if (opts.pruneAuthors) {
+    const ids = new Set(audit.suspect.map(x => x.id));
+    const before = base.authors.length;
+    base.authors = base.authors.filter(a => !ids.has(a.id) || ((a.owned || []).length) || ((a.manualWorks || []).length));
+    console.log('Élagage auteurs : ' + (before - base.authors.length) + ' fiche(s) non poétique(s) retirée(s) (œuvres possédées ou manuelles protégées).');
+  }
+
+  let totalCertified = 0, totalRemoved = 0, totalFlagged = 0, done = 0;
+  await pool(targets, opts.workers, async a => {
+    const r = await certifyAuthor(a, opts);
+    a.works = r.works;
+    a.workCert = r.cert;
+    totalCertified += r.certified;
+    totalRemoved += r.removed;
+    totalFlagged += r.flagged || 0;
+    done++;
+    if (done % 25 === 0) process.stderr.write('… ' + done + '/' + targets.length + ' auteurs (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées)\n');
+    if (opts.sleep) await sleep(opts.sleep);
+  });
+
+  const summary = 'Auteurs traités : ' + done + ' — œuvres certifiées : +' + totalCertified + ' — retirées : -' + totalRemoved + ' — sans verdict (conservées) : ' + totalFlagged + ' — durée : ' + Math.round((Date.now() - t0) / 1000) + ' s';
+  console.log('\n=== ' + summary + ' ===');
+
+  if (opts.out) {
+    fs.writeFileSync(opts.out, JSON.stringify(base));
+    console.log('Base écrite : ' + opts.out);
+  }
+  if (opts.push) {
+    if (opts.dryRun) { console.log('--dry-run : publication ignorée.'); return; }
+    if (!opts.token) { console.error('--push nécessite un jeton : --token ghp_… ou variable d\'environnement GH_TOKEN (scope repo).'); process.exit(1); }
+    process.stderr.write('Publication de base.json sur main…\n');
+    await ghPushBase(opts.repo, opts.token, base, 'Classifieur de bureau — certification des œuvres (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées)');
+    console.log('Publié sur ' + opts.repo + ' (main) — l\'APK téléchargera la base à jour.');
+  } else if (!opts.out) {
+    console.log('Aperçu uniquement (ni --out ni --push) : aucune donnée écrite.');
+  }
+}
+
+if (require.main === module) main().catch(e => { console.error('ERREUR :', e.message); process.exit(1); });
+
+function editionKey(s) {
+  let k = normWorkKey(s);
+  if (!k) return '';
+  const cutEd = k.search(/\b(?:\d+(?:e|eme|ere)?|nouvelles?|derniere|revue|augmentee|enrichie|complete|illustree)\s+edition\b/);
+  if (cutEd > 10) k = k.slice(0, cutEd).trim();
+  const m = k.match(/^(.{6,}?)\s+(?:[ivx]{1,4}|\d{1,2})\s+(.+)$/);
+  if (m) {
+    const head3 = m[1].split(' ').slice(0, 3).join(' ');
+    const pos = m[2].indexOf(head3);
+    if (head3.length >= 6 && pos >= 0 && pos <= 4) k = m[1];
+  }
+  return k.trim();
+}
+
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict };
