@@ -24,6 +24,21 @@ export GH_TOKEN=ghp_votre_jeton     (Mac / Linux / PowerShell : $env:GH_TOKEN="�
 
 ## Utilisation
 
+### Avec l'interface graphique (recommandé)
+
+```cmd
+node outils/classifieur\interface.js
+```
+
+Le navigateur s'ouvre tout seul sur http://localhost:8477 (serveur local uniquement,
+rien n'est exposé sur le réseau) : bouton de lancement, barre de progression,
+compteurs en direct (œuvres certifiées, retirées, à vérifier ; auteurs validés,
+suspects, sans source) et journal complet. Le rapport des auteurs est
+téléchargeable à la fin du passage. Tapez votre jeton dans le CMD avant
+(`set GH_TOKEN=ghp_...`) pour activer la publication.
+
+### En ligne de commande
+
 **Essai sans rien écrire (recommandé pour commencer) :**
 
 ```
