@@ -412,7 +412,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v40';
+const APP_VERSION = 'v41';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -3213,23 +3213,24 @@ function releaseWakeLock() {
 }
 
 function bgKeepStart(text) {
+  const p = bgPlugin();
+  if (!p) return;
+  bgKeepActive = true;
+  bgKeepLastText = '';
+  bgKeepLastAt = 0;
+  bgKeepPending = null;
+  if (bgKeepTimer) { clearTimeout(bgKeepTimer); bgKeepTimer = null; }
+  try { p.requestNotifications(); } catch (e) { /* optionnel */ }
+  const fail = e => toast('Service d\u2019arri\u00e8re-plan : ' + (e && e.message ? e.message : 'indisponible'), 4500);
   try {
-    const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
-    if (!p) return;
-    bgKeepActive = true;
-    bgKeepLastText = '';
-    bgKeepLastAt = 0;
-    bgKeepPending = null;
-    if (bgKeepTimer) { clearTimeout(bgKeepTimer); bgKeepTimer = null; }
-    try { if (p.requestNotifications) p.requestNotifications(); } catch (e) { /* optionnel */ }
-    p.start({ text: String(text || 'Recherche en cours...') });
-  } catch (e) { /* navigateur : non applicable */ }
+    Promise.resolve(p.start({ text: String(text || 'Recherche en cours...') })).catch(fail);
+  } catch (e) { fail(e); }
 }
 function bgKeepStop() {
   bgKeepActive = false;
   bgFlushSleeps();
   try {
-    const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
+    const p = bgPlugin();
     if (p) p.stop();
   } catch (e) { /* rien à faire */ }
   bgKeepPending = null;
@@ -3250,8 +3251,8 @@ function bgKeepUpdate(text) {
     bgKeepLastText = msg;
     bgKeepLastAt = Date.now();
     try {
-      const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BackgroundKeep;
-      if (p && p.update) p.update({ text: msg });
+      const p = bgPlugin();
+      if (p) p.update({ text: msg });
     } catch (e) { /* navigateur : non applicable */ }
   };
   const elapsed = Date.now() - bgKeepLastAt;
@@ -3528,7 +3529,10 @@ document.addEventListener('visibilitychange', () => {
 function bgPlugin() {
   const C = window.Capacitor;
   if (!C) return null;
-  const viaBridge = method => (o) => C.nativePromise('BackgroundKeep', method, o || {});
+  const viaBridge = method => (o) => {
+    if (typeof C.nativePromise !== 'function') return Promise.reject(new Error('pont natif indisponible'));
+    return C.nativePromise('BackgroundKeep', method, o || {});
+  };
   const p = (C.Plugins && C.Plugins.BackgroundKeep) || null;
   const pick = method => (p && typeof p[method] === 'function' ? p[method].bind(p) : viaBridge(method));
   if (p || C.nativePromise) {
@@ -3754,6 +3758,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   renderSuggestions();
   ghInitInputs();
   autoSyncFromGitHub();
+  try { const p = bgPlugin(); if (p) p.requestNotifications(); } catch (e) { /* navigateur */ }
   (function () {
     const r = savedRun();
     if (r && !discover.running && !auto.running && !batchRunning) {
