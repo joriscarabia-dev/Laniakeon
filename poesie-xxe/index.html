@@ -431,7 +431,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v51';
+const APP_VERSION = 'v52';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -471,6 +471,15 @@ async function idbGet(key) {
     const req = idb.transaction('kv', 'readonly').objectStore('kv').get(key);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error('lecture impossible'));
+  });
+}
+async function idbDel(key) {
+  const idb = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const tx = idb.transaction('kv', 'readwrite');
+    tx.objectStore('kv').delete(key);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error('suppression impossible'));
   });
 }
 
@@ -4403,6 +4412,52 @@ async function saveUserBase() {
   return true;
 }
 
+function localUsers() {
+  try { const j = JSON.parse(localStorage.getItem('poesie_xxe_local_users') || '[]'); return Array.isArray(j) ? j : []; } catch (e) { return []; }
+}
+function saveLocalUsers(l) {
+  try { localStorage.setItem('poesie_xxe_local_users', JSON.stringify(l || localUsers())); } catch (e) { /* stockage plein */ }
+}
+function localBaseKey(id) { return 'poesie_xxe_base_' + id; }
+async function snapshotCurrentBase() {
+  const u = currentUser();
+  if (!u || !u.id || u.id === 'admin') return;
+  try { await idbSet(localBaseKey(u.id), db); } catch (e) { /* stockage plein */ }
+}
+async function syncPendingAccounts() {
+  if (!ghCfg().token) return;
+  const local = localUsers();
+  if (!local.some(x => !x.synced)) return;
+  try {
+    const users = await fetchUserIndex();
+    let changed = false;
+    for (const p of local.filter(x => !x.synced)) {
+      if (users.some(x => (x.slug || x.id) === p.slug)) { p.synced = true; changed = true; continue; }
+      if (users.some(x => x.id === p.id)) {
+        const oldId = p.id;
+        p.id = nextUserId(users.concat(local.filter(x => x !== p)));
+        try {
+          const b = await idbGet(localBaseKey(oldId));
+          if (b) { await idbSet(localBaseKey(p.id), b); await idbDel(localBaseKey(oldId)); }
+        } catch (e) { /* rien de plus */ }
+      }
+      users.push({ id: p.id, name: p.name, slug: p.slug, salt: p.salt, hash: p.hash });
+      p.synced = true;
+      changed = true;
+    }
+    if (changed) {
+      await putUserIndex(users);
+      saveLocalUsers(local);
+      const cu = currentUser();
+      if (cu) {
+        const rec2 = local.find(x => x.slug === cu.slug);
+        if (rec2 && rec2.id !== cu.id) localStorage.setItem('poesie_xxe_user', JSON.stringify({ id: rec2.id, name: cu.name }));
+      }
+      toast('Comptes locaux synchronis\u00e9s en ligne.', 4000);
+    }
+  } catch (e) { /* nouvelle tentative au prochain d\u00e9marrage */ }
+}
+
 async function userLogin(create) {
   const name = $('in-user-id').value.trim();
   const pass = $('in-user-pass').value;
@@ -4413,29 +4468,50 @@ async function userLogin(create) {
   if (!slug) { st.textContent = 'Identifiant invalide (lettres et chiffres uniquement).'; return; }
   st.textContent = 'V\u00e9rification\u2026';
   try {
-    if (!ghCfg().token) {
-      st.textContent = 'Sauvegarde GitHub non configur\u00e9e \u2014 cr\u00e9ez un compte depuis l\u2019appareil de l\u2019administrateur.';
-      toast('Comptes indisponibles sur cette installation : jeton administrateur absent de l\u2019APK. Installez l\u2019APK construit apr\u00e8s la cr\u00e9ation du secret ADMIN_GH_TOKEN.', 6000);
-      return;
+    let users = [];
+    let remoteOk = false;
+    if (ghCfg().token) {
+      try { users = await fetchUserIndex(); remoteOk = true; } catch (e) { remoteOk = false; }
     }
-    const users = await fetchUserIndex();
-    const rec = users.find(x => (x.slug || x.id) === slug);
+    const local = localUsers();
+    const rec = users.find(x => (x.slug || x.id) === slug) || local.find(x => x.slug === slug) || null;
     let userId = slug;
     if (create) {
       if (rec) { st.textContent = 'Ce compte existe d\u00e9j\u00e0 \u2014 utilisez Se connecter.'; return; }
-      userId = nextUserId(users);
+      userId = nextUserId(users.concat(local));
       const salt = slug + ':' + Math.random().toString(36).slice(2);
       const h = await userHash(salt, pass);
-      users.push({ id: userId, name, slug, salt, hash: h });
-      await putUserIndex(users);
+      const record = { id: userId, name, slug, salt, hash: h, synced: false };
+      local.push(record);
+      saveLocalUsers(local);
+      if (remoteOk) {
+        try {
+          users.push({ id: userId, name, slug, salt, hash: h });
+          await putUserIndex(users);
+          record.synced = true;
+          saveLocalUsers(local);
+          saveUserBase().catch(() => { /* synchronisation plus tard */ });
+        } catch (e) {
+          toast('Compte cr\u00e9\u00e9 sur cet appareil \u2014 synchronisation en ligne d\u00e8s que possible.', 5000);
+        }
+      } else {
+        toast('Compte cr\u00e9\u00e9 sur cet appareil \u2014 il sera synchronis\u00e9 en ligne d\u00e8s qu\u2019une sauvegarde sera disponible.', 5000);
+      }
     } else {
       if (!rec) { st.textContent = 'Compte inconnu \u2014 cr\u00e9ez-le d\u2019abord avec Cr\u00e9er un compte.'; return; }
       userId = rec.id;
       const h = await userHash(rec.salt, pass);
       if (h !== rec.hash) { st.textContent = 'Mot de passe incorrect.'; return; }
     }
-    const base = await loadUserBase(userId);
-    db = base;
+    await snapshotCurrentBase();
+    let base = null;
+    if (remoteOk) { try { base = await loadUserBase(userId); } catch (e) { base = null; } }
+    if (!base || !Array.isArray(base.authors) || !base.authors.length) {
+      base = null;
+      try { base = await idbGet(localBaseKey(userId)); } catch (e) { base = null; }
+    }
+    if (create && !base) base = (db && Array.isArray(db.authors)) ? db : { authors: [] };
+    db = base || { authors: [] };
     localStorage.setItem('poesie_xxe_user', JSON.stringify({ id: userId, name }));
     save();
     renderLibrary();
@@ -4524,6 +4600,7 @@ async function autoRepairWorks() {
   renderUserBadge();
   try { const lm = $('btn-light-mode'); if (lm && lightMode()) lm.innerHTML = '\uD83D\uDCAD Mode consultation : ACTIF (relancez l\u2019app pour un d\u00e9marrage all\u00e9g\u00e9) \u2014 toucher pour d\u00e9sactiver'; } catch (e) { /* bouton absent */ }
   await initBatteryWatch();
+  try { await syncPendingAccounts(); } catch (e) { /* r\u00e9essai au prochain d\u00e9marrage */ }
   if (!currentUser()) $('login-gate').style.display = 'block';
   if (lightMode()) {
     toast('Mode consultation \u2014 travaux automatiques en pause. Recherche manuelle et sauvegarde restent disponibles.', 4500);
