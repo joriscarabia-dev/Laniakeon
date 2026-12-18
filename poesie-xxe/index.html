@@ -213,6 +213,7 @@
   <h1>Poètes du XX<sup>e</sup></h1>
   <span class="count" id="header-count"></span>
   <span id="app-version" style="font-size:11px;color:var(--ink-dim);font-style:italic;margin-left:auto"></span>
+  <span id="user-badge" style="display:none;font-size:11px;color:var(--ink-dim);cursor:pointer;margin-left:8px"></span>
 </header>
 
 <main>
@@ -231,11 +232,6 @@
         </div>
       </div>
       <button class="btn" style="width:100%;margin-top:12px" id="btn-add">Ajouter à ma base</button>
-      <label class="fl" for="in-notice" style="margin-top:12px">…ou coller une notice d'autorité — VIAF, BnF, ISNI, LoC, GND ou Wikipédia</label>
-      <div class="row">
-        <input type="text" id="in-notice" placeholder="https://viaf.org/viaf/29537984" autocomplete="off">
-        <button class="btn secondary" id="btn-notice" style="flex:0 0 auto">Ajouter</button>
-      </div>
     </div>
 
     <h2 class="sub">Ma base d'auteurs</h2>
@@ -253,12 +249,20 @@
         <option value="lastname">Nom de famille</option>
         <option value="alpha">Prénom (A → Z)</option>
         <option value="date">Par date</option>
+        <option value="quality">Fiches les plus compl\u00e8tes</option>
+      </select>
+      <select id="in-own" style="flex:0 0 auto;width:auto;font-size:14px">
+        <option value="all">Toutes les fiches</option>
+        <option value="owned">Avec \u0153uvres poss\u00e9d\u00e9es</option>
+        <option value="no">Sans \u0153uvre poss\u00e9d\u00e9e</option>
       </select>
     </div>
     <div class="btn-col" style="margin:0 0 10px">
       <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
       <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
       <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
+      <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
+      <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
     </div>
     <div id="author-list"></div>
     <div id="alpha-rail" class="hidden"></div>
@@ -301,12 +305,7 @@
       <label class="fl" for="in-category">Source de découverte</label>
       <select id="in-category">
         <optgroup label="Wikipédia & Wikidata">
-          <option value="wikidata:french-nat">Wikidata — poètes de nationalité française, même sans article — continu</option>
-          <option value="wikidata:continuous">Wikidata — poètes de langue française, même sans article — continu</option>
-          <option value="wikidata:arabic">Wikidata — poètes de langue arabe, même sans article — continu</option>
-          <option value="wikidata:francophonie">Wikidata — francophonie élargie (Belgique, Suisse, Canada, Maghreb…) — continu</option>
-          <option value="wikidata:poetesses">Wikidata — poétesses du monde, même sans article — continu</option>
-          <option value="wikidata:afrique">Wikidata — Afrique &amp; Caraïbes francophones — continu</option>
+          <option value="wikidata:tout">Wikidata — toutes les pistes réunies (France, langue FR, arabe, francophonie, poétesses, Afrique &amp; Caraïbes) — continu</option>
         </optgroup>
         <optgroup label="Bibliothèques & catalogues d'autorité">
           <option value="bnf:continuous">BnF — notices de poètes, rares et inconnus compris — continu</option>
@@ -378,6 +377,7 @@
 
   <section class="view" id="view-credit">
     <div class="card" style="text-align:center;padding:24px 16px">
+      <button class="btn secondary small" id="btn-credit-back" style="margin-bottom:14px">← Retour</button>
       <div style="font-size:34px">✒︎</div>
       <h2 class="sub" style="margin:6px 0 2px">Poètes du XX<sup>e</sup> siècle</h2>
       <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span><div id="credit-date" style="font-size:12px;color:var(--ink-dim);margin-top:6px"></div></div>
@@ -401,12 +401,27 @@
   <div id="detail-body"></div>
 </div>
 
+<div id="login-gate" style="display:none;position:fixed;inset:0;z-index:1000;background:#141021;padding:24px;overflow:auto">
+  <div class="card" style="max-width:420px;margin:40px auto">
+    <h2 class="sub" style="margin:4px 0 12px">Connexion</h2>
+    <label class="fl" for="in-user-id">Identifiant</label>
+    <input type="text" id="in-user-id" placeholder="prenom.nom" autocomplete="off">
+    <label class="fl" for="in-user-pass" style="margin-top:10px">Mot de passe</label>
+    <input type="password" id="in-user-pass" autocomplete="off">
+    <div class="btn-col" style="margin-top:14px">
+      <button class="btn" id="btn-user-login">Se connecter</button>
+      <button class="btn secondary" id="btn-user-create">Créer un compte</button>
+    </div>
+    <div id="login-status" style="font-size:12px;color:var(--ink-dim);margin-top:10px"></div>
+    <div style="font-size:12px;color:var(--ink-dim);margin-top:8px"><a href="#" id="btn-user-skip" style="color:var(--ink-dim)">Continuer sans compte (mode invité)</a></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <nav class="tabs">
   <button class="active" data-tab="library"><span class="ic">✒︎</span>Bibliothèque</button>
   <button data-tab="discover" id="tab-discover"><span class="ic">✦</span>Découvrir<span class="badge hidden" id="tab-badge">0</span></button>
-  <button data-tab="credit"><span class="ic">♥</span>Crédit</button>
 </nav>
 
 <script>
@@ -415,11 +430,12 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v46';
+const APP_VERSION = 'v49';
+window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
-try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
+try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
 try {
-  document.getElementById('credit-version').textContent = 'version ' + APP_VERSION;
+  document.getElementById('credit-version').textContent = APP_VERSION;
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
   document.getElementById('credit-year').textContent = String(new Date().getFullYear());
 } catch (e) { /* onglet absent */ }
@@ -560,6 +576,15 @@ function datesLabel(a) {
   return (a.birth || '?') + ' – ' + (a.death || '?');
 }
 function libraryAuthors() { return db.authors.filter(a => a.status === 'library'); }
+
+function authorCompleteness(a) {
+  let sc = 0;
+  if (a.bio || a.description) sc += 2;
+  if ((a.works || []).length) sc += 2;
+  if (a.natQid) sc += 1;
+  if (a.birth) sc += 1;
+  return sc;
+}
 function pendingAuthors() { return db.authors.filter(a => a.status === 'pending'); }
 function findExisting(name) {
   const n = name.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -583,6 +608,8 @@ function switchTab(name) {
   document.querySelectorAll('section.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   main.scrollTo({ top: 0 });
 }
+$('btn-credit-back').addEventListener('click', () => switchTab('library'));
+
 const main = document.querySelector('main');
 document.querySelectorAll('nav.tabs button').forEach(b =>
   b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -702,12 +729,22 @@ function renderLibrary() {
   const authors = lib
     .filter(a => matchWords(normSearch(displayName(a) + ' ' + authorName(a) + ' ' + (a.nameLatin || '')), filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
+    .filter(a => {
+      const ownSel = ($('in-own') || {}).value || 'all';
+      if (ownSel === 'owned') return (a.owned || []).length > 0;
+      if (ownSel === 'no') return !(a.owned || []).length;
+      return true;
+    })
     .sort((a, b) => {
       if (sortMode === 'date') {
         const ba = parseInt(a.birth, 10) || 9999, bb = parseInt(b.birth, 10) || 9999;
         if (ba !== bb) return ba - bb;
       }
       if (sortMode === 'alpha') return authorName(a).localeCompare(authorName(b), 'fr');
+      if (sortMode === 'quality') {
+        const qa = authorCompleteness(a), qb = authorCompleteness(b);
+        if (qa !== qb) return qb - qa;
+      }
       const ka = familyKey(a), kb = familyKey(b);
       return ka.localeCompare(kb, 'fr') || authorName(a).localeCompare(authorName(b), 'fr');
     });
@@ -737,6 +774,7 @@ function renderLibrary() {
           (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
+          ((a.owned && a.owned.length ? 6 : authorCompleteness(a)) < 4 ? '<span class="tag" title="Compl\u00e9tude de la fiche (bio, \u0153uvres, nationalit\u00e9, dates)">' + authorCompleteness(a) + '/6</span>' : '') +
         '</div>' +
       '</div>';
   }
@@ -906,20 +944,6 @@ async function addFromNotice(raw) {
   toast('« ' + name + ' » ajout\u00e9 depuis la notice — enrichissement en cours.');
 }
 
-$('btn-notice').addEventListener('click', async () => {
-  const raw = $('in-notice').value.trim();
-  if (!raw) return;
-  const btn = $('btn-notice');
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Recherche…';
-  try { await addFromNotice(raw); }
-  finally {
-    btn.disabled = false;
-    btn.innerHTML = 'Ajouter';
-  }
-});
-$('in-notice').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-notice').click(); });
-
 $('in-filter').addEventListener('input', () => { libShown = LIB_PAGE; renderLibrary(); });
 try { const savedSort = localStorage.getItem('poesie_xxe_sort'); if (savedSort) $('in-sort').value = savedSort; } catch (e) { /* défaut */ }
 $('in-sort').addEventListener('change', () => {
@@ -927,6 +951,59 @@ $('in-sort').addEventListener('change', () => {
   libShown = LIB_PAGE; renderLibrary();
 });
 $('in-lang').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+$('in-own').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+
+$('btn-light-mode').addEventListener('click', toggleLightMode);
+
+$('btn-download-shared').addEventListener('click', async () => {
+  const btn = $('btn-download-shared');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> T\u00e9l\u00e9chargement\u2026';
+  try {
+    await downloadSharedBase();
+  } catch (err) {
+    toast('Erreur de t\u00e9l\u00e9chargement : ' + err.message, 4500);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '\u21e9 T\u00e9l\u00e9charger la base compl\u00e8te (partag\u00e9e)';
+  }
+});
+
+async function downloadSharedBase() {
+  const c = ghCfg();
+  const u = currentUser();
+  if (!c.token) { toast('Sauvegarde GitHub non configur\u00e9e.'); return; }
+  toast('T\u00e9l\u00e9chargement de la base partag\u00e9e\u2026');
+  const j = JSON.parse(await ghRawFile(c.path));
+  if (!j || !Array.isArray(j.authors)) throw new Error('fichier de base illisible');
+  const byKey = new Map(db.authors.map(a => [normNameKey(authorName(a)), a]));
+  let added = 0, filled = 0;
+  for (const raw of j.authors) {
+    const k = normNameKey(authorName(raw));
+    if (!k || tombstones.has(k)) continue;
+    const local = byKey.get(k);
+    if (local) {
+      if (!(local.bio || '').length && raw.bio) { local.bio = raw.bio; filled++; }
+      if (!(local.works || []).length && (raw.works || []).length) { local.works = raw.works; local.workYears = raw.workYears || {}; filled++; }
+      if (!local.natQid && raw.natQid) { local.natQid = raw.natQid; filled++; }
+      if (!local.wikidataId && raw.wikidataId) local.wikidataId = raw.wikidataId;
+      if (!local.birth && raw.birth) local.birth = raw.birth;
+      if (!local.death && raw.death) local.death = raw.death;
+      if (!local.imageUrl && raw.imageUrl) local.imageUrl = raw.imageUrl;
+      local.owned = local.owned || [];
+      continue;
+    }
+    const copy = Object.assign({}, raw, { id: uid(), status: 'library', addedAt: Date.now(), owned: [] });
+    db.authors.push(copy);
+    byKey.set(k, copy);
+    added++;
+  }
+  save();
+  renderLibrary();
+  updatePendingBadge();
+  toast('Base partag\u00e9e fusionn\u00e9e : +' + added + ' auteur(s), ' + filled + ' fiche(s) compl\u00e9t\u00e9e(s). Vos \u0153uvres poss\u00e9d\u00e9es sont conserv\u00e9es.', 6000);
+}
 $('author-list').addEventListener('click', e => {
   const card = e.target.closest('[data-author-id]');
   if (card) openDetail(card.getAttribute('data-author-id'));
@@ -1146,7 +1223,7 @@ function ghCfg() {
   return {
     repo: (localStorage.getItem('poesie_xxe_gh_repo') || 'joriscarabia-dev/Laniakeon').trim(),
     path: (localStorage.getItem('poesie_xxe_gh_path') || 'poesie-xxe/data/base.json').trim(),
-    token: (ghTokenMem || localStorage.getItem('poesie_xxe_gh_token') || '').trim()
+    token: (ghTokenMem || localStorage.getItem('poesie_xxe_gh_token') || (window.__ADMIN_CFG__ && window.__ADMIN_CFG__.token) || '').trim()
   };
 }
 
@@ -1186,6 +1263,15 @@ function ghLock() {
 
 async function ghUnlock() {
   const stored = localStorage.getItem('poesie_xxe_gh_pin');
+  if (!stored && window.__ADMIN_CFG__ && window.__ADMIN_CFG__.token && !localStorage.getItem('poesie_xxe_gh_tok_enc')) {
+    ghTokenMem = window.__ADMIN_CFG__.token;
+    $('gh-card').style.display = '';
+    $('btn-gh-unlock').classList.add('hidden');
+    $('in-gh-token').placeholder = 'jeton int\u00e9gr\u00e9 \u00e0 l\u2019application \u2014 rien \u00e0 saisir';
+    ghInitInputs();
+    ghStatus('Sauvegarde pr\u00eate \u2014 configuration int\u00e9gr\u00e9e \u00e0 l\u2019application, aucun code \u00e0 saisir.');
+    return;
+  }
   const pin = prompt(stored
     ? 'Code de sauvegarde de l\u2019administrateur :'
     : 'Premi\u00e8re utilisation \u2014 choisissez un code de sauvegarde (4 caract\u00e8res minimum). Il prot\u00e9gera l\u2019acc\u00e8s \u00e0 l\u2019\u00e9criture sur GitHub :');
@@ -1300,6 +1386,7 @@ function b64ToUtf8(b64) {
 let ghPushBusy = false;
 async function ghSaveToGitHub(silent) {
   const c = ghCfg();
+  c.path = saveTargetPath();
   if (!c.token || ghPushBusy) return false;
   ghPushBusy = true;
   const btn = $('btn-gh-save');
@@ -1417,6 +1504,8 @@ function rememberTombstone(name) {
 }
 
 async function autoSyncFromGitHub(verbose) {
+  const su = currentUser();
+  if (su && su.id && su.id !== 'admin') return;
   const c = ghCfg();
   try {
     const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main',
@@ -2998,7 +3087,45 @@ async function bnfStepOnce(state) {
   return { label, added, ratio };
 }
 
-function sleep(ms) { return bgSleep(ms); }
+const batteryState = { level: 1, charging: true };
+
+async function initBatteryWatch() {
+  try {
+    if (!navigator.getBattery) return;
+    const b = await navigator.getBattery();
+    const upd = () => { batteryState.level = b.level; batteryState.charging = b.charging; };
+    upd();
+    b.addEventListener('levelchange', upd);
+    b.addEventListener('chargingchange', upd);
+  } catch (e) { /* API indisponible */ }
+}
+
+function batteryPause() {
+  return !batteryState.charging && batteryState.level <= 0.2;
+}
+
+function lightMode() {
+  try { return localStorage.getItem('poesie_xxe_light') === '1'; } catch (e) { return false; }
+}
+
+function toggleLightMode() {
+  const on = !lightMode();
+  try { localStorage.setItem('poesie_xxe_light', on ? '1' : '0'); } catch (e) { /* stockage plein */ }
+  const btn = $('btn-light-mode');
+  if (btn) btn.innerHTML = on
+    ? '\uD83D\uDCAD Mode consultation : ACTIF (relancez l\u2019app pour un d\u00e9marrage all\u00e9g\u00e9) \u2014 toucher pour d\u00e9sactiver'
+    : '\uD83D\uDCAD Mode consultation : inactif \u2014 toucher pour all\u00e9ger l\u2019app';
+  toast(on
+    ? 'Mode consultation activ\u00e9 \u2014 plus de travail automatique en arri\u00e8re-plan, recherche de donn\u00e9es la batterie au-dessus de 20 %.'
+    : 'Mode consultation d\u00e9sactiv\u00e9 \u2014 les travaux automatiques reprennent.', 4500);
+}
+
+async function sleep(ms) {
+  if (ms >= 1000 && batteryPause()) {
+    while (batteryPause()) await bgSleep(60000);
+  }
+  return bgSleep(ms);
+}
 const bgSleeps = [];
 let bgKeepActive = false;
 function bgSleep(ms) {
@@ -3412,6 +3539,23 @@ async function runDiscoverWikidataAfrique() {
   await runWikidataYearLoop(wdAfriqueCfg());
 }
 
+function wdToutCfg() {
+  const all = [wdFrenchNatCfg(), wdContinuousCfg(), wdArabicCfg(), wdFrancophonieCfg(), wdPoetessesCfg(), wdAfriqueCfg()];
+  return {
+    pointerKey: 'poesie_xxe_wd_tout_year',
+    first: WD_FIRST_YEAR,
+    last: WD_LAST_YEAR,
+    extras: {},
+    sources: all.reduce((acc, c) => acc.concat(c.sources), []),
+    progress: (y, total) =>
+      'Wikidata (toutes pistes) : ' + total + ' po\u00e8te(s) n\u00e9(s) en ' + y + ' \u2014 ' + discover.found + ' suggestion(s) nouvelle(s)'
+  };
+}
+
+async function runDiscoverWikidataTout() {
+  await runWikidataYearLoop(wdToutCfg());
+}
+
 let wakeLock = null;
 async function requestWakeLock() {
   try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* non supporté (iOS) */ }
@@ -3488,7 +3632,8 @@ function resumeLabel(category) {
     'gnd:continuous': 'GND — catalogue allemand',
     'wikidata:poetesses': 'Wikidata — poétesses du monde',
     'wikidata:afrique': 'Wikidata — Afrique & Caraïbes francophones',
-    'ol:continuous': 'Open Library — catalogue mondial'
+    'ol:continuous': 'Open Library — catalogue mondial',
+    'wikidata:tout': 'Wikidata & Wikip\u00e9dia — toutes pistes'
   };
   return labels[category] || String(category || '').replace(/^Catégorie:/, '');
 }
@@ -3555,6 +3700,10 @@ async function runDiscover(forceCategory) {
     }
     if (category === 'ol:continuous') {
       await runDiscoverOpenLibrary();
+      return;
+    }
+    if (category === 'wikidata:tout') {
+      await runDiscoverWikidataTout();
       return;
     }
     setDiscoverProgress('Consultation de « ' + category.replace(/^Catégorie:/, '') + ' »…', 0);
@@ -3684,36 +3833,21 @@ async function runAutoPilot() {
       }
       if (discover.stop) break;
       try {
-        if (rot % 9 === 0) {
+        if (rot % 4 === 0) {
           const state = bnfLoadState();
           const r = await bnfStepOnce(state);
           localStorage.setItem('poesie_xxe_bnf', JSON.stringify(state));
           save();
           renderSuggestions();
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
-        } else if (rot % 9 === 1) {
-          const r = await wikidataYearStep(wdFrenchNatCfg());
-          setDiscoverProgress('Auto-pilote — Wikidata nationalité française, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 9 === 2) {
-          const r = await wikidataYearStep(wdArabicCfg());
-          setDiscoverProgress('Auto-pilote — Wikidata langue arabe, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 9 === 3) {
-          const r = await wikidataYearStep(wdContinuousCfg());
-          setDiscoverProgress('Auto-pilote — Wikidata article FR, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 9 === 4) {
-          const r = await wikidataYearStep(wdFrancophonieCfg());
-          setDiscoverProgress('Auto-pilote — Wikidata francophonie élargie, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 9 === 5) {
+        } else if (rot % 4 === 1) {
+          const r = await wikidataYearStep(wdToutCfg());
+          setDiscoverProgress('Auto-pilote — Wikidata toutes pistes, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
+        } else if (rot % 4 === 2) {
           const gs = gndLoadState();
           const r = await gndStepOnce(gs);
           localStorage.setItem('poesie_xxe_gnd', JSON.stringify(gs));
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
-        } else if (rot % 9 === 6) {
-          const r = await wikidataYearStep(wdPoetessesCfg());
-          setDiscoverProgress('Auto-pilote — Wikidata poétesses, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 9 === 7) {
-          const r = await wikidataYearStep(wdAfriqueCfg());
-          setDiscoverProgress('Auto-pilote — Wikidata Afrique & Caraïbes, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
         } else {
           let os = null;
           try { os = JSON.parse(localStorage.getItem('poesie_xxe_ol') || 'null') || { offset: 0 }; } catch (e2) { os = { offset: 0 }; }
@@ -3986,6 +4120,200 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   });
 }
 
+/* ================= Comptes utilisateurs (un fichier de base par user) ================= */
+
+const USER_INDEX_PATH = 'poesie-xxe/data/users/index.json';
+
+function userSlug(name) {
+  return normSearch(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+}
+
+function userPath(id) {
+  return 'poesie-xxe/data/users/' + id + '.json';
+}
+
+function nextUserId(users) {
+  let max = 0;
+  for (const x of users) {
+    const m = /^u(\d+)$/.exec(x.id || '');
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return 'u' + String(max + 1).padStart(3, '0');
+}
+
+function currentUser() {
+  try { return JSON.parse(localStorage.getItem('poesie_xxe_user') || 'null'); } catch (e) { return null; }
+}
+
+function saveTargetPath() {
+  const u = currentUser();
+  if (u && u.id && u.id !== 'admin') return userPath(u.id);
+  return ghCfg().path;
+}
+
+function renderUserBadge() {
+  const el = $('user-badge');
+  if (!el) return;
+  const u = currentUser();
+  if (u && u.id) {
+    el.textContent = '\uD83D\uDC64 ' + u.name + (/^u\d+$/.test(u.id) ? ' (' + u.id + ')' : '') + ' \u2014 quitter';
+    el.style.display = '';
+    el.onclick = () => {
+      if (!confirm('Quitter le compte ' + u.name + ' ? La prochaine connexion retrouvera votre base.')) return;
+      localStorage.removeItem('poesie_xxe_user');
+      location.reload();
+    };
+    const isUser = u.id !== 'admin';
+    const dl = $('btn-download-shared');
+    if (dl) dl.style.display = isUser ? '' : 'none';
+    const sync = $('btn-sync-gh');
+    if (sync) sync.style.display = isUser ? 'none' : '';
+  } else {
+    el.style.display = 'none';
+    el.onclick = null;
+    const dl = $('btn-download-shared');
+    if (dl) dl.style.display = 'none';
+    const sync = $('btn-sync-gh');
+    if (sync) sync.style.display = '';
+  }
+}
+
+async function ghRawFile(path) {
+  const c = ghCfg();
+  const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + path,
+    { headers: Object.assign({ Accept: 'application/vnd.github.raw' }, ghHeaders()) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.text();
+}
+
+async function userHash(salt, pass) {
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pass));
+  return Array.from(new Uint8Array(raw)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function fetchUserIndex() {
+  try {
+    const j = JSON.parse(await ghRawFile(USER_INDEX_PATH));
+    return Array.isArray(j.users) ? j.users : [];
+  } catch (e) { return []; }
+}
+
+async function putUserIndex(users) {
+  const c = ghCfg();
+  const url = 'https://api.github.com/repos/' + c.repo + '/contents/' + USER_INDEX_PATH;
+  let sha = null;
+  try {
+    const meta = await fetch(url, { headers: ghHeaders() });
+    if (meta.ok) sha = (await meta.json()).sha;
+  } catch (e) { /* fichier absent */ }
+    const payload = { message: 'Comptes utilisateurs — mise \u00e0 jour', content: utf8ToB64(JSON.stringify({ users })) };
+    if (sha) payload.sha = sha;
+    const res = await fetch(url, { method: 'PUT',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders()),
+      body: JSON.stringify(payload) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+}
+
+async function loadUserBase(id) {
+  try {
+    const j = JSON.parse(await ghRawFile(userPath(id)));
+    if (j && Array.isArray(j.authors)) return j;
+  } catch (e) { /* fichier absent */ }
+  return { authors: [] };
+}
+
+async function saveUserBase() {
+  const u = currentUser();
+  if (!u || u.id === 'admin') return false;
+  const c = ghCfg();
+  const url = 'https://api.github.com/repos/' + c.repo + '/contents/' + userPath(u.id);
+  let sha = null;
+  try {
+    const meta = await fetch(url, { headers: ghHeaders() });
+    if (meta.ok) sha = (await meta.json()).sha;
+  } catch (e) { /* fichier absent */ }
+  const payload = { message: 'Base de ' + u.name + ' \u2014 ' + db.authors.length + ' auteur(s)', content: utf8ToB64(JSON.stringify(db)) };
+  if (sha) payload.sha = sha;
+  const res = await fetch(url, { method: 'PUT',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders()),
+    body: JSON.stringify(payload) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return true;
+}
+
+async function userLogin(create) {
+  const name = $('in-user-id').value.trim();
+  const pass = $('in-user-pass').value;
+  const st = $('login-status');
+  if (!name || !pass) { st.textContent = 'Identifiant et mot de passe requis.'; return; }
+  if (name.length < 3 || pass.length < 4) { st.textContent = 'Identifiant : 3 caract\u00e8res min. Mot de passe : 4 caract\u00e8res min.'; return; }
+  const slug = userSlug(name);
+  if (!slug) { st.textContent = 'Identifiant invalide (lettres et chiffres uniquement).'; return; }
+  st.textContent = 'V\u00e9rification\u2026';
+  try {
+    if (!ghCfg().token) { st.textContent = 'Sauvegarde GitHub non configur\u00e9e \u2014 cr\u00e9ez un compte depuis l\u2019appareil de l\u2019administrateur.'; return; }
+    const users = await fetchUserIndex();
+    const rec = users.find(x => (x.slug || x.id) === slug);
+    let userId = slug;
+    if (create) {
+      if (rec) { st.textContent = 'Ce compte existe d\u00e9j\u00e0 \u2014 utilisez Se connecter.'; return; }
+      userId = nextUserId(users);
+      const salt = slug + ':' + Math.random().toString(36).slice(2);
+      const h = await userHash(salt, pass);
+      users.push({ id: userId, name, slug, salt, hash: h });
+      await putUserIndex(users);
+    } else {
+      if (!rec) { st.textContent = 'Compte inconnu \u2014 cr\u00e9ez-le d\u2019abord avec Cr\u00e9er un compte.'; return; }
+      userId = rec.id;
+      const h = await userHash(rec.salt, pass);
+      if (h !== rec.hash) { st.textContent = 'Mot de passe incorrect.'; return; }
+    }
+    const base = await loadUserBase(userId);
+    db = base;
+    localStorage.setItem('poesie_xxe_user', JSON.stringify({ id: userId, name }));
+    save();
+    renderLibrary();
+    renderSuggestions();
+    updatePendingBadge();
+    renderUserBadge();
+    $('login-gate').style.display = 'none';
+    toast('Bienvenue ' + name + (create && /^u\d+$/.test(userId) ? ' \u2014 votre num\u00e9ro : ' + userId : '') + ' \u2014 base charg\u00e9e (' + db.authors.length + ' auteur(s)).');
+  } catch (err) {
+    st.textContent = 'Erreur : ' + err.message;
+  }
+}
+
+$('btn-user-login').addEventListener('click', () => userLogin(false));
+$('btn-user-create').addEventListener('click', () => userLogin(true));
+$('in-user-pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-user-login').click(); });
+$('btn-user-skip').addEventListener('click', e => { e.preventDefault(); $('login-gate').style.display = 'none'; });
+
+/* ================= Drapeaux de nationalité : rattrapage automatique ================= */
+
+async function backfillNatQids() {
+  const targets = libraryAuthors().filter(a => a.wikidataId && !a.natQid);
+  if (!targets.length) return;
+  let done = 0;
+  for (let i = 0; i < targets.length; i += 50) {
+    const slice = targets.slice(i, i + 50);
+    try {
+      const ents = await wbGetEntities(slice.map(a => a.wikidataId), 'claims');
+      for (const a of slice) {
+        const cl = ents[a.wikidataId] && ents[a.wikidataId].claims && ents[a.wikidataId].claims.P27;
+        if (cl && cl.length) {
+          const best = cl.find(x => x.rank === 'preferred') || cl[0];
+          const q = best && best.mainsnak && best.mainsnak.datavalue && best.mainsnak.datavalue.value && best.mainsnak.datavalue.value.id;
+          if (q) { a.natQid = q; done++; }
+        }
+      }
+    } catch (e) { break; }
+    save();
+    renderLibrary();
+    await sleep(300);
+  }
+  if (done) toast('Drapeaux de nationalit\u00e9 ajout\u00e9s : ' + done + ' fiche(s).', 4500);
+}
+
 async function autoRepairWorks() {
   const MARK = 'poesie_xxe_auto_repair_v';
   try { if (localStorage.getItem(MARK) === APP_VERSION) return; } catch (e) { /* stockage indisponible */ }
@@ -4002,8 +4330,17 @@ async function autoRepairWorks() {
   renderLibrary();
   renderSuggestions();
   ghInitInputs();
-  await autoSyncFromGitHub();
-  await autoRepairWorks();
+  renderUserBadge();
+  try { const lm = $('btn-light-mode'); if (lm && lightMode()) lm.innerHTML = '\uD83D\uDCAD Mode consultation : ACTIF (relancez l\u2019app pour un d\u00e9marrage all\u00e9g\u00e9) \u2014 toucher pour d\u00e9sactiver'; } catch (e) { /* bouton absent */ }
+  await initBatteryWatch();
+  if (!currentUser()) $('login-gate').style.display = 'block';
+  if (lightMode()) {
+    toast('Mode consultation \u2014 travaux automatiques en pause. Recherche manuelle et sauvegarde restent disponibles.', 4500);
+  } else {
+    await autoSyncFromGitHub();
+    await backfillNatQids();
+    await autoRepairWorks();
+  }
   try { const p = bgPlugin(); if (p) p.requestNotifications(); } catch (e) { /* navigateur */ }
   (function () {
     const r = savedRun();
