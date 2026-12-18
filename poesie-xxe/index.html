@@ -415,7 +415,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v42';
+const APP_VERSION = 'v43';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -1961,33 +1961,47 @@ async function bnfAuthorWorks(ark) {
   return out;
 }
 
-async function bnfCatalogueVerdicts(name) {
+async function bnfCatalogue(name) {
   const url = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&recordSchema=intermarcxchange' +
     '&maximumRecords=150&query=' + encodeURIComponent('bib.author all "' + name + '"');
   const res = await fetch(url);
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const xml = await res.text();
   const info = {};
+  const works = [];
+  const seenW = new Set();
   const recs = xml.match(/<mxc:record[\s\S]*?<\/mxc:record>/g) || [];
   for (const r of recs) {
     const t = r.match(/tag="245"[\s\S]*?code="a">([^<]*)/);
     const f009 = r.match(/tag="009">([^<]*)/);
     if (!t || !f009) continue;
     const v009 = f009[1];
-    const k = normWorkKey(wikiWorkTitle(t[1]));
-    if (!k) continue;
     const dt = v009[0] || ' ';
     const g16 = v009.length > 16 ? v009[16] : ' ';
+    const rawTitle = wikiWorkTitle(t[1]);
+    const k = normWorkKey(rawTitle);
+    if (!k) continue;
     const o = info[k] || (info[k] = { text: false, poetic: false, nontext: false });
     if (g16 === 'p') o.poetic = true;
     if (dt === 'a') o.text = true; else o.nontext = true;
+    if (seenW.has(k)) continue;
+    seenW.add(k);
+    let year = null;
+    const f260 = r.match(/tag="260"[\s\S]*?<\/mxc:datafield>/);
+    if (f260) year = rawYear(f260[0]);
+    works.push({
+      title: rawTitle,
+      year,
+      verdict: g16 === 'p' ? 'poetic' : (dt === 'a' ? 'neutral' : 'prose'),
+      source: 'bnf'
+    });
   }
   const verdicts = {};
   for (const [k, o] of Object.entries(info)) {
     if (o.poetic) verdicts[k] = 'poetic';
     else if (o.nontext && !o.text) verdicts[k] = 'prose';
   }
-  return verdicts;
+  return { verdicts, works };
 }
 
 async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
@@ -2171,7 +2185,7 @@ async function recomputeWorks(a, opts) {
   if (a.wikidataId && !stopping()) tasks.push(['wd', wikidataAuthorWorks(a.wikidataId)]);
   if (a.bnfArk && !stopping()) tasks.push(['bnf', withTimeout(bnfAuthorWorks(a.bnfArk), 25000)]);
   if (wikiTitle && !stopping()) tasks.push(['article', withTimeout(wikiWorksFromArticle(wikiTitle, lang, workItems.map(w => w.title), poetryOnly), 25000)]);
-  if (poetryOnly && !stopping()) tasks.push(['cat', withTimeout(bnfCatalogueVerdicts(authorName(a)), 20000)]);
+  if (!stopping()) tasks.push(['cat', withTimeout(bnfCatalogue(authorName(a)), 25000)]);
   let srcOk = 0, srcFail = 0;
   let catVerdicts = null;
   const rwResults = await Promise.allSettled(tasks.map(t => t[1]));
@@ -2179,7 +2193,10 @@ async function recomputeWorks(a, opts) {
     const tag = tasks[ti][0];
     const r = rwResults[ti];
     if (tag === 'cat') {
-      if (r.status === 'fulfilled' && r.value) catVerdicts = r.value;
+      if (r.status === 'fulfilled' && r.value) {
+        catVerdicts = r.value.verdicts;
+        if (r.value.works && r.value.works.length) { workItems = workItems.concat(r.value.works); srcOk++; }
+      }
     } else if (tag === 'wd' || tag === 'bnf') {
       if (r.status === 'fulfilled') { workItems = workItems.concat(r.value); srcOk++; }
       else srcFail++;
