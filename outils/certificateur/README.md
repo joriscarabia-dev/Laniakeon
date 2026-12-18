@@ -46,7 +46,13 @@ lancement, barre de progression, compteurs en direct (œuvres certifiées,
 retirées, à vérifier ; auteurs validés, suspects, sans source) et journal
 complet. En fin de passage, deux rapports sont téléchargeables : le rapport des
 auteurs (validés / suspects / sans source) et le **détail de chaque œuvre
-traitée** en CSV, ouvrable dans Excel.
+traitée** en CSV, ouvrable dans Excel. Le journal se termine toujours par une
+ligne explicite **« ✅ PASSAGE TERMINÉ »** : quand elle apparaît, tout est fini
+et vous pouvez relancer ou fermer.
+
+Le journal détaille chaque étape en temps réel : enrichissement
+(biographies et drapeaux), audit des auteurs, certification œuvre par œuvre
+(chaque œuvre traitée apparaît avec sa décision et sa source).
 
 ### En ligne de commande
 
@@ -95,8 +101,34 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
 | `--model M` | modèle Ollama à utiliser |
 | `--report <fichier>` | écrit un JSON : auteurs validés / suspects / sans source officielle |
+| `--bio-cap N` | biographies complétées par passage (défaut 300) |
 | `--prune-authors` | retire les fiches d'auteurs non poétiques (hors musique) de la base |
 | `--dry-run` | avec `--push` : calcule tout mais ne publie pas |
+
+## Enrichissement des biographies et des drapeaux (étape 1/4)
+
+Avant la certification, chaque passage **complète les fiches d'auteurs** :
+
+- **Biographies** : une description (2-3 phrases) est récupérée sur Wikipédia
+  (français, puis anglais si absent) pour les auteurs qui n'en ont pas.
+  Les biographies existantes ne sont **jamais** remplacées. Réglable avec
+  `--bio-cap N` (défaut 300 auteurs par passage).
+- **Drapeaux / origines** : nationalités manquantes récupérées sur Wikidata
+  (propriété P27, pays de citoyenneté), par lots de 50. L'APK affiche ensuite
+  le drapeau sur la fiche. Les drapeaux existants ne sont pas touchés.
+
+Cela prépare aussi la recherche : pays et siècles sont ainsi connus pour
+presque tous les auteurs.
+
+## Explorer la base depuis le PC (recherche)
+
+La fenêtre contient un module **« Explorer la base (recherche sur PC) »**, plus
+confortable que le téléphone : recherche par nom ou mots-clés, filtre par
+**pays** (drapeaux) et par **siècle**, pagination, et pour chaque auteur ses
+dates, son siècle, son nombre d'œuvres (dont certifiées), la présence d'une
+bio et ses sources officielles. Les résultats viennent de la base **publiée
+sur `main`** : lancez d'abord un passage avec `--push` (ou « Mettre à jour la
+base ») pour chercher dans la dernière version.
 
 ## Les règles de décision (identiques à l'APK)
 

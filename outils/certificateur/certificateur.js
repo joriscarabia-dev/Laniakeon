@@ -349,6 +349,84 @@ async function certifyAuthor(a, opts) {
   return r;
 }
 
+/* ================= Nationalités (mêmes QID que l'APK) ================= */
+
+const NAT_MAP = {
+  Q142: ['FR', 'France'], Q31: ['BE', 'Belgique'], Q39: ['CH', 'Suisse'], Q16: ['CA', 'Canada'],
+  Q32: ['LU', 'Luxembourg'], Q235: ['MC', 'Monaco'], Q262: ['DZ', 'Alg\u00e9rie'], Q1028: ['MA', 'Maroc'],
+  Q948: ['TN', 'Tunisie'], Q79: ['EG', '\u00c9gypte'], Q822: ['LB', 'Liban'], Q858: ['SY', 'Syrie'],
+  Q796: ['IQ', 'Irak'], Q851: ['SA', 'Arabie saoudite'], Q810: ['JO', 'Jordanie'], Q817: ['KW', 'Kowe\u00eft'],
+  Q846: ['QA', 'Qatar'], Q878: ['AE', '\u00c9mirats arabes unis'], Q884: ['BH', 'Bahre\u00efn'], Q842: ['OM', 'Oman'],
+  Q805: ['YE', 'Y\u00e9men'], Q219060: ['PS', 'Palestine'], Q43: ['TR', 'Turquie'], Q794: ['IR', 'Iran'],
+  Q159: ['RU', 'Russie'], Q218: ['RO', 'Roumanie'], Q219: ['BG', 'Bulgarie'], Q38: ['IT', 'Italie'],
+  Q29: ['ES', 'Espagne'], Q145: ['GB', 'Royaume-Uni'], Q183: ['DE', 'Allemagne'], Q30: ['US', '\u00c9tats-Unis'],
+  Q55: ['NL', 'Pays-Bas'], Q40: ['AT', 'Autriche'], Q28: ['HU', 'Hongrie'], Q36: ['PL', 'Pologne'],
+  Q45: ['PT', 'Portugal'], Q41: ['GR', 'Gr\u00e8ce'], Q212: ['UA', 'Ukraine'], Q230: ['GE', 'G\u00e9orgie'],
+  Q399: ['AM', 'Arm\u00e9nie'], Q227: ['AZ', 'Azerba\u00efdjan'], Q265: ['UZ', 'Ouzb\u00e9kistan'], Q232: ['KZ', 'Kazakhstan'],
+  Q668: ['IN', 'Inde'], Q843: ['PK', 'Pakistan'], Q881: ['VN', 'Vi\u00eat Nam'], Q148: ['CN', 'Chine'],
+  Q17: ['JP', 'Japon'], Q155: ['BR', 'Br\u00e9sil'], Q96: ['MX', 'Mexique'], Q414: ['AR', 'Argentine'],
+  Q298: ['CL', 'Chili'], Q739: ['CO', 'Colombie'], Q790: ['HT', 'Ha\u00efti'], Q1041: ['SN', 'S\u00e9n\u00e9gal'],
+  Q912: ['ML', 'Mali'], Q1008: ['CI', 'C\u00f4te d\u2019Ivoire'], Q1006: ['GN', 'Guin\u00e9e'], Q1009: ['CM', 'Cameroun'],
+  Q1019: ['MG', 'Madagascar'], Q27: ['IE', 'Irlande']
+};
+
+/* ================= Enrichissement : drapeaux (P27) et biographies ================= */
+
+function bioTrim(txt) {
+  const t = String(txt || '').replace(/\s+/g, ' ').trim();
+  if (t.length <= 420) return t;
+  const cut = t.slice(0, 420);
+  const dot = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('.\u00a0'));
+  return (dot > 120 ? cut.slice(0, dot + 1) : cut) + ' […]';
+}
+
+async function enrichAuthors(authors, opts) {
+  const needNat = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.wikidataId);
+  const nNatChunks = [];
+  for (let i = 0; i < needNat.length; i += 50) nNatChunks.push(needNat.slice(i, i + 50));
+  let natAuthors = 0, natFlags = 0;
+  for (const chunk of nNatChunks) {
+    try {
+      const ids = chunk.map(a => a.wikidataId).join('|');
+      const data = await apiJSON('https://www.wikidata.org/w/api.php?action=wbgetentities&ids=' + encodeURIComponent(ids) + '&props=claims&format=json');
+      for (const a of chunk) {
+        const ent = data.entities && data.entities[a.wikidataId];
+        const p27 = ent && ent.claims && ent.claims.P27;
+        if (!p27 || !p27.length) continue;
+        const qids = p27.map(c => c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id).filter(Boolean);
+        if (!qids.length) continue;
+        a.natQid = qids[0];
+        if (qids.length > 1) a.natQids = qids;
+        natAuthors++; natFlags += qids.length;
+      }
+    } catch (e) { process.stderr.write('  drapeaux : service Wikidata indisponible (' + e.message + ') — conserv\u00e9 sans drapeau\n'); break; }
+  }
+  const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, opts.bioCap || 300);
+  let nBio = 0;
+  for (const a of needBio) {
+    const title = (a.wikiTitle || a.fullName || '').trim();
+    if (!title) continue;
+    for (const lang of ['fr', 'en']) {
+      try {
+        const sum = await apiJSON('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_')));
+        if (sum && sum.extract && (!sum.type || sum.type === 'standard')) {
+          a.bio = bioTrim(sum.extract);
+          if (!a.wikiTitle) a.wikiTitle = sum.title;
+          if (!a.wikiUrl && sum.content_urls && sum.content_urls.desktop && sum.content_urls.desktop.page) a.wikiUrl = sum.content_urls.desktop.page;
+          nBio++;
+          break;
+        }
+      } catch (e) { break; }
+    }
+  }
+  if (natAuthors || nBio) {
+    process.stderr.write('  enrichissement : +' + natAuthors + ' auteur(s) avec drapeau(s) (' + natFlags + ' nationalit\u00e9(s)), +' + nBio + ' biographie(s)\n');
+  } else {
+    process.stderr.write('  enrichissement : fiches d\u00e9j\u00e0 \u00e0 jour\n');
+  }
+  return { natAuthors, natFlags, nBio };
+}
+
 /* ================= Validation des auteurs par sources officielles ================= */
 
 const POET_HINT_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|[\u00e9e]crivain|[\u00e9e]crivaine|romancier|romanci[\u00e8e]re|essayiste|dramaturge|poet\b|writer|poems)/i;
@@ -462,6 +540,7 @@ function parseArgs(argv) {
     else if (a === '--out') o.out = argv[++i];
     else if (a === '--workers') o.workers = parseInt(argv[++i], 10) || 3;
     else if (a === '--web-cap') o.webCap = parseInt(argv[++i], 10) || 30;
+    else if (a === '--bio-cap') o.bioCap = parseInt(argv[++i], 10) || 300;
     else if (a === '--limit') o.limit = parseInt(argv[++i], 10) || 0;
     else if (a === '--ollama') o.ollama = argv[++i];
     else if (a === '--model') o.model = argv[++i];
@@ -494,7 +573,9 @@ async function main() {
   const authors = libAll.filter(a => (a.works || []).length);
   const targets = opts.limit ? authors.slice(0, opts.limit) : authors;
   process.stderr.write('Base chargée : ' + (base.authors || []).length + ' fiches — ' + authors.length + ' avec des œuvres — ' + targets.length + ' à traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + '\n');
-  process.stderr.write('Étape 1/3 : audit des auteurs par sources officielles…\n');
+  process.stderr.write('Étape 1/4 : biographies et drapeaux (Wikipédia + Wikidata)…\n');
+  await enrichAuthors(libAll, opts);
+  process.stderr.write('Étape 2/4 : audit des auteurs par sources officielles…\n');
 
   const audit = auditAuthors(libAll);
   console.log('--- Auteurs / sources officielles ---');
@@ -514,7 +595,7 @@ async function main() {
 
   const detail = [];
   opts.detail = detail;
-  process.stderr.write('Étape 2/3 : certification des œuvres (' + targets.length + ' auteurs, ' + (opts.workers || 3) + ' requêtes en parallèle)…\n');
+  process.stderr.write('Étape 3/4 : certification des œuvres (' + targets.length + ' auteurs, ' + (opts.workers || 3) + ' requêtes en parallèle)…\n');
   let totalCertified = 0, totalRemoved = 0, totalFlagged = 0, done = 0;
   await pool(targets, opts.workers, async a => {
     const before = detail.length;
@@ -546,9 +627,16 @@ async function main() {
     console.log('Rapport détaillé des œuvres écrit : ' + csvPath + ' (' + detail.length + ' ligne(s) — ouvrable dans Excel)');
   }
 
-  process.stderr.write('Étape 3/3 : écriture des rapports…\n');
+  process.stderr.write('Étape 4/4 : écriture des rapports…\n');
   const summary = 'Auteurs traités : ' + done + ' — œuvres certifiées : +' + totalCertified + ' — retirées : -' + totalRemoved + ' — sans verdict (conservées) : ' + totalFlagged + ' — durée : ' + Math.round((Date.now() - t0) / 1000) + ' s';
-  console.log('\n=== ' + summary + ' ===');
+  const endLine = '='.repeat(64);
+  console.log('\n' + endLine);
+  console.log('✔  PASSAGE TERMINÉ');
+  console.log('    ' + summary);
+  console.log('    Rapports : rapport-auteurs.json (auteurs) — rapport-auteurs-oeuvres.csv (œuvres, pour Excel)');
+  if (opts.push) console.log('    La base nettoyée a été publiée — l\'application la récupérera via « Mettre à jour la base ».');
+  else if (!opts.out) console.log('    Aperçu uniquement : aucune donnée publiée.');
+  console.log(endLine);
 
   if (opts.out) {
     fs.writeFileSync(opts.out, JSON.stringify(base));
