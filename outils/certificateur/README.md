@@ -122,6 +122,25 @@ Les œuvres **possédées** (cases cochées) et **ajoutées manuellement** ne so
   Wikidata (« type = prose ») + titre hors poésie — deux sources, jamais une seule.
 - **Vos données sont intouchables** : œuvres possédées et ajoutées manuellement, jamais modifiées.
 
+## Consultation d'Internet : BnF et OpenLibrary, œuvre par œuvre
+
+Pour chaque œuvre **encore indécise** après Wikidata et le LLM, l'outil interroge
+deux catalogues en ligne (requêtes espacées, pas de saturation des services) :
+
+- **Catalogue BnF (API SRU)** — si une notice correspond à l'auteur et au titre :
+  - document **musical** (partition, musique enregistrée), image, carte, vidéo… →
+    l'œuvre est **retirée** (preuve matérielle d'un type hors poésie) ;
+  - **texte imprimé** sans genre précisé → l'œuvre est **conservée** (le journal
+    l'indique : « BnF connaît … imprimé, genre non précisé ») ;
+- **OpenLibrary** — les sujets d'une édition au titre correspondant tranchent :
+  sujets *poetry / poésie* → **certifiée** (tampon `ol`) ; sujets *novel / roman /
+  théâtre…* → signal prose (retrait seulement si le titre confirme).
+
+Une œuvre que ni la BnF ni OpenLibrary ne connaissent reste **conservée**, à
+vérifier. Pour limiter la charge, au plus 30 œuvres indécises par auteur sont
+consultées par passage (`--web-cap N` pour ajuster) ; les passages suivants
+continuent — les décisions déjà prises ne sont jamais refaites.
+
 ## Validation des auteurs par sources officielles
 
 À chaque passage, l'outil classe chaque fiche d'auteur selon ses **ancres officielles**
