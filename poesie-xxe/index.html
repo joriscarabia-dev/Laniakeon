@@ -415,7 +415,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v43';
+const APP_VERSION = 'v44';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -3940,13 +3940,24 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
   });
 }
 
+async function autoRepairWorks() {
+  const MARK = 'poesie_xxe_auto_repair_v';
+  try { if (localStorage.getItem(MARK) === APP_VERSION) return; } catch (e) { /* stockage indisponible */ }
+  const targets = libraryAuthors().filter(a => a.enrichedAt && !(a.works || []).length);
+  try { localStorage.setItem(MARK, APP_VERSION); } catch (e) { /* stockage plein */ }
+  if (!targets.length) return;
+  toast(targets.length + ' fiche(s) sans \u0153uvre \u2014 recherche automatique lanc\u00e9e (catalogue BnF, Wikip\u00e9dia, Wikidata)\u2026', 4500);
+  for (const a of targets) enqueueEnrich(a.id);
+}
+
 (async () => {
   await initStorage();
   sweepJunkWorks();
   renderLibrary();
   renderSuggestions();
   ghInitInputs();
-  autoSyncFromGitHub();
+  await autoSyncFromGitHub();
+  await autoRepairWorks();
   try { const p = bgPlugin(); if (p) p.requestNotifications(); } catch (e) { /* navigateur */ }
   (function () {
     const r = savedRun();
