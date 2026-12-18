@@ -1,0 +1,131 @@
+# Classifieur de bureau — « Poètes du XXe siècle »
+
+Outil compagnon de l'APK : il fait sur votre ordinateur, **en quelques heures**, le travail
+de certification et de tri des œuvres que l'Auto-pilote du téléphone fait en plusieurs semaines.
+
+- **Sans dépendance** : Node.js 18 ou plus récent, rien à installer d'autre.
+- **Mêmes règles que l'APK** : certification BnF + Wikidata, double signal avant toute
+  suppression, œuvres possédées et manuelles toujours protégées.
+- **LLM local en option** (Ollama, votre GPU) : classifie les titres ambigus. Le LLM
+  **certifie** mais ne supprime jamais seul (voir règles plus bas).
+
+## Installation
+
+1. Installer Node.js 18+ : https://nodejs.org (version « LTS »)
+2. Créer un jeton GitHub avec la case `repo` cochée :
+   github.com → photo de profil → Settings → Developer settings →
+   Personal access tokens → Tokens (classic) → Generate new token (classic)
+3. Dans un terminal, à la racine du dépôt :
+
+```
+set GH_TOKEN=ghp_votre_jeton        (Windows, invite de commandes)
+export GH_TOKEN=ghp_votre_jeton     (Mac / Linux / PowerShell : $env:GH_TOKEN="…")
+```
+
+## Utilisation
+
+**Essai sans rien écrire (recommandé pour commencer) :**
+
+```
+node outils/classifieur/classifieur.js --download --limit 200
+```
+
+**Certification complète + publication de la base sur le dépôt :**
+
+```
+node outils/classifieur/classifieur.js --download --push
+```
+
+L'APK téléchargera la base à jour au prochain démarrage (bouton « Mettre à jour la base »).
+
+**Avec le LLM local (si Ollama est installé et un modèle téléchargé) :**
+
+```
+ollama pull mistral-small
+node outils/classifieur/classifieur.js --download --push --ollama http://localhost:11434 --model mistral-small
+```
+
+
+Le LLM **certifie uniquement** : quand il reconnaît un recueil, l'œuvre reçoit le tampon
+`llm`. S'il ne connaît pas l'œuvre, il répond « inconnu » et **rien ne change** : l'œuvre
+reste dans la base. Le LLM n'a techniquement aucun moyen de supprimer quoi que ce soit.
+
+**Travailler sur un fichier local :**
+
+```
+node outils/classifieur/classifieur.js --in base.json --out base-certifie.json
+```
+
+## Options
+
+| Option | Rôle |
+|---|---|
+| `--download` | lit `data/base.json` depuis le dépôt |
+| `--in <fichier>` | lit un fichier local à la place |
+| `--out <fichier>` | écrit la base certifiée dans un fichier |
+| `--push` | publie la base certifiée sur `main` (nécessite `GH_TOKEN`) |
+| `--workers N` | requêtes Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
+| `--limit N` | ne traiter que les N premiers auteurs (pour un essai) |
+| `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
+| `--model M` | modèle Ollama à utiliser |
+| `--report <fichier>` | écrit un JSON : auteurs validés / suspects / sans source officielle |
+| `--prune-authors` | retire les fiches d'auteurs non poétiques (hors musique) de la base |
+| `--dry-run` | avec `--push` : calcule tout mais ne publie pas |
+
+## Les règles de décision (identiques à l'APK)
+
+| BnF / Wikidata | Titre | Décision |
+|---|---|---|
+| type = poésie | peu importe | **certifiée** (tampon `bnf`/`wd`) |
+| type = prose | hors poésie | **retirée** (double signal) |
+| type = prose | titre neutre | conservée (le doute profite à la poésie) |
+| LLM dit « poesie » | peu importe | **certifiée** (tampon `llm`) |
+| LLM dit « prose » | — | **aucun effet** : l'œuvre reste |
+| aucun verdict | — | **conservée**, comptée « à vérifier » |
+| lien Gallica, sonate, revue, manuel… | — | retirée (filtres de titres) |
+
+Les œuvres **possédées** (cases cochées) et **ajoutées manuellement** ne sont jamais touchées.
+
+## Garanties
+
+- **Une œuvre absente d'Internet n'est jamais supprimée.** Sans verdict BnF ni Wikidata,
+  elle est conservée et simplement comptée « à vérifier ». Le LLM ne peut pas la retirer,
+  même s'il ne la connaît pas : il ne répond « inconnu » et passe à la suivante.
+- **Le LLM ne supprime rien.** Il ajoute uniquement le tampon `llm` quand il *connaît*
+  l'œuvre comme un recueil. La suppression ne peut venir que du double signal
+  Wikidata (« type = prose ») + titre hors poésie — deux sources, jamais une seule.
+- **Vos données sont intouchables** : œuvres possédées et ajoutées manuellement, jamais modifiées.
+
+## Validation des auteurs par sources officielles
+
+À chaque passage, l'outil classe chaque fiche d'auteur selon ses **ancres officielles**
+déjà enregistrées dans la base :
+
+- notice **BnF** (ark `data.bnf.fr`) — source gouvernementale ;
+- **ISNI / VIAF / GND / LoC** — autorités internationales et bibliothèques nationales ;
+- **Wikidata** — fiche structurée.
+
+Résultat affiché en fin de passage, trois catégories :
+
+| Catégorie | Signification |
+|---|---|
+| **validés** | au moins une ancre officielle, profil cohérent avec la poésie |
+| **suspects** | musiciens, hommes politiques, clercs… détectés par profil (jamais poète d'après les sources) |
+| **sans source officielle** | aucune ancre en ligne — **listés, jamais supprimés** |
+
+Avec `--report rapport.json`, les trois listes complètes (avec sources et nombre d'œuvres)
+sont écrites dans un fichier pour relecture. Avec `--prune-authors`, seules les fiches
+**suspects** sont retirées de la base — et encore : celles dont vous possédez des œuvres
+ou que vous avez complétées à la main sont toujours protégées.
+
+## Tests
+
+```
+node outils/classifieur/test.js
+```
+
+## Durées indicatives
+
+À 3 workers, ~17 000 auteurs : environ 2 à 4 heures. Avec `--workers 5`, comptez moins,
+mais restez sous 6 pour ne pas être bridé par l'API Wikidata. L'outil peut être relancé :
+les œuvres déjà certifiées sont simplement confirmées.
