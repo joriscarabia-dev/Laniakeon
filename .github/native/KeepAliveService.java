@@ -12,7 +12,7 @@ import android.os.IBinder;
 import android.os.PowerManager;
 
 public class KeepAliveService extends Service {
-    private static final String CHANNEL_ID = "poesie_keepalive";
+    private static final String CHANNEL_ID = "poesie_keepalive_v2";
     private static final int NOTIF_ID = 1;
     private static volatile boolean running = false;
     private PowerManager.WakeLock wakeLock;
@@ -29,8 +29,9 @@ public class KeepAliveService extends Service {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) {
                 NotificationChannel ch = new NotificationChannel(CHANNEL_ID,
-                        "Recherche en arriere-plan", NotificationManager.IMPORTANCE_LOW);
+                        "Recherche en arriere-plan", NotificationManager.IMPORTANCE_DEFAULT);
                 ch.setDescription("Maintient la recherche active en arriere-plan");
+                ch.setShowBadge(false);
                 nm.createNotificationChannel(ch);
             }
         }
@@ -63,7 +64,8 @@ public class KeepAliveService extends Service {
         b.setContentTitle("Poetes du XXe siecle")
                 .setContentText(text != null ? text : "Recherche en cours...")
                 .setSmallIcon(android.R.drawable.ic_menu_myplaces)
-                .setOngoing(true);
+                .setOngoing(true)
+                .setOnlyAlertOnce(true);
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
