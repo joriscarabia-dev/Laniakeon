@@ -431,7 +431,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -934,7 +934,7 @@ $('btn-add').addEventListener('click', () => {
   const last = $('in-last').value.trim();
   if (!first && !last) { toast('Indiquez au moins un prénom ou un nom.'); return; }
   if (findExisting(first + ' ' + last)) { toast('Cet auteur est déjà dans votre base.'); return; }
-  db.authors.push({ id: uid(), first, last, status: 'library', addedAt: Date.now() });
+  db.authors.push({ id: uid(), first, last, status: 'library', addedAt: Date.now(), addedBy: (currentUser() || {}).id || 'invite' });
   save();
   $('in-first').value = ''; $('in-last').value = '';
   renderLibrary();
@@ -963,7 +963,7 @@ async function addFromNotice(raw) {
   if (n.type === 'wiki') {
     const existing = findExisting(n.id);
     if (existing) { enqueueEnrich(existing.id); toast('\u00ab ' + n.id + ' \u00bb d\u00e9j\u00e0 pr\u00e9sent — enrichissement relanc\u00e9.'); return; }
-    const entry = { id: uid(), first: '', last: '', fullName: n.id, wikiTitle: n.id, status: 'library', addedAt: Date.now() };
+    const entry = { id: uid(), first: '', last: '', fullName: n.id, wikiTitle: n.id, status: 'library', addedAt: Date.now(), addedBy: (currentUser() || {}).id || 'invite' };
     db.authors.push(entry);
     save(); renderLibrary();
     enqueueEnrich(entry.id);
@@ -1004,7 +1004,7 @@ async function addFromNotice(raw) {
     toast('« ' + displayName(existing) + ' » d\u00e9j\u00e0 pr\u00e9sent — enrichissement relanc\u00e9 avec la notice.');
     return;
   }
-  const entry = { id: uid(), first: '', last: '', fullName: name, status: 'library', addedAt: Date.now(), langNote: 'fr' };
+  const entry = { id: uid(), first: '', last: '', fullName: name, status: 'library', addedAt: Date.now(), langNote: 'fr', addedBy: (currentUser() || {}).id || 'invite' };
   if (qid) entry.wikidataId = qid;
   if (facts) applyFacts(entry, facts);
   if (n.type === 'viaf') entry.viafId = entry.viafId || n.id;
@@ -4339,6 +4339,11 @@ function renderUserBadge() {
     if (dl) dl.style.display = isUser ? '' : 'none';
     const sync = $('btn-sync-gh');
     if (sync) sync.style.display = isUser ? 'none' : '';
+    const disc = $('tab-discover');
+    if (disc) {
+      disc.style.display = isUser ? 'none' : '';
+      if (isUser && disc.classList.contains('active')) switchTab('library');
+    }
   } else {
     el.style.display = 'none';
     el.onclick = null;
@@ -4346,6 +4351,8 @@ function renderUserBadge() {
     if (dl) dl.style.display = 'none';
     const sync = $('btn-sync-gh');
     if (sync) sync.style.display = '';
+    const disc = $('tab-discover');
+    if (disc) disc.style.display = '';
   }
 }
 
