@@ -1,4 +1,4 @@
-# Classifieur de bureau — « Poètes du XXe siècle »
+# Certificateur de bureau — « Poètes du XXe siècle »
 
 Outil compagnon de l'APK : il fait sur votre ordinateur, **en quelques heures**, le travail
 de certification et de tri des œuvres que l'Auto-pilote du téléphone fait en plusieurs semaines.
@@ -27,7 +27,7 @@ export GH_TOKEN=ghp_votre_jeton     (Mac / Linux / PowerShell : $env:GH_TOKEN="�
 ### Avec la fenêtre du logiciel (recommandé)
 
 Après le clone, ouvrez le dossier `Laniakeon` et **double-cliquez sur
-`Lancer-Classifieur.bat`** : c'est tout. Le logiciel s'ouvre dans sa propre
+`Lancer-Certificateur.bat`** : c'est tout. Le logiciel s'ouvre dans sa propre
 fenêtre (mode application, avec son icône dans la barre des tâches), sans
 navigateur ni commandes à taper. Une petite fenêtre noire reste ouverte à
 l'arrière-plan : c'est le moteur, vous pouvez la réduire. Pour publier la base,
@@ -37,7 +37,7 @@ de côté pour un simple essai.
 En variante, la même fenêtre s'ouvre aussi avec :
 
 ```cmd
-node outils/classifieur\interface.js
+node outils/certificateur\interface.js
 ```
 
 Fenêtre autonome, sans barre d'adresse ni onglets, sur http://localhost:8477
@@ -51,13 +51,13 @@ complet. Le rapport des auteurs est téléchargeable à la fin du passage.
 **Essai sans rien écrire (recommandé pour commencer) :**
 
 ```
-node outils/classifieur/classifieur.js --download --limit 200
+node outils/certificateur/certificateur.js --download --limit 200
 ```
 
 **Certification complète + publication de la base sur le dépôt :**
 
 ```
-node outils/classifieur/classifieur.js --download --push
+node outils/certificateur/certificateur.js --download --push
 ```
 
 L'APK téléchargera la base à jour au prochain démarrage (bouton « Mettre à jour la base »).
@@ -66,7 +66,7 @@ L'APK téléchargera la base à jour au prochain démarrage (bouton « Mettre à
 
 ```
 ollama pull mistral-small
-node outils/classifieur/classifieur.js --download --push --ollama http://localhost:11434 --model mistral-small
+node outils/certificateur/certificateur.js --download --push --ollama http://localhost:11434 --model mistral-small
 ```
 
 
@@ -77,7 +77,7 @@ reste dans la base. Le LLM n'a techniquement aucun moyen de supprimer quoi que c
 **Travailler sur un fichier local :**
 
 ```
-node outils/classifieur/classifieur.js --in base.json --out base-certifie.json
+node outils/certificateur/certificateur.js --in base.json --out base-certifie.json
 ```
 
 ## Options
@@ -145,7 +145,7 @@ ou que vous avez complétées à la main sont toujours protégées.
 ## Tests
 
 ```
-node outils/classifieur/test.js
+node outils/certificateur/test.js
 ```
 
 ## Durées indicatives

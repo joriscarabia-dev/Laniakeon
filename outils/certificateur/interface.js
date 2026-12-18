@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * Interface graphique locale du classifieur.
+ * Interface graphique locale du certificateur.
  *   node interface.js
  * puis le navigateur s'ouvre sur http://localhost:8477
  * Serveur local uniquement (127.0.0.1) — rien n'est exposé sur le réseau.
@@ -75,7 +75,7 @@ function broadcast(obj) {
 
 function startJob(opts) {
   if (state.running) return { error: 'Un passage est déjà en cours.' };
-  const args = ['classifieur.js', '--download', '--report', REPORT_FILE];
+  const args = ['certificateur.js', '--download', '--report', REPORT_FILE];
   if (opts.limit) args.push('--limit', String(+opts.limit || 200));
   if (opts.workers) args.push('--workers', String(+opts.workers || 3));
   if (opts.ollama) {
@@ -116,7 +116,7 @@ function startJob(opts) {
 
 const PAGE = `<!doctype html>
 <html lang="fr"><head><meta charset="utf-8">
-<title>Classifieur — Poètes du XXe siècle</title>
+<title>Certificateur — Poètes du XXe siècle</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --bg:#f6f4ef; --card:#fff; --ink:#2b2a26; --mut:#7a766c; --acc:#7a5c2e; --ok:#2e7d4f; --warn:#b3661f; }
@@ -148,7 +148,7 @@ const PAGE = `<!doctype html>
   .ok { background:#e3f2e8; color:var(--ok); } .warn { background:#faeeda; color:var(--warn); }
   a { color:var(--acc); }
 </style></head><body><div class="wrap">
-  <h1>Classifieur de la base poétique</h1>
+  <h1>Certificateur de la base poétique</h1>
   <div class="sub">Poètes du XXe siècle — certification BnF &amp; Wikidata, tri des œuvres, audit des auteurs. Serveur local, rien n'est exposé sur le réseau.</div>
 
   <div class="card">
@@ -192,7 +192,7 @@ const PAGE = `<!doctype html>
   <div class="card">
     <h2>Journal</h2>
     <pre id="log"></pre>
-    <p style="margin-bottom:0;font-size:14px;color:var(--mut)">Le détail des auteurs (validés / suspects / sans source) est écrit dans <code>outils/classifieur/rapport-auteurs.json</code> à chaque passage.</p>
+    <p style="margin-bottom:0;font-size:14px;color:var(--mut)">Le détail des auteurs (validés / suspects / sans source) est écrit dans <code>outils/certificateur/rapport-auteurs.json</code> à chaque passage.</p>
   </div>
 </div>
 <script>
@@ -301,7 +301,7 @@ function openAppWindow(url) {
 server.listen(PORT, '127.0.0.1', () => {
   const url = 'http://localhost:' + PORT;
   const appMode = openAppWindow(url);
-  console.log('Interface du classifieur : ' + url + (appMode ? '  (fenetre autonome ouverte — laissez ce CMD ouvert, minimisez-le)' : '  (Ctrl+C pour quitter)'));
+  console.log('Interface du certificateur : ' + url + (appMode ? '  (fenetre autonome ouverte — laissez ce CMD ouvert, minimisez-le)' : '  (Ctrl+C pour quitter)'));
 });
 
 process.on('SIGINT', () => { if (child) child.kill(); process.exit(0); });

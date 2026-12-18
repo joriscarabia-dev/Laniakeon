@@ -1,5 +1,5 @@
 @echo off
-title Classifieur - Poetes du XXe siecle
+title Certificateur - Poetes du XXe siecle
 cd /d "%~dp0"
 
 where node >nul 2>nul
@@ -14,14 +14,14 @@ if errorlevel 1 (
 )
 
 echo.
-echo  Demarrage du Classifieur... La fenetre du logiciel va s'ouvrir.
+echo  Demarrage du Certificateur... La fenetre du logiciel va s'ouvrir.
 echo  Laissez cette fenetre noire ouverte (vous pouvez la reduire) :
 echo  c'est le moteur du logiciel. Pour tout fermer : fermez le logiciel,
 echo  puis cette fenetre.
 echo.
 
-node outils\classifieur\interface.js
+node outils\certificateur\interface.js
 
 echo.
-echo  Classifieur ferme.
+echo  Certificateur ferme.
 pause
