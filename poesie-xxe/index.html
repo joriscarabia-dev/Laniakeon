@@ -430,7 +430,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v48';
+const APP_VERSION = 'v49';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -4132,6 +4132,15 @@ function userPath(id) {
   return 'poesie-xxe/data/users/' + id + '.json';
 }
 
+function nextUserId(users) {
+  let max = 0;
+  for (const x of users) {
+    const m = /^u(\d+)$/.exec(x.id || '');
+    if (m) max = Math.max(max, parseInt(m[1], 10));
+  }
+  return 'u' + String(max + 1).padStart(3, '0');
+}
+
 function currentUser() {
   try { return JSON.parse(localStorage.getItem('poesie_xxe_user') || 'null'); } catch (e) { return null; }
 }
@@ -4147,7 +4156,7 @@ function renderUserBadge() {
   if (!el) return;
   const u = currentUser();
   if (u && u.id) {
-    el.textContent = '\uD83D\uDC64 ' + u.name + ' \u2014 quitter';
+    el.textContent = '\uD83D\uDC64 ' + u.name + (/^u\d+$/.test(u.id) ? ' (' + u.id + ')' : '') + ' \u2014 quitter';
     el.style.display = '';
     el.onclick = () => {
       if (!confirm('Quitter le compte ' + u.name + ' ? La prochaine connexion retrouvera votre base.')) return;
@@ -4238,34 +4247,37 @@ async function userLogin(create) {
   const st = $('login-status');
   if (!name || !pass) { st.textContent = 'Identifiant et mot de passe requis.'; return; }
   if (name.length < 3 || pass.length < 4) { st.textContent = 'Identifiant : 3 caract\u00e8res min. Mot de passe : 4 caract\u00e8res min.'; return; }
-  const id = userSlug(name);
-  if (!id) { st.textContent = 'Identifiant invalide (lettres et chiffres uniquement).'; return; }
+  const slug = userSlug(name);
+  if (!slug) { st.textContent = 'Identifiant invalide (lettres et chiffres uniquement).'; return; }
   st.textContent = 'V\u00e9rification\u2026';
   try {
     if (!ghCfg().token) { st.textContent = 'Sauvegarde GitHub non configur\u00e9e \u2014 cr\u00e9ez un compte depuis l\u2019appareil de l\u2019administrateur.'; return; }
     const users = await fetchUserIndex();
-    const rec = users.find(x => x.id === id);
+    const rec = users.find(x => (x.slug || x.id) === slug);
+    let userId = slug;
     if (create) {
       if (rec) { st.textContent = 'Ce compte existe d\u00e9j\u00e0 \u2014 utilisez Se connecter.'; return; }
-      const salt = id + ':' + Math.random().toString(36).slice(2);
+      userId = nextUserId(users);
+      const salt = slug + ':' + Math.random().toString(36).slice(2);
       const h = await userHash(salt, pass);
-      users.push({ id, name, salt, hash: h });
+      users.push({ id: userId, name, slug, salt, hash: h });
       await putUserIndex(users);
     } else {
       if (!rec) { st.textContent = 'Compte inconnu \u2014 cr\u00e9ez-le d\u2019abord avec Cr\u00e9er un compte.'; return; }
+      userId = rec.id;
       const h = await userHash(rec.salt, pass);
       if (h !== rec.hash) { st.textContent = 'Mot de passe incorrect.'; return; }
     }
-    const base = await loadUserBase(id);
+    const base = await loadUserBase(userId);
     db = base;
-    localStorage.setItem('poesie_xxe_user', JSON.stringify({ id, name }));
+    localStorage.setItem('poesie_xxe_user', JSON.stringify({ id: userId, name }));
     save();
     renderLibrary();
     renderSuggestions();
     updatePendingBadge();
     renderUserBadge();
     $('login-gate').style.display = 'none';
-    toast('Bienvenue ' + name + ' \u2014 base charg\u00e9e (' + db.authors.length + ' auteur(s)).');
+    toast('Bienvenue ' + name + (create && /^u\d+$/.test(userId) ? ' \u2014 votre num\u00e9ro : ' + userId : '') + ' \u2014 base charg\u00e9e (' + db.authors.length + ' auteur(s)).');
   } catch (err) {
     st.textContent = 'Erreur : ' + err.message;
   }
