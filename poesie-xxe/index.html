@@ -415,7 +415,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v45';
+const APP_VERSION = 'v46';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -626,6 +626,29 @@ function natInfo(a) {
 function isMusicianAuthor(a) {
   const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
   return MUSIC_OCC_RE.test(txt) && !POET_HINT_RE.test(txt);
+}
+
+const CLERGY_RE = /(\u00e9v\u00eaque|\u00e9v\u00e8que|pr\u00eatre|pr\u00e9lat|cardinal|cur\u00e9\b|pasteur\b|rabbin|imam|moine|moniale|religieuse|s\u00e9minariste|bishop|priest|clergyman)/i;
+const OTHER_NONPOET_RE = /(homme politique|femme politique|politicien|politicienne|footballeur|footballeuse|joueur de|joueuse de|g\u00e9n\u00e9ral de division|amiral|maréchal|math\u00e9maticien|m\u00e9decin|chirurgien|ing\u00e9nieur|juriste|magistrat|industriel|chef d'entreprise|escrimeur|boxeur|cycliste|tennisman)/i;
+
+function isNonPoetAuthor(a) {
+  const short = [(a.occupations || []).join(' '), a.description || ''].join(' ');
+  const bioHead = String(a.bio || '').slice(0, 300);
+  if (POET_HINT_RE.test(short + ' ' + bioHead)) return false;
+  if (/\bacteur\b|\bactrice\b|\bactor\b|\bactress\b/i.test(short)) return true;
+  if (CLERGY_RE.test(short) || CLERGY_RE.test(bioHead)) return true;
+  if (/est (?:un |une |an |a )?(?:acteur|actrice|actor|actress)/i.test(bioHead)) return true;
+  return OTHER_NONPOET_RE.test(short) || OTHER_NONPOET_RE.test(bioHead);
+}
+
+function suspectAuthor(a) {
+  if (POET_HINT_RE.test([(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' '))) return false;
+  if (NON_PERSON_RE.test(a.description || '')) return true;
+  return isNonPoetAuthor(a);
+}
+
+function fixBioTypos(s) {
+  return String(s || '').replace(/\b(n\u00e9|n\u00e9e) en (\d{1,2}) (janvier|f\u00e9vrier|mars|avril|mai|juin|juillet|ao\u00fbt|septembre|octobre|novembre|d\u00e9cembre)\b/g, '$1 le $2 $3');
 }
 
 function discardAuthor(a, reason) {
@@ -1866,7 +1889,7 @@ const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture
 const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|\u00e9loge de|hommage \u00e0|pendant le si\u00e8ge|souvenirs de|\u00e9tude sur|essai sur)/i;
 const MUSIC_OCC_RE = /(organiste|compositeur|compositrice|pianiste|violoniste|celliste|chef d'orchestre|chanteur|chanteuse|musicien|musicienne|improvisateur|arrangeur|arrangeuse|fl\u00fbtiste|trompettiste|claveciniste|accord\u00e9oniste|guitariste|cantatrice|baryton|t\u00e9nor|soprano|alt0|mezzo)/i;
 const POET_HINT_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|\u00e9crivain|\u00e9crivaine|romancier|romanci\u00e8re|essayiste|dramaturge|poet\b|writer|poems)/i;
-const NON_PERSON_RE = /(commune fran|commune du d\u00e9partement|canton fran|arrondissement|communaut\u00e9 de communes|groupe musical|\balbum\b|extended play|\bfilm\b|s\u00e9rie t\u00e9l\u00e9vis\u00e9e|\u00e9mission de t\u00e9l\u00e9vision|\u00e9glise|ch\u00e2teau|monument historique|\bstade\b|\bprovince\b|district historique|municipality|circonscription \u00e9lectorale|station de m\u00e9tro|gare de)/i;
+const NON_PERSON_RE = /(commune fran|commune du d\u00e9partement|canton fran|arrondissement|communaut\u00e9 de communes|groupe musical|\balbum\b|extended play|\bfilm\b|s\u00e9rie t\u00e9l\u00e9vis\u00e9e|\u00e9mission de t\u00e9l\u00e9vision|\u00e9glise|ch\u00e2teau|monument historique|\bstade\b|\bprovince\b|district historique|municipality|circonscription \u00e9lectorale|station de m\u00e9tro|gare de|\brue\b|\bavenue\b|\bboulevard\b|\bquartier\b)/i;
 const FOREIGN_TITLE_RE = /\b(het|een|te|van|und|der|die|das|the|and|of|di|della)\b/i;
 const BNF_LANG_RE = /fre|fra|dut|nld|ger|eng|ita|spa|por|lat|dan|nor|swe|rus|cat|glg|ron|pol|flem/i;
 const COMPIL_TITLE_RE = /(anthologie|revue|journal|magazine|correspondance|lettres à|choix de (po[eè]mes|textes|pages)|textes choisis|choisis et pr[ée]sent[eé]s|[œo][e]?uvres? compl[èe]tes?|th[ée][âa]tre (complet|choisi)|int[ée]grale|pages choisies|m[ée]langes|traduits du|traduit du|bilingue|parnasse contemporain)/i;
@@ -2330,12 +2353,16 @@ async function enrichAuthor(id, opts) {
         discardAuthor(a, 'musicien sans activité poétique identifiée —');
         return;
       }
+      if (facts && isNonPoetAuthor(a)) {
+        discardAuthor(a, 'personnalit\u00e9 sans activit\u00e9 po\u00e9tique identifi\u00e9e \u2014');
+        return;
+      }
       if (facts && (facts.description || (facts.occupations && facts.occupations.length) || facts.birth || facts.death)) {
         let usedFallbackBio = false;
         if (a.wikidataId) {
           const alt = await wikiBioFromSitelinks(a.wikidataId, bioLangOrder(a));
           if (alt) {
-            a.bio = alt.summary.extract;
+            a.bio = fixBioTypos(alt.summary.extract);
             if (alt.summary.description) a.description = alt.summary.description;
             if (alt.summary.content_urls && alt.summary.content_urls.desktop) a.wikiUrl = alt.summary.content_urls.desktop.page;
             a.wikiTitle = alt.title;
@@ -2446,11 +2473,15 @@ async function enrichAuthor(id, opts) {
       ? summary.content_urls.desktop.page
       : 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(picked.title);
     a.wikidataId = summary.wikibase_item || a.wikidataId || null;
-    a.bio = summary.extract || '';
+    a.bio = fixBioTypos(summary.extract);
     a.description = summary.description || '';
     applyFacts(a, facts);
     if (isMusicianAuthor(a)) {
       discardAuthor(a, 'musicien sans activité poétique identifiée \u2014');
+      return;
+    }
+    if (isNonPoetAuthor(a)) {
+      discardAuthor(a, 'personnalit\u00e9 sans activit\u00e9 po\u00e9tique identifi\u00e9e \u2014');
       return;
     }
     a.enrichLang = lang;
@@ -3958,7 +3989,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 async function autoRepairWorks() {
   const MARK = 'poesie_xxe_auto_repair_v';
   try { if (localStorage.getItem(MARK) === APP_VERSION) return; } catch (e) { /* stockage indisponible */ }
-  const targets = libraryAuthors().filter(a => a.enrichedAt && !(a.works || []).length);
+  const targets = libraryAuthors().filter(a => a.enrichedAt && (!(a.works || []).length || suspectAuthor(a)));
   try { localStorage.setItem(MARK, APP_VERSION); } catch (e) { /* stockage plein */ }
   if (!targets.length) return;
   toast(targets.length + ' fiche(s) sans \u0153uvre \u2014 recherche automatique lanc\u00e9e (catalogue BnF, Wikip\u00e9dia, Wikidata)\u2026', 4500);
