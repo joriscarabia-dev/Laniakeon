@@ -214,6 +214,12 @@
   <span class="count" id="header-count"></span>
   <span id="app-version" style="font-size:11px;color:var(--ink-dim);font-style:italic;margin-left:auto"></span>
   <span id="user-badge" style="display:none;font-size:11px;color:var(--ink-dim);cursor:pointer;margin-left:8px"></span>
+  <div id="user-menu" style="display:none;position:fixed;top:36px;right:10px;z-index:1001;background:#241c3a;border:1px solid #443a63;border-radius:10px;padding:6px;min-width:230px;box-shadow:0 8px 24px rgba(0,0,0,.5)">
+    <button class="btn secondary" id="um-rename" style="width:100%;text-align:left;margin:2px 0">✏️ Modifier l’identifiant</button>
+    <button class="btn secondary" id="um-pass" style="width:100%;text-align:left;margin:2px 0">🔒 Modifier le mot de passe</button>
+    <button class="btn secondary" id="um-logout" style="width:100%;text-align:left;margin:2px 0">🚪 Déconnexion</button>
+    <button class="btn secondary" id="um-delete" style="width:100%;text-align:left;margin:2px 0;color:#e08080">🗑️ Supprimer le compte</button>
+  </div>
 </header>
 
 <main>
@@ -262,7 +268,6 @@
       <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
       <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
       <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
-      <button class="btn secondary" id="btn-prune-base">\uD83E\uDDF9 \u00c9laguer la base (fiches non po\u00e9tiques)</button>
       <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
     </div>
     <div id="author-list"></div>
@@ -431,7 +436,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v52';
+const APP_VERSION = 'v53';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -1027,17 +1032,6 @@ $('in-sort').addEventListener('change', () => {
 $('in-lang').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
 $('in-own').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
 
-$('btn-prune-base').addEventListener('click', () => {
-  const suspects = libraryAuthors().filter(a => suspectAuthor(a) && !((a.owned || []).length) && !((a.manualWorks || []).length));
-  if (!suspects.length) { toast('Aucune fiche non po\u00e9tique d\u00e9tect\u00e9e \u2014 la base est d\u00e9j\u00e0 propre.'); return; }
-  if (!confirm('Retirer ' + suspects.length + ' fiche(s) sans activit\u00e9 po\u00e9tique identifi\u00e9e (aucune \u0153uvre poss\u00e9d\u00e9e ni ajout manuel) ?')) return;
-  const ids = new Set(suspects.map(a => a.id));
-  db.authors = db.authors.filter(a => !ids.has(a.id));
-  save();
-  renderLibrary();
-  updatePendingBadge();
-  toast(suspects.length + ' fiche(s) non po\u00e9tique(s) \u00e9cart\u00e9e(s) de la base.', 4500);
-});
 $('btn-light-mode').addEventListener('click', toggleLightMode);
 
 $('btn-download-shared').addEventListener('click', async () => {
@@ -2102,7 +2096,7 @@ function sweepWorksCleanup() {
         kept.push(w);
         continue;
       }
-      if (NONPOETRY_TITLE_RE.test(w) && !WORK_POETRY_RE.test(w)) { junk++; continue; }
+      if (!isPoetryWork(w)) { junk++; continue; }
       const ek = editionKey(w) || normWorkKey(w) || w.toLowerCase();
       const c = canon[ek];
       if (c && c !== w) {
@@ -2128,6 +2122,35 @@ function sweepWorksCleanup() {
   }
 }
 const SCULPT_MEDIUM_RE = /(\bstatue\b|\bstatues\b|\bbronze\b|\bmarbre\b|\bpl[âa]tre\b|\bbuste\b|\bbas-relief\b|\bm[ée]daillon\b|\bfresque\b|\baquarelle\b|\bdesin\b|\bdessin\b|\bgravure\b|\bpeinture\b|\bterracotta\b|\bpierre de\b|\bbois polychrome\b)/i;
+
+function isPoetryWork(w) {
+  const t = String(w || '');
+  if (!t) return false;
+  if (JUNK_WORK_RE.test(t) || JUNK_WORK_HINT_RE.test(t) || REF_SOURCE_RE.test(t) || SCULPT_MEDIUM_RE.test(t)) return false;
+  if (/symphonique/i.test(t)) return false;
+  if (MUSIC_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  if (PROSE_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  if (NONPOETRY_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  return true;
+}
+
+function hasPoetryWork(a) {
+  if ((a.manualWorks || []).length || (a.owned || []).length) return true;
+  return (a.works || []).some(w => isPoetryWork(w));
+}
+
+function pruneNonPoets() {
+  const suspects = libraryAuthors().filter(a => (suspectAuthor(a) || isMusicianAuthor(a)) && !hasPoetryWork(a));
+  if (!suspects.length) return 0;
+  for (const a of suspects) rememberTombstone(authorName(a));
+  const ids = new Set(suspects.map(a => a.id));
+  db.authors = db.authors.filter(a => !ids.has(a.id));
+  save();
+  renderLibrary();
+  renderSuggestions();
+  updatePendingBadge();
+  return suspects.length;
+}
 
 const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture|\bmesse\b|requiem|op\u00e9ra\b|quatuor|quintette|trio pour|pr\u00e9lude|fugue\b|toccata|passacaille|rhapsodie|s\u00e9r\u00e9nade|divertimento|concertino|oratorio|cantate|nocturne pour|impromptu|bagatelle|intermezzo|po\u00e8me symphonique|suite pour|variations pour|chanson pour|concert pour)/i;
 const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|\u00e9loge de|hommage \u00e0|pendant le si\u00e8ge|souvenirs de|\u00e9tude sur|essai sur|tombeau de|\u00e0 la m\u00e9moire de)/i;
@@ -4004,27 +4027,30 @@ async function runAutoPilot() {
       }
       if (discover.stop) break;
       try {
-        if (rot % 4 === 0) {
+        if (rot % 5 === 0) {
           const state = bnfLoadState();
           const r = await bnfStepOnce(state);
           localStorage.setItem('poesie_xxe_bnf', JSON.stringify(state));
           save();
           renderSuggestions();
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
-        } else if (rot % 4 === 1) {
+        } else if (rot % 5 === 1) {
           const r = await wikidataYearStep(wdToutCfg());
           setDiscoverProgress('Auto-pilote — Wikidata toutes pistes, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
-        } else if (rot % 4 === 2) {
+        } else if (rot % 5 === 2) {
           const gs = gndLoadState();
           const r = await gndStepOnce(gs);
           localStorage.setItem('poesie_xxe_gnd', JSON.stringify(gs));
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
-        } else {
+        } else if (rot % 5 === 3) {
           let os = null;
           try { os = JSON.parse(localStorage.getItem('poesie_xxe_ol') || 'null') || { offset: 0 }; } catch (e2) { os = { offset: 0 }; }
           const r = await openLibraryStep(os);
           localStorage.setItem('poesie_xxe_ol', JSON.stringify(os));
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
+        } else {
+          const n = pruneNonPoets();
+          setDiscoverProgress('Auto-pilote \u2014 \u00e9lagage : ' + n + ' fiche(s) sans \u0153uvre de po\u00e9sie \u00e9cart\u00e9e(s)', 0.8);
         }
       } catch (e) {
         setDiscoverProgress('Auto-pilote : erreur (' + e.message + '), nouvelle tranche…', 0.2);
@@ -4304,12 +4330,10 @@ function userPath(id) {
 }
 
 function nextUserId(users) {
-  let max = 0;
-  for (const x of users) {
-    const m = /^u(\d+)$/.exec(x.id || '');
-    if (m) max = Math.max(max, parseInt(m[1], 10));
-  }
-  return 'u' + String(max + 1).padStart(3, '0');
+  const used = new Set(users.map(x => x.id).filter(Boolean));
+  let i = 1;
+  while (used.has('u' + String(i).padStart(3, '0'))) i++;
+  return 'u' + String(i).padStart(3, '0');
 }
 
 function currentUser() {
@@ -4327,12 +4351,17 @@ function renderUserBadge() {
   if (!el) return;
   const u = currentUser();
   if (u && u.id) {
-    el.textContent = '\uD83D\uDC64 ' + u.name + (/^u\d+$/.test(u.id) ? ' (' + u.id + ')' : '') + ' \u2014 quitter';
+    el.textContent = '\uD83D\uDC64 ' + u.name + (/^u\d+$/.test(u.id) ? ' (' + u.id + ')' : '') + ' \u25be';
     el.style.display = '';
     el.onclick = () => {
-      if (!confirm('Quitter le compte ' + u.name + ' ? La prochaine connexion retrouvera votre base.')) return;
-      localStorage.removeItem('poesie_xxe_user');
-      location.reload();
+      if (!/^u\d+$/.test(u.id)) {
+        if (!confirm('Quitter le compte ' + u.name + ' ? La prochaine connexion retrouvera votre base.')) return;
+        localStorage.removeItem('poesie_xxe_user');
+        location.reload();
+        return;
+      }
+      const m = $('user-menu');
+      if (m) m.style.display = m.style.display === 'block' ? 'none' : 'block';
     };
     const isUser = u.id !== 'admin';
     const dl = $('btn-download-shared');
@@ -4427,19 +4456,27 @@ async function snapshotCurrentBase() {
 async function syncPendingAccounts() {
   if (!ghCfg().token) return;
   const local = localUsers();
-  if (!local.some(x => !x.synced)) return;
+  const dels = pendingDeletions();
+  if (!local.some(x => !x.synced) && !dels.length) return;
   try {
-    const users = await fetchUserIndex();
+    let users = await fetchUserIndex();
+    if (dels.length) {
+      const rest = users.filter(x => !dels.some(d => d.id === x.id || (d.slug && x.slug === d.slug)));
+      if (rest.length !== users.length) await putUserIndex(rest);
+      for (const d of dels) { try { await ghDeleteFile(userPath(d.id)); } catch (e3) { /* r\u00e9essai au prochain d\u00e9marrage */ } }
+      savePendingDeletions([]);
+      users = rest;
+    }
+    if (!local.some(x => !x.synced)) return;
     let changed = false;
     for (const p of local.filter(x => !x.synced)) {
       if (users.some(x => (x.slug || x.id) === p.slug)) { p.synced = true; changed = true; continue; }
       if (users.some(x => x.id === p.id)) {
-        const oldId = p.id;
-        p.id = nextUserId(users.concat(local.filter(x => x !== p)));
-        try {
-          const b = await idbGet(localBaseKey(oldId));
-          if (b) { await idbSet(localBaseKey(p.id), b); await idbDel(localBaseKey(oldId)); }
-        } catch (e) { /* rien de plus */ }
+        const ex = users.find(x => x.id === p.id);
+        ex.name = p.name; ex.slug = p.slug; ex.salt = p.salt; ex.hash = p.hash;
+        p.synced = true;
+        changed = true;
+        continue;
       }
       users.push({ id: p.id, name: p.name, slug: p.slug, salt: p.salt, hash: p.hash });
       p.synced = true;
@@ -4529,6 +4566,125 @@ $('btn-user-login').addEventListener('click', () => userLogin(false));
 $('btn-user-create').addEventListener('click', () => userLogin(true));
 $('in-user-pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-user-login').click(); });
 $('btn-user-skip').addEventListener('click', e => { e.preventDefault(); $('login-gate').style.display = 'none'; });
+
+function userMenuClose() { const m = $('user-menu'); if (m) m.style.display = 'none'; }
+document.addEventListener('click', e => {
+  const m = $('user-menu');
+  if (!m || m.style.display !== 'block') return;
+  const t = e.target;
+  if (t && t.closest && (t.closest('#user-menu') || t.closest('#user-badge'))) return;
+  userMenuClose();
+});
+
+function pendingDeletions() {
+  try { const j = JSON.parse(localStorage.getItem('poesie_xxe_deleted_users') || '[]'); return Array.isArray(j) ? j : []; }
+  catch (e) { return []; }
+}
+function savePendingDeletions(l) {
+  try { localStorage.setItem('poesie_xxe_deleted_users', JSON.stringify(l || pendingDeletions())); } catch (e) { /* stockage plein */ }
+}
+async function ghDeleteFile(path) {
+  const c = ghCfg();
+  const url = 'https://api.github.com/repos/' + c.repo + '/contents/' + path;
+  let sha = null;
+  try { const meta = await fetch(url, { headers: ghHeaders() }); if (meta.ok) sha = (await meta.json()).sha; } catch (e) { /* fichier absent */ }
+  if (!sha) return false;
+  const res = await fetch(url, { method: 'DELETE',
+    headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders()),
+    body: JSON.stringify({ message: 'Suppression de compte \u2014 ' + path, sha }) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return true;
+}
+
+$('um-logout').addEventListener('click', () => {
+  userMenuClose();
+  localStorage.removeItem('poesie_xxe_user');
+  location.reload();
+});
+
+$('um-rename').addEventListener('click', async () => {
+  userMenuClose();
+  const u = currentUser();
+  if (!u || !/^u\d+$/.test(u.id)) return;
+  const name = prompt('Nouvel identifiant (3 caract\u00e8res minimum) :', u.name);
+  if (!name) return;
+  const nn = name.trim();
+  if (nn.length < 3) { toast('Identifiant trop court (3 caract\u00e8res minimum).', 4000); return; }
+  const slug = userSlug(nn);
+  if (!slug) { toast('Identifiant invalide (lettres et chiffres uniquement).', 4000); return; }
+  try {
+    if (ghCfg().token) {
+      const users = await fetchUserIndex();
+      if (users.some(x => (x.slug || x.id) === slug && x.id !== u.id)) { toast('Cet identifiant est d\u00e9j\u00e0 pris.', 4000); return; }
+      const rec = users.find(x => x.id === u.id);
+      if (rec) { rec.name = nn; rec.slug = slug; await putUserIndex(users); }
+    }
+    const local = localUsers();
+    const lr = local.find(x => x.id === u.id);
+    if (lr) {
+      lr.name = nn; lr.slug = slug;
+      if (!ghCfg().token) lr.synced = false;
+      saveLocalUsers(local);
+    }
+    localStorage.setItem('poesie_xxe_user', JSON.stringify({ id: u.id, name: nn }));
+    renderUserBadge();
+    toast('Identifiant mis \u00e0 jour : ' + nn + '.', 4000);
+  } catch (e) { toast('Erreur : ' + e.message, 4500); }
+});
+
+$('um-pass').addEventListener('click', async () => {
+  userMenuClose();
+  const u = currentUser();
+  if (!u || !/^u\d+$/.test(u.id)) return;
+  const pass = prompt('Nouveau mot de passe (4 caract\u00e8res minimum) :');
+  if (!pass) return;
+  if (pass.length < 4) { toast('Mot de passe trop court (4 caract\u00e8res minimum).', 4000); return; }
+  try {
+    const salt = u.id + ':' + Math.random().toString(36).slice(2);
+    const h = await userHash(salt, pass);
+    if (ghCfg().token) {
+      const users = await fetchUserIndex();
+      const rec = users.find(x => x.id === u.id);
+      if (rec) { rec.salt = salt; rec.hash = h; await putUserIndex(users); }
+    }
+    const local = localUsers();
+    const lr = local.find(x => x.id === u.id);
+    if (lr) {
+      lr.salt = salt; lr.hash = h;
+      if (!ghCfg().token) lr.synced = false;
+      saveLocalUsers(local);
+    }
+    toast('Mot de passe mis \u00e0 jour.', 4000);
+  } catch (e) { toast('Erreur : ' + e.message, 4500); }
+});
+
+$('um-delete').addEventListener('click', async () => {
+  userMenuClose();
+  const u = currentUser();
+  if (!u || !/^u\d+$/.test(u.id)) return;
+  if (!confirm('Supprimer d\u00e9finitivement le compte ' + u.name + ' (' + u.id + ') ? L\u2019identifiant sera lib\u00e9r\u00e9 et r\u00e9attribu\u00e9 \u00e0 un futur inscrit, et la sauvegarde du compte sera effac\u00e9e.')) return;
+  try {
+    const local = localUsers();
+    const lr = local.find(x => x.id === u.id);
+    const idx = local.indexOf(lr);
+    if (idx >= 0) { local.splice(idx, 1); saveLocalUsers(local); }
+    try { await idbDel(localBaseKey(u.id)); } catch (e2) { /* rien de plus */ }
+    if (ghCfg().token) {
+      const users = await fetchUserIndex();
+      const rest = users.filter(x => x.id !== u.id);
+      await putUserIndex(rest);
+      await ghDeleteFile(userPath(u.id));
+      toast('Compte supprim\u00e9 : identifiant lib\u00e9r\u00e9 et sauvegarde effac\u00e9e.', 5000);
+    } else {
+      const del = pendingDeletions();
+      del.push({ id: u.id, slug: userSlug(u.name) || '' });
+      savePendingDeletions(del);
+      toast('Compte supprim\u00e9 sur cet appareil \u2014 suppression en ligne d\u00e8s que la sauvegarde sera disponible.', 5000);
+    }
+  } catch (e) { toast('Erreur : ' + e.message, 4500); return; }
+  localStorage.removeItem('poesie_xxe_user');
+  location.reload();
+});
 
 /* ================= Drapeaux de nationalité : rattrapage automatique ================= */
 
