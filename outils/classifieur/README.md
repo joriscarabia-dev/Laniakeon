@@ -24,18 +24,27 @@ export GH_TOKEN=ghp_votre_jeton     (Mac / Linux / PowerShell : $env:GH_TOKEN="�
 
 ## Utilisation
 
-### Avec l'interface graphique (recommandé)
+### Avec la fenêtre du logiciel (recommandé)
+
+Après le clone, ouvrez le dossier `Laniakeon` et **double-cliquez sur
+`Lancer-Classifieur.bat`** : c'est tout. Le logiciel s'ouvre dans sa propre
+fenêtre (mode application, avec son icône dans la barre des tâches), sans
+navigateur ni commandes à taper. Une petite fenêtre noire reste ouverte à
+l'arrière-plan : c'est le moteur, vous pouvez la réduire. Pour publier la base,
+tapez d'abord votre jeton dans un CMD (`set GH_TOKEN=ghp_...`) — ou laissez-le
+de côté pour un simple essai.
+
+En variante, la même fenêtre s'ouvre aussi avec :
 
 ```cmd
 node outils/classifieur\interface.js
 ```
 
-Le navigateur s'ouvre tout seul sur http://localhost:8477 (serveur local uniquement,
-rien n'est exposé sur le réseau) : bouton de lancement, barre de progression,
-compteurs en direct (œuvres certifiées, retirées, à vérifier ; auteurs validés,
-suspects, sans source) et journal complet. Le rapport des auteurs est
-téléchargeable à la fin du passage. Tapez votre jeton dans le CMD avant
-(`set GH_TOKEN=ghp_...`) pour activer la publication.
+Fenêtre autonome, sans barre d'adresse ni onglets, sur http://localhost:8477
+(serveur local uniquement, rien n'est exposé sur le réseau) : bouton de
+lancement, barre de progression, compteurs en direct (œuvres certifiées,
+retirées, à vérifier ; auteurs validés, suspects, sans source) et journal
+complet. Le rapport des auteurs est téléchargeable à la fin du passage.
 
 ### En ligne de commande
 

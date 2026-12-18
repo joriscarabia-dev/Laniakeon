@@ -271,14 +271,37 @@ const server = http.createServer((req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  const url = 'http://localhost:' + PORT;
-  console.log('Interface du classifieur : ' + url + '  (Ctrl+C pour quitter)');
+function openAppWindow(url) {
+  const pf = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const pf64 = process.env['ProgramFiles'] || 'C:\\Program Files';
+  const lf = process.env['LOCALAPPDATA'] || '';
+  const candidates = [
+    path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(pf64, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(pf64, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+    path.join(lf, 'Google', 'Chrome', 'Application', 'chrome.exe')
+  ];
+  for (const exe of candidates) {
+    if (exe && fs.existsSync(exe)) {
+      const c = spawn(exe, ['--app=' + url, '--window-size=1020,900'], { detached: true, stdio: 'ignore' });
+      c.on('error', () => {});
+      c.unref();
+      return true;
+    }
+  }
   const open = os.platform() === 'win32' ? spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' })
     : os.platform() === 'darwin' ? spawn('open', [url], { detached: true, stdio: 'ignore' })
     : spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
   open.on('error', () => {});
   open.unref();
+  return false;
+}
+
+server.listen(PORT, '127.0.0.1', () => {
+  const url = 'http://localhost:' + PORT;
+  const appMode = openAppWindow(url);
+  console.log('Interface du classifieur : ' + url + (appMode ? '  (fenetre autonome ouverte — laissez ce CMD ouvert, minimisez-le)' : '  (Ctrl+C pour quitter)'));
 });
 
 process.on('SIGINT', () => { if (child) child.kill(); process.exit(0); });
