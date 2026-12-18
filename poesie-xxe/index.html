@@ -415,7 +415,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v44';
+const APP_VERSION = 'v45';
 const BUILD_DATE = '17/12/2026';
 try { document.getElementById('app-version').textContent = 'version ' + APP_VERSION; } catch (e) { /* badge absent */ }
 try {
@@ -937,7 +937,7 @@ $('btn-enrich-all').addEventListener('click', async () => {
   };
   const targets = libraryAuthors().slice().sort((x, y) => emptiness(x) - emptiness(y));
   if (!targets.length) { toast('Votre base est vide.'); return; }
-  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nLes fiches sans aucune donnée sont traitées en premier.\nDeux fiches sont traitées en parallèle — comptez environ 6 à 8 secondes par paire de 2 auteurs.')) return;
+  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nLes fiches sans aucune donnée sont traitées en premier.\nDeux fiches sont traitées en parallèle — comptez environ 2 à 4 secondes par paire de 2 auteurs.')) return;
   const emptyFirst = targets.filter(a => emptiness(a) === 0).length;
   toast(emptyFirst
     ? 'Priorité : ' + emptyFirst + ' fiche(s) sans aucune donnée traitée(s) en premier.'
@@ -1630,6 +1630,11 @@ async function apiJSON(url) {
       await sleep(1500 * (attempt + 1));
       continue;
     }
+    if (res.status === 403) {
+      if (attempt === 2) throw new Error('HTTP 403');
+      await sleep(800);
+      continue;
+    }
     if (res.status === 429 || res.status === 503) {
       const ra = parseInt(res.headers.get('retry-after'), 10);
       wikiThrottleUntil = Date.now() + Math.max(isNaN(ra) ? 0 : ra * 1000, 5000 * (attempt + 1));
@@ -1652,6 +1657,11 @@ async function apiText(url) {
     } catch (e) {
       if (attempt === 2) throw e;
       await sleep(1500 * (attempt + 1));
+      continue;
+    }
+    if (res.status === 403) {
+      if (attempt === 2) throw new Error('HTTP 403');
+      await sleep(800);
       continue;
     }
     if (res.status === 429 || res.status === 503) {
@@ -1948,9 +1958,10 @@ async function bnfDataBio(ark) {
 }
 
 async function bnfAuthorWorks(ark) {
+  const uri = 'http://data.bnf.fr/ark:/12148/' + String(ark).replace(/^cb/i, 'cb');
   const query =
     'PREFIX dcterms: <http://purl.org/dc/terms/> SELECT ?title ?date WHERE { ' +
-    '?work dcterms:creator ?creator . FILTER(CONTAINS(STR(?creator), "' + ark + '")) . ' +
+    '{ ?work dcterms:creator <' + uri + '#about> } UNION { ?work dcterms:creator <' + uri + '#foaf:Person> } UNION { ?work dcterms:creator <' + uri + '> } . ' +
     '?work dcterms:title ?title OPTIONAL { ?work dcterms:date ?date } } LIMIT 250';
   const csv = await bnfSparql(query);
   const out = [];
@@ -2028,10 +2039,14 @@ async function wikiWorksFromArticle(title, lang, existing, poetryOnly) {
       if (poetryOnlyOn && proseRe.test(nm) && !strongRe.test(nm)) continue;
       picked.push({ index: parseInt(s.index, 10), name: nm, strong: strongRe.test(nm), prose: /bibliographie/i.test(nm) });
     }
+    const secJobs = await Promise.all(picked.slice(0, 12).map(sec =>
+      apiJSON('https://' + lang + '.wikipedia.org/w/api.php?action=parse&format=json&origin=*&redirects=1&prop=text&section=' + sec.index + '&page=' + encodeURIComponent(title))
+        .then(d => ({ sec, d })).catch(() => null)));
     const works = [];
-    for (const sec of picked.slice(0, 12)) {
-      if (works.length >= 60) break;
-      const d = await apiJSON('https://' + lang + '.wikipedia.org/w/api.php?action=parse&format=json&origin=*&redirects=1&prop=text&section=' + sec.index + '&page=' + encodeURIComponent(title));
+    for (const job of secJobs) {
+      if (!job || works.length >= 60) continue;
+      const sec = job.sec;
+      const d = job.d;
       const html = d.parse && d.parse.text && d.parse.text['*'];
       if (!html) continue;
       const doc = new DOMParser().parseFromString(html, 'text/html');
