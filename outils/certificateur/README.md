@@ -97,7 +97,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--out <fichier>` | écrit la base certifiée dans un fichier |
 | `--push` | publie la base certifiée sur `main` (nécessite `GH_TOKEN`) |
 | `--workers N` | requêtes Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
-| `--limit N` | ne traiter que les N premiers auteurs (pour un essai) |
+| `--limit N` | traiter les **N prochains auteurs pas encore traités** (les déjà traités sont sautés — mettez toujours le même chiffre, par ex. 10, la base avance à chaque passage) |
 | `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
 | `--model M` | modèle Ollama à utiliser |
 | `--report <fichier>` | écrit un JSON : auteurs validés / suspects / sans source officielle |
@@ -172,6 +172,28 @@ Une œuvre que ni la BnF ni OpenLibrary ne connaissent reste **conservée**, à
 vérifier. Pour limiter la charge, au plus 30 œuvres indécises par auteur sont
 consultées par passage (`--web-cap N` pour ajuster) ; les passages suivants
 continuent — les décisions déjà prises ne sont jamais refaites.
+
+## Statuts des auteurs (ce qui fait avancer les passages)
+
+À la fin du traitement d'un auteur, un **statut** est enregistré dans sa fiche :
+
+| Statut | Quand | Effet |
+|---|---|---|
+| **certifié** | au moins une œuvre de poésie certifiée, ou biographie « poète » | validé, ne sera plus retraité |
+| **à vérifier** | auteur ajouté par un utilisateur, sans preuve en ligne | réservé à la relecture admin, jamais écarté automatiquement |
+| **écarté** | identité non poétique claire (journaliste, musicien, homme politique…) ET aucune œuvre de poésie certifiée | retiré seulement avec `--prune-authors` |
+| **inconnu** | aucune information exploitable en ligne | conservé en l'état, ne sera plus retraité |
+
+Règles qui découlent de vos cas : un auteur avec une œuvre certifiée mais sans
+bio est **certifié par conséquence** ; un auteur « poète » dans sa bio sans
+œuvre encore trouvée est **certifié** ; un auteur introuvable sur Internet est
+**gardé pour l'instant** (inconnu) ; un auteur ajouté par un utilisateur avec
+une œuvre non référencée part en **à vérifier** — seul l'admin tranche.
+
+Le champ « Nouveaux auteurs à traiter » de la fenêtre (ou `--limit`) compte
+parmi les auteurs **sans statut** : les déjà traités (certifiés, inconnus…) sont
+sautés. Laissez 10 : chaque passage traite les 10 auteurs suivants jamais
+traités, et la base avance toute seule.
 
 ## Validation des auteurs par sources officielles
 

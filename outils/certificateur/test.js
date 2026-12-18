@@ -1,7 +1,7 @@
 /* Tests du certificateur — node outils/certificateur/test.js */
 'use strict';
 const assert = require('assert');
-const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches } = require('./certificateur.js');
+const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches } = require('./certificateur.js');
 
 let ok = 0;
 function T(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else { ok++; console.log('ok: ' + m); } }
@@ -23,6 +23,18 @@ T(editionKey('Le Cœur de la forêt (2e édition)') === editionKey('le coeur de 
 T(workVerdict(['recueil de poèmes']) === 'poetic', 'verdict poetic');
 T(workVerdict(['roman', 'écrivain']) === 'prose', 'verdict prose');
 T(workVerdict(['personne']) === 'neutral', 'verdict neutral');
+
+/* authorCertStatus : statuts d'auteurs */
+T(authorCertStatus({ works: ['X'], workCert: { x: 'wd' } }, { x: 'wd' }).status === 'certifie', 'œuvre poésie certifiée → auteur certifié');
+T(authorCertStatus({ bio: 'Poète et écrivain français' }, {}).status === 'certifie', 'bio poète → auteur certifié (sans œuvre trouvée)');
+T(authorCertStatus({ description: 'Journaliste au Figaro' }, {}).status === 'ecarte', 'journaliste sans œuvre poétique → écarté');
+T(authorCertStatus({ description: 'Journaliste', bio: 'Journaliste, puis poète' }, {}).status === 'certifie', 'journaliste devenu poète (bio) → certifié');
+T(authorCertStatus({ description: 'Journaliste', workCert: { y: 'bnf' } }, { y: 'bnf' }).status === 'certifie', 'journaliste avec œuvre de poésie certifiée → certifié');
+T(authorCertStatus({}, {}).status === 'inconnu', 'aucune information en ligne → inconnu (conservé)');
+T(authorCertStatus({ bnfArk: 'cb123', description: 'Homme de lettres' }, {}).status === 'inconnu', 'sources sans preuve poétique → inconnu (conservé)');
+T(authorCertStatus({ addedBy: 'u003', description: 'Membre du comité Foire aux vins' }, {}).status === 'a-verifier', 'ajout user sans preuve → à vérifier (jamais écarté)');
+T(authorCertStatus({ addedBy: 'u003', bio: 'Fermier' }, {}).status === 'a-verifier', 'ajout user non poétique → à vérifier (pas écarté)');
+T(authorCertStatus({ addedBy: 'admin', description: 'Journaliste' }, {}).status === 'ecarte', 'ajout admin non poétique → écarté possible');
 
 /* applyCertification : double signal, protections, LLM signal */
 const base = {

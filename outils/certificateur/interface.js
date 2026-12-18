@@ -257,7 +257,7 @@ const PAGE = `<!doctype html>
   <div class="card">
     <h2>Lancer un passage</h2>
     <div class="row">
-      <div><label>Nombre d'auteurs (vide = tous)</label><input type="number" id="limit" placeholder="200 pour un essai"></div>
+      <div><label>Nouveaux auteurs \u00e0 traiter (vide = tous)</label><input type="number" id="limit" placeholder="10 = les 10 prochains non trait\u00e9s"></div>
       <div><label>Requêtes en parallèle</label><input type="number" id="workers" value="3" min="1" max="5"></div>
     </div>
     <div class="checks">

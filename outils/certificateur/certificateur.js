@@ -298,7 +298,7 @@ async function certifyAuthor(a, opts) {
   }
   if (!qid) {
     if (opts.detail) for (const w of (a.works || [])) opts.detail.push({ id: a.id, auteur: authorName(a), oeuvre: w, action: 'conserv\u00e9e \u2014 \u00e0 v\u00e9rifier', source: 'aucune fiche en ligne (pas de Qid)' });
-    return { skipped: 'pas de Qid', certified: 0, removed: 0, flagged: (a.works || []).length };
+    return { works: a.works, cert: a.workCert || {}, skipped: 'pas de Qid', certified: 0, removed: 0, flagged: (a.works || []).length };
   }
   const wdWorks = await wikidataAuthorWorks(qid);
   let llmMap = null;
@@ -432,7 +432,7 @@ async function enrichAuthors(authors, opts) {
 const POET_HINT_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|[\u00e9e]crivain|[\u00e9e]crivaine|romancier|romanci[\u00e8e]re|essayiste|dramaturge|poet\b|writer|poems)/i;
 const MUSIC_OCC_RE = /(organiste|compositeur|compositrice|pianiste|violoniste|celliste|chef d'orchestre|chanteur|chanteuse|musicien|musicienne|improvisateur|arrangeur|arrangeuse|fl\u00fbtiste|trompettiste|claveciniste|accord\u00e9oniste|guitariste|cantatrice|baryton|t\u00e9nor|soprano|alt0|mezzo)/i;
 const CLERGY_RE = /(\u00e9v\u00eaque|\u00e9v\u00e8que|pr\u00eatre|pr\u00e9lat|cardinal|cur\u00e9\b|pasteur\b|rabbin|imam|moine|moniale|religieuse|s\u00e9minariste|bishop|priest|clergyman)/i;
-const OTHER_NONPOET_RE = /(homme politique|femme politique|politicien|politicienne|footballeur|footballeuse|joueur de|joueuse de|g\u00e9n\u00e9ral de division|amiral|mar[ée]chal|math\u00e9maticien|m\u00e9decin|chirurgien|ing\u00e9nieur|juriste|magistrat|industriel|chef d'entreprise|escrimeur|boxeur|cycliste|tennisman)/i;
+const OTHER_NONPOET_RE = /(homme politique|femme politique|politicien|politicienne|footballeur|footballeuse|joueur de|joueuse de|g\u00e9n\u00e9ral de division|amiral|mar[ée]chal|math\u00e9maticien|m\u00e9decin|chirurgien|ing\u00e9nieur|juriste|magistrat|industriel|chef d'entreprise|escrimeur|boxeur|cycliste|tennisman|journaliste|reporter|photographe|pr\u00e9sentateur|pr\u00e9sentatrice|animateur de radio|animatrice de radio|animateur de t\u00e9l\u00e9vision|animatrice de t\u00e9l\u00e9vision|r\u00e9alisateur|r\u00e9alisatrice|producteur de cin\u00e9ma|productrice de cin\u00e9ma)/i;
 const NON_PERSON_RE = /(commune fran|commune du d\u00e9partement|canton fran|arrondissement|communaut\u00e9 de communes|groupe musical|\balbum\b|extended play|\bfilm\b|s\u00e9rie t\u00e9l\u00e9vis\u00e9e|[\u00e9e]mission de t\u00e9l\u00e9vision|[\u00e9e]glise|ch\u00e2teau|monument historique|\bstade\b|\bprovince\b|district historique|municipality|circonscription [\u00e9e]lectorale|station de m\u00e9tro|gare de|\brue\b|\bavenue\b|\bboulevard\b|\bquartier\b)/i;
 
 function isNonPoetAuthor(a) {
@@ -483,6 +483,35 @@ function auditAuthors(authors) {
     out[v.verdict].push({ id: a.id, nom: authorName(a), sources: v.sources, oeuvres: (a.works || []).length });
   }
   return out;
+}
+
+/*
+ * Statut persisté par auteur (a.authorCert), qui fait avancer les passages :
+ *  - 'certifie'   : au moins une œuvre certifiée poésie, ou biographie « poète » — validé ;
+ *  - 'a-verifier' : ajouté par un utilisateur sans preuve — relecture admin, jamais écarté automatiquement ;
+ *  - 'ecarte'     : identité non poétique claire (journaliste, musicien, politique…) ET aucune œuvre
+ *                   poétique certifiée — retiré seulement avec --prune-authors ;
+ *  - 'inconnu'    : aucune information exploitable en ligne — conservé en l'état, plus jamais retraité.
+ */
+function poetProof(a, cert) {
+  const nCert = Object.keys(cert || {}).length;
+  if (nCert) return { status: 'certifie', src: nCert + ' \u0153uvre(s) certifi\u00e9e(s)' };
+  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
+  if (POET_HINT_RE.test(txt)) return { status: 'certifie', src: 'biographie po\u00e9tique' };
+  return null;
+}
+
+function authorCertStatus(a, cert) {
+  const addedBy = String(a.addedBy || '');
+  const proof = poetProof(a, cert);
+  if (proof) return proof;
+  if (/^u\d+/.test(addedBy)) return { status: 'a-verifier', src: 'ajout\u00e9 par un utilisateur — relecture admin' };
+  if (suspectAuthor(a) || isMusicianAuthor(a)) return { status: 'ecarte', src: 'profil non po\u00e9tique (aucune \u0153uvre de po\u00e9sie certifi\u00e9e)' };
+  return { status: 'inconnu', src: officialSources(a).length ? 'sources officielles sans preuve po\u00e9tique' : 'aucune information en ligne' };
+}
+
+function stampAuthorCert(a, st) {
+  a.authorCert = { status: st.status, src: st.src, date: new Date().toISOString() };
 }
 
 /* ================= Pool de workers ================= */
@@ -571,8 +600,10 @@ async function main() {
   }
   const libAll = (base.authors || []).filter(a => a.status === 'library');
   const authors = libAll.filter(a => (a.works || []).length);
-  const targets = opts.limit ? authors.slice(0, opts.limit) : authors;
-  process.stderr.write('Base chargée : ' + (base.authors || []).length + ' fiches — ' + authors.length + ' avec des œuvres — ' + targets.length + ' à traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + '\n');
+  const dejaTraites = authors.filter(a => a.authorCert && a.authorCert.status);
+  const pending = authors.filter(a => !(a.authorCert && a.authorCert.status));
+  const targets = opts.limit ? pending.slice(0, opts.limit) : pending;
+  process.stderr.write('Base charg\u00e9e : ' + (base.authors || []).length + ' fiches — ' + authors.length + ' avec des \u0153uvres — ' + dejaTraites.length + ' d\u00e9j\u00e0 trait\u00e9(s) (saut\u00e9(s)) — ' + targets.length + ' nouveau(x) \u00e0 traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + '\n');
   process.stderr.write('Étape 1/4 : biographies et drapeaux (Wikipédia + Wikidata)…\n');
   await enrichAuthors(libAll, opts);
   process.stderr.write('Étape 2/4 : audit des auteurs par sources officielles…\n');
@@ -587,10 +618,15 @@ async function main() {
     console.log('Rapport auteurs écrit : ' + opts.report);
   }
   if (opts.pruneAuthors) {
-    const ids = new Set(audit.suspect.map(x => x.id));
     const before = base.authors.length;
-    base.authors = base.authors.filter(a => !ids.has(a.id) || ((a.owned || []).length) || ((a.manualWorks || []).length));
-    console.log('Élagage auteurs : ' + (before - base.authors.length) + ' fiche(s) non poétique(s) retirée(s) (œuvres possédées ou manuelles protégées).');
+    base.authors = base.authors.filter(a => {
+      if (a.status !== 'library' || !(a.works || []).length) return true;
+      if ((a.owned || []).length || (a.manualWorks || []).length) return true;
+      if (a.addedBy === 'admin' || /^u\d+/.test(String(a.addedBy || ''))) return true;
+      if (authorCertStatus(a, a.workCert).status !== 'ecarte') return true;
+      return false;
+    });
+    console.log('\u00c9lagage auteurs : ' + (before - base.authors.length) + ' fiche(s) non po\u00e9tique(s) retir\u00e9e(s) (journalistes, musiciens, politiques\u2026 sans aucune \u0153uvre de po\u00e9sie certifi\u00e9e ; \u0153uvres poss\u00e9d\u00e9es, manuelles, ajouts admin et users toujours prot\u00e9g\u00e9s).');
   }
 
   const detail = [];
@@ -602,6 +638,7 @@ async function main() {
     const r = await certifyAuthor(a, opts);
     a.works = r.works;
     a.workCert = r.cert;
+    stampAuthorCert(a, authorCertStatus(a, r.cert));
     totalCertified += r.certified;
     totalRemoved += r.removed;
     totalFlagged += r.flagged || 0;
@@ -628,11 +665,15 @@ async function main() {
   }
 
   process.stderr.write('Étape 4/4 : écriture des rapports…\n');
-  const summary = 'Auteurs traités : ' + done + ' — œuvres certifiées : +' + totalCertified + ' — retirées : -' + totalRemoved + ' — sans verdict (conservées) : ' + totalFlagged + ' — durée : ' + Math.round((Date.now() - t0) / 1000) + ' s';
+  const stCount = { certifie: 0, 'a-verifier': 0, inconnu: 0 };
+  for (const a of (base.authors || [])) { if (a.authorCert && stCount[a.authorCert.status] != null) stCount[a.authorCert.status]++; }
+  const summary = 'Auteurs trait\u00e9s ce passage : ' + done + ' — \u0153uvres certifi\u00e9es : +' + totalCertified + ' — retir\u00e9es : -' + totalRemoved + ' — sans verdict (conserv\u00e9es) : ' + totalFlagged + ' — dur\u00e9e : ' + Math.round((Date.now() - t0) / 1000) + ' s';
+  const statusLine = 'Statuts auteurs : ' + stCount.certifie + ' certifi\u00e9(s), ' + stCount['a-verifier'] + ' \u00e0 v\u00e9rifier (ajouts users), ' + stCount.inconnu + ' sans information (conserv\u00e9(s))';
   const endLine = '='.repeat(64);
   console.log('\n' + endLine);
   console.log('✔  PASSAGE TERMINÉ');
   console.log('    ' + summary);
+  console.log('    ' + statusLine);
   console.log('    Rapports : rapport-auteurs.json (auteurs) — rapport-auteurs-oeuvres.csv (œuvres, pour Excel)');
   if (opts.push) console.log('    La base nettoyée a été publiée — l\'application la récupérera via « Mettre à jour la base ».');
   else if (!opts.out) console.log('    Aperçu uniquement : aucune donnée publiée.');
@@ -674,4 +715,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches };
