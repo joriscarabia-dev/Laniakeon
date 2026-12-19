@@ -70,7 +70,7 @@ let lastSparql = 0;
 const SPARQL_GAP = 250;
 
 async function apiJSON(url) {
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 5; attempt++) {
     const gap = Date.now() - lastSparql;
     if (gap < SPARQL_GAP) await sleep(SPARQL_GAP - gap);
     lastSparql = Date.now();
@@ -78,18 +78,21 @@ async function apiJSON(url) {
     try {
       res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
     } catch (e) {
-      if (attempt === 2) throw e;
+      if (attempt === 4) throw e;
       await sleep(1500 * (attempt + 1));
       continue;
     }
     if (res.status === 429) {
-      await sleep(5000 * (attempt + 1));
+      const ra = parseInt(res.headers.get('retry-after'), 10);
+      const wait = isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 60000) : 8000 * (attempt + 1);
+      process.stderr.write(' Wikidata/serveur : trop de requ\u00eates, nouvelle tentative dans ' + Math.round(wait / 1000) + ' s\u2026');
+      await sleep(wait);
       continue;
     }
     if (!res.ok) throw new Error('HTTP ' + res.status + ' — ' + url.slice(0, 90));
     return res.json();
   }
-  throw new Error('API indisponible après 3 essais');
+  throw new Error('API indisponible apr\u00e8s 5 essais (service surcharg\u00e9) — reprise au prochain passage');
 }
 
 async function wikidataAuthorWorks(qid) {
