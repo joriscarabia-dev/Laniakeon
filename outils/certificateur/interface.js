@@ -31,10 +31,10 @@ function forgetToken() {
   try { fs.unlinkSync(TOKEN_FILE); } catch (e) {}
 }
 let runToken = loadStoredToken();
-function ghToken() { return process.env.GH_TOKEN || runToken; }
+function ghToken() { return runToken || process.env.GH_TOKEN || ''; }
 function childEnv() {
   const e = Object.assign({}, process.env);
-  if (!e.GH_TOKEN && runToken) e.GH_TOKEN = runToken;
+  if (runToken) e.GH_TOKEN = runToken;
   return e;
 }
 
@@ -187,7 +187,8 @@ function publicState() {
   return Object.assign({}, state, {
     log: state.log.slice(-400),
     progress: state.total ? Math.round((state.done / state.total) * 100) : 0,
-    token: Boolean(ghToken())
+    token: Boolean(ghToken()),
+    tokenSource: runToken ? 'fichier' : (process.env.GH_TOKEN ? 'env' : '')
   });
 }
 
@@ -296,7 +297,7 @@ const PAGE = `<!doctype html>
         <button id="toksave" style="flex:0 0 auto">Enregistrer</button>
         <button id="tokforget" class="stop" style="flex:0 0 auto;display:none">Oublier</button>
       </div>
-      <div style="font-size:13px;color:var(--mut);margin-top:6px">Enregistré une fois, le jeton est mémorisé sur cet ordinateur (dossier de votre profil, <b>hors du dépôt</b>) : plus besoin de le ressaisir. « Oublier » l'efface. Créez-le sur github.com/settings/tokens (permission « Contents : lecture et écriture »).</div>
+      <div style="font-size:13px;color:var(--mut);margin-top:6px">Enregistré une fois, le jeton est mémorisé sur cet ordinateur (dossier de votre profil, <b>hors du dépôt</b>) : plus besoin de le ressaisir. <b>Un jeton collé ici a la priorité sur une éventuelle variable d'environnement GH_TOKEN</b> — pour changer de jeton, collez simplement le nouveau et enregistrez. « Oublier » efface le jeton enregistré (l'interface retombe alors sur la variable GH_TOKEN si elle existe). Créez-le sur github.com/settings/tokens (permission « Contents : lecture et écriture »).</div>
     </div>
     <div style="margin-top:6px">État : <span id="etat" class="badge"></span> · <a href="#" id="tokmanage">gérer le jeton</a></div>
   </div>
@@ -423,7 +424,7 @@ let cur = null;
 let tokManage = false;
 function render(s) {
   cur = s;
-  $('token').textContent = s.token ? 'détecté' : 'absent';
+  $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
   $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
   $('tokforget').style.display = s.token ? '' : 'none';
