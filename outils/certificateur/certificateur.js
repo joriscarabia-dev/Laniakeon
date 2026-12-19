@@ -969,6 +969,11 @@ async function main() {
     console.error('--continu n\u00e9cessite --push : sans publication, chaque passage referait exactement les m\u00eames d\u00e9cisions.');
     process.exit(1);
   }
+  if (opts.reset && opts.continu) {
+    console.error('--reset et --continu sont incompatibles : --reset effacerait les verdicts publi\u00e9s par le passage pr\u00e9c\u00e9dent, et la boucle rejugerait ind\u00e9finiment les m\u00eames premiers auteurs.');
+    console.error('Pour un re-audit complet : un seul passage avec --reset --push (sans --continu, sans --limit).');
+    process.exit(1);
+  }
   const t0 = Date.now();
 
   if (opts.reprise) { await runReprise(opts); return; }

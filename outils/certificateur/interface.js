@@ -470,6 +470,10 @@ function loadOpts() {
 loadOpts();
 ['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
+  if ($('reset').checked && $('continu').checked) {
+    alert('Options incompatibles : « Re-audit complet depuis zéro » effacerait les verdicts au début de CHAQUE passage, et la boucle continue rejugerait indéfiniment les mêmes premiers auteurs.\\n\\nPour un re-audit complet : cochez « Re-audit complet » sans « Mode continu », en un seul passage (videz aussi le nombre max).');
+    return;
+  }
   if ($('reset').checked && !confirm('Re-audit complet depuis z\u00e9ro : tous les verdicts actuels (certifi\u00e9s, \u00e9cart\u00e9s, \u00e0 v\u00e9rifier) seront effac\u00e9s et toute la base rejug\u00e9e. Continuer ?')) return;
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
