@@ -16,6 +16,28 @@ const { URL } = require('url');
 const PORT = 8477;
 const DIR = __dirname;
 
+const TOKEN_FILE = path.join(os.homedir(), '.laniakeon', 'jeton.txt');
+function loadStoredToken() {
+  try { return fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch (e) { return ''; }
+}
+function storeToken(t) {
+  try {
+    fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true });
+    fs.writeFileSync(TOKEN_FILE, t + '\n', { mode: 0o600 });
+    return true;
+  } catch (e) { return false; }
+}
+function forgetToken() {
+  try { fs.unlinkSync(TOKEN_FILE); } catch (e) {}
+}
+let runToken = loadStoredToken();
+function ghToken() { return process.env.GH_TOKEN || runToken; }
+function childEnv() {
+  const e = Object.assign({}, process.env);
+  if (!e.GH_TOKEN && runToken) e.GH_TOKEN = runToken;
+  return e;
+}
+
 /* ============ Recherche dans la base partagée ============ */
 
 const NAT_MAP = {
@@ -43,7 +65,7 @@ async function loadBase() {
   if (baseLoading) return baseLoading;
   baseLoading = (async () => {
     const headers = { Accept: 'application/vnd.github.raw' };
-    if (process.env.GH_TOKEN) headers.Authorization = 'Bearer ' + process.env.GH_TOKEN;
+    if (ghToken()) headers.Authorization = 'Bearer ' + ghToken();
     const res = await fetch('https://api.github.com/repos/joriscarabia-dev/Laniakeon/contents/poesie-xxe/data/base.json?ref=main', { headers });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     baseCache = JSON.parse(await res.text());
@@ -164,7 +186,8 @@ function pushLog(line) {
 function publicState() {
   return Object.assign({}, state, {
     log: state.log.slice(-400),
-    progress: state.total ? Math.round((state.done / state.total) * 100) : 0
+    progress: state.total ? Math.round((state.done / state.total) * 100) : 0,
+    token: Boolean(ghToken())
   });
 }
 
@@ -177,7 +200,7 @@ function startJob(opts) {
   if (state.running) return { error: 'Un passage est déjà en cours.' };
   let args;
   if (opts.reprise) {
-    if (!process.env.GH_TOKEN) return { error: 'Publication impossible : jeton GH_TOKEN absent. Lancez « set GH_TOKEN=ghp_... » dans le CMD avant de démarrer l\'interface.' };
+    if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans le champ « Jeton GitHub » en haut de la page, puis relancez.' };
     args = ['certificateur.js', '--reprise', '--push'];
   } else {
     args = ['certificateur.js', '--download'];
@@ -195,7 +218,7 @@ function startJob(opts) {
     args.push('--continu');
   }
   if (opts.push) {
-    if (!process.env.GH_TOKEN) return { error: 'Publication impossible : jeton GH_TOKEN absent. Lancez « set GH_TOKEN=ghp_... » dans le CMD avant de démarrer l\'interface.' };
+    if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans le champ « Jeton GitHub » en haut de la page, puis relancez.' };
     args.push('--push');
   }
   Object.assign(state, {
@@ -203,7 +226,7 @@ function startJob(opts) {
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
     log: [], job: opts.reprise ? 'reprise' : 'passage'
   });
-  child = spawn(process.execPath, args, { cwd: DIR, env: process.env, windowsHide: true });
+  child = spawn(process.execPath, args, { cwd: DIR, env: childEnv(), windowsHide: true });
   let buf = '';
   const onData = (d) => {
     buf += d.toString('utf8');
@@ -240,7 +263,7 @@ const PAGE = `<!doctype html>
   .card { background:var(--card); border:1px solid #e4ded2; border-radius:10px; padding:18px 20px; margin-bottom:18px; }
   h2 { font-size:17px; margin:0 0 12px; font-variant:small-caps; letter-spacing:.5px; }
   label { display:block; margin:10px 0 4px; font-size:14px; color:var(--mut); }
-  input[type=text], input[type=number] { width:100%; padding:8px 10px; border:1px solid #d8d1c2; border-radius:6px; font:inherit; font-size:15px; background:#fffdf8; }
+  input[type=text], input[type=number], input[type=password] { width:100%; padding:8px 10px; border:1px solid #d8d1c2; border-radius:6px; font:inherit; font-size:15px; background:#fffdf8; }
   .row { display:flex; gap:14px; flex-wrap:wrap; }
   .row > div { flex:1; min-width:140px; }
   .checks label { display:flex; align-items:center; gap:8px; color:var(--ink); font-size:15px; margin:8px 0; cursor:pointer; }
@@ -266,7 +289,16 @@ const PAGE = `<!doctype html>
   <div class="card">
     <h2>Jetons &amp; état</h2>
     <div>Jeton GitHub (GH_TOKEN) : <span id="token" class="badge"></span></div>
-    <div style="margin-top:6px">État : <span id="etat" class="badge"></span></div>
+    <div id="tokenRow" style="display:none;margin-top:10px">
+      <label for="tokin">Collez votre jeton d'accès personnel (ghp_… ou github_pat_…)</label>
+      <div class="row">
+        <input type="password" id="tokin" placeholder="ghp_…" autocomplete="off" style="flex:1;min-width:0">
+        <button id="toksave" style="flex:0 0 auto">Enregistrer</button>
+        <button id="tokforget" class="stop" style="flex:0 0 auto;display:none">Oublier</button>
+      </div>
+      <div style="font-size:13px;color:var(--mut);margin-top:6px">Enregistré une fois, le jeton est mémorisé sur cet ordinateur (dossier de votre profil, <b>hors du dépôt</b>) : plus besoin de le ressaisir. « Oublier » l'efface. Créez-le sur github.com/settings/tokens (permission « Contents : lecture et écriture »).</div>
+    </div>
+    <div style="margin-top:6px">État : <span id="etat" class="badge"></span> · <a href="#" id="tokmanage">gérer le jeton</a></div>
   </div>
 
   <div class="card">
@@ -388,10 +420,13 @@ async function refreshEtat() {
 refreshEtat(); setInterval(refreshEtat, 30000);
 $('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(0); });
 let cur = null;
+let tokManage = false;
 function render(s) {
   cur = s;
   $('token').textContent = s.token ? 'détecté' : 'absent';
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
+  $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
+  $('tokforget').style.display = s.token ? '' : 'none';
   $('etat').textContent = s.running ? 'passage en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
   $('etat').className = 'badge ' + (s.running ? 'warn' : 'ok');
   $('go').disabled = s.running; $('stop').style.display = s.running ? '' : 'none'; $('reprise').disabled = s.running;
@@ -446,6 +481,23 @@ $('reprise').addEventListener('click', () => {
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reprise: true }) }).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
+$('toksave').addEventListener('click', async () => {
+  const t = $('tokin').value.trim();
+  if (!t) { alert("Collez d'abord votre jeton dans le champ."); return; }
+  try {
+    const d = await (await fetch('/set-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) })).json();
+    if (d.error) { alert(d.error); return; }
+    $('tokin').value = '';
+  } catch (e) { alert('Erreur : ' + e.message); }
+});
+$('tokin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('toksave').click(); });
+$('tokmanage').addEventListener('click', (e) => { e.preventDefault(); tokManage = !tokManage; if (cur) render(cur); });
+$('tokforget').addEventListener('click', async () => {
+  if (!confirm('Effacer le jeton enregistré sur cet ordinateur ?')) return;
+  try { await fetch('/forget-token', { method: 'POST' }); } catch (err) {}
+  tokManage = true;
+  if (cur) render(cur);
+});
 const es = new EventSource('/events');
 es.onmessage = (e) => { const d = JSON.parse(e.data); if (d.state) render(d.state); };
 fetch('/state').then(r => r.json()).then(render);
@@ -476,6 +528,35 @@ const server = http.createServer((req, res) => {
     });
   } else if (u.pathname === '/stop' && req.method === 'POST') {
     if (child) child.kill();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  } else if (u.pathname === '/set-token' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (d) => { body += d; if (body.length > 1e4) req.destroy(); });
+    req.on('end', () => {
+      let opts = {};
+      try { opts = JSON.parse(body || '{}'); } catch (e) {}
+      const t = String(opts.token || '').trim();
+      if (!t) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Jeton vide.' }));
+        return;
+      }
+      if (!/^[A-Za-z0-9_]{20,}$/.test(t)) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Format de jeton non reconnu (attendu : ghp_… ou github_pat_…, sans espaces).' }));
+        return;
+      }
+      runToken = t;
+      const stored = storeToken(t);
+      broadcast({ type: 'state', state: publicState() });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, stored }));
+    });
+  } else if (u.pathname === '/forget-token' && req.method === 'POST') {
+    runToken = '';
+    forgetToken();
+    broadcast({ type: 'state', state: publicState() });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
   } else if (u.pathname === '/api/search') {
