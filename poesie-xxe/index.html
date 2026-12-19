@@ -41,9 +41,9 @@
     display: flex; align-items: baseline; gap: 10px;
     border-bottom: 1px solid rgba(212,169,78,.25);
   }
-  header h1 { font-size: 20px; font-weight: normal; letter-spacing: .5px; }
-  header .count { color: var(--accent); font-size: 13px; font-style: italic; }
-  main { flex: 1; overflow-y: auto; padding: 14px 14px 90px; }
+  header h1 { font-size: 17px; font-weight: normal; letter-spacing: .5px; white-space: nowrap; }
+  header .count { color: var(--accent); font-size: 12px; font-style: italic; }
+  main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 14px 14px 90px; }
   section.view { display: none; }
   section.view.active { display: block; }
 
@@ -106,12 +106,6 @@
   .btn-col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 
   .author-card { display: flex; align-items: center; gap: 12px; cursor: pointer; }
-  main::-webkit-scrollbar { width: 14px; }
-  main::-webkit-scrollbar-track { background: rgba(122,162,255,.06); }
-  main::-webkit-scrollbar-thumb {
-    background: rgba(122,162,255,.45); border-radius: 8px;
-    border: 3px solid transparent; background-clip: padding-box;
-  }
   #alpha-rail {
     position: fixed; right: 1px; top: 50%; transform: translateY(-50%);
     display: flex; flex-direction: column; align-items: center;
@@ -130,12 +124,13 @@
     box-shadow: 0 4px 16px rgba(0,0,0,.45); pointer-events: none;
   }
   .author-card .avatar {
+    position: relative;
     width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
     background: var(--card2); border: 1px solid rgba(212,169,78,.4);
     display: flex; align-items: center; justify-content: center;
     color: var(--accent); font-size: 17px; overflow: hidden;
   }
-  .author-card .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .author-card .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .author-card .meta { flex: 1; min-width: 0; }
   .author-card .name { font-size: 16px; }
   .author-card .dates { font-size: 12.5px; color: var(--ink-dim); font-style: italic; margin-top: 2px; }
@@ -212,8 +207,8 @@
   .user-chip {
     background: rgba(255,255,255,.07); border: 1px solid rgba(212,169,78,.35);
     color: var(--ink); border-radius: 999px; padding: 6px 14px;
-    font-family: inherit; font-size: 13.5px; cursor: pointer;
-    max-width: 42vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: inherit; font-size: 13px; cursor: pointer;
+    max-width: 36vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .user-dropdown {
     position: absolute; right: 0; top: calc(100% + 8px);
@@ -263,10 +258,11 @@
     </div>
 
     <h2 class="sub">Ma base d'auteurs</h2>
-    <div id="lib-stats" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin:-4px 0 2px"></div>
-    <div id="lib-dash" style="font-size:12px;color:var(--ink-dim);margin:0 0 10px;line-height:1.5"></div>
-    <div class="row" style="margin-bottom:10px">
-      <input type="text" id="in-filter" placeholder="Filtrer — nom, pays, titre d'œuvre…">
+    <div class="row" style="margin-bottom:8px">
+      <input type="text" id="in-filter" placeholder="Taper le nom d'un auteur, un pays, une œuvre…" style="flex:1 1 auto;min-width:0;font-size:16px;padding:11px 12px">
+      <button class="btn secondary" id="btn-random" title="Poète au hasard" style="flex:0 0 auto;padding:10px 14px;margin:0">🎲</button>
+    </div>
+    <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
       <select id="in-lang" style="flex:0 0 auto;width:auto;font-size:14px">
         <option value="all">Toutes langues</option>
         <option value="fr">Français</option>
@@ -277,23 +273,15 @@
         <option value="lastname">Nom de famille</option>
         <option value="alpha">Prénom (A → Z)</option>
         <option value="date">Par date</option>
-        <option value="quality">Fiches les plus complètes</option>
+        <option value="quality">Fiches complètes</option>
       </select>
       <select id="in-own" style="flex:0 0 auto;width:auto;font-size:14px">
         <option value="all">Toutes les fiches</option>
-        <option value="owned">Avec œuvres possédées</option>
-        <option value="no">Sans œuvre possédée</option>
+        <option value="owned">Œuvres possédées</option>
+        <option value="no">Sans œuvre</option>
       </select>
     </div>
-    <div class="btn-col" style="margin:0 0 10px">
-      <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
-      <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
-      <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
-      <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
-      <button class="btn secondary" id="btn-prune-base">🧹 Élaguer la base (fiches non poétiques)</button>
-      <button class="btn secondary" id="btn-random">🎲 Poète au hasard</button>
-      <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
-    </div>
+    <button class="btn" id="btn-enrich-all" style="width:100%;margin-bottom:10px">☕ Enrichir toute la base (bios & œuvres)</button>
     <div id="author-list"></div>
     <div id="alpha-rail" class="hidden"></div>
     <div id="alpha-bubble" class="hidden"></div>
@@ -302,7 +290,6 @@
     <h2 class="sub">Sauvegarde</h2>
     <div class="btn-col">
       <button class="btn secondary" id="btn-export">⬇︎ Exporter ma base (JSON)</button>
-      <button class="btn secondary" id="btn-export-csv">⬇︎ Exporter en CSV (tableur)</button>
       <button class="btn secondary" id="btn-import">⬆︎ Importer une base (JSON)</button>
       <input type="file" id="in-import" accept="application/json" class="hidden">
     </div>
@@ -442,6 +429,22 @@
         Garder l'écran allumé pendant les recherches
       </label>
     </div>
+
+    <div class="card" style="margin-top:12px">
+      <h2 class="sub" style="margin:0 0 8px">🛠 Outils</h2>
+      <div class="btn-col" style="margin-top:0">
+        <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
+        <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
+        <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
+        <button class="btn secondary" id="btn-prune-base">🧹 Élaguer la base (fiches non poétiques)</button>
+        <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h2 class="sub" style="margin:0 0 8px">📊 Statistiques</h2>
+      <div id="settings-stats" style="font-size:13.5px;line-height:1.9"></div>
+    </div>
   </section>
 </main>
 
@@ -483,7 +486,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v58';
+const APP_VERSION = 'v60';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -582,7 +585,44 @@ function uid() { return 'a' + Date.now().toString(36) + Math.random().toString(3
 
 function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
 
-function isLatin(s) { return !/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(String(s || '')); }
+function isLatin(s) { return !/[\u0370-\u03FF\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u0900-\u097F\u0E00-\u0E7F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(String(s || '')); }
+
+/* Diacritiques « savants » d'une translittération (macrons, brèves, ʿayn) → lettres simples */
+function plainLatin(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036F]/g, '').replace(/[\u02BE\u02BF\u02BC]/g, "'");
+}
+
+const CYR_MAP = {
+  'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'io','ж':'j','з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'ou','ф':'f','х':'kh','ц':'ts','ч':'tch','ш':'ch','щ':'chtch','ъ':'','ы':'y','ь':'','э':'e','ю':'you','я':'ia',
+  'і':'i','ї':'i','є':'ie','ґ':'g','ў':'ou','ђ':'dj','ј':'j','љ':'li','њ':'ni','ћ':'tch','ќ':'k','џ':'dz'
+};
+function translitWord(map, w) {
+  let out = '';
+  for (const ch of w) {
+    const lo = ch.toLowerCase();
+    if (!(lo in map)) { out += ch; continue; }
+    let m = map[lo];
+    if (ch !== lo && m) m = m.charAt(0).toUpperCase() + m.slice(1);
+    out += m;
+  }
+  return out;
+}
+function translitCyrillic(name) {
+  return String(name || '').split(/(\s+|-)/).map(p => /[\u0400-\u04FF]/.test(p) ? translitWord(CYR_MAP, p) : p).join('').replace(/iy(?=\s|$|-)/g, 'i').replace(/([aeiouy])y(?=\s|$|-)/g, '$1ï');
+}
+
+const GR_MAP = { 'α':'a','β':'v','γ':'g','δ':'d','ε':'e','ζ':'z','η':'i','θ':'th','ι':'i','κ':'k','λ':'l','μ':'m','ν':'n','ξ':'x','ο':'o','π':'p','ρ':'r','σ':'s','ς':'s','τ':'t','υ':'y','φ':'f','χ':'ch','ψ':'ps','ω':'o' };
+function translitGreek(name) {
+  let t = String(name || '').normalize('NFD').replace(/[\u0300-\u036F]/g, '')
+    .replace(/ου/g, 'ou').replace(/Ου/g, 'Ou')
+    .replace(/αι/g, 'e').replace(/Αι/g, 'E')
+    .replace(/ει/g, 'i').replace(/ΕΙ/g, 'I')
+    .replace(/οι/g, 'i').replace(/ΟΙ/g, 'I')
+    .replace(/αυ/g, 'av').replace(/Αυ/g, 'Av')
+    .replace(/ευ/g, 'ev').replace(/Ευ/g, 'Ev')
+    .replace(/μπ/g, 'b').replace(/Μπ/g, 'B');
+  return t.split(/(\s+|-)/).map(p => /[\u0370-\u03FF]/.test(p) ? translitWord(GR_MAP, p) : p).join('');
+}
 
 const AR_MAP = {
   'ب':'b','ت':'t','ث':'th','ج':'dj','ح':'h','خ':'kh','د':'d','ذ':'dh','ر':'r','ز':'z',
@@ -629,7 +669,13 @@ function translitArabic(name) {
 function displayName(a) {
   const n = authorName(a);
   if (isLatin(n)) return n;
-  const lat = a.nameLatin || translitArabic(n);
+  let lat = a.nameLatin ? plainLatin(a.nameLatin).trim() : '';
+  if (!lat || !isLatin(lat)) {
+    if (/[\u0400-\u04FF]/.test(n)) lat = translitCyrillic(n);
+    else if (/[\u0370-\u03FF]/.test(n)) lat = translitGreek(n);
+    else lat = translitArabic(n);
+  }
+  lat = lat.trim();
   return lat && lat !== n ? lat + ' (' + n + ')' : n;
 }
 function datesLabel(a) {
@@ -669,6 +715,7 @@ function switchTab(name) {
   document.querySelectorAll('section.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   main.scrollTo({ top: 0 });
   if (name === 'discover') loadRemovalsGuard(false);
+  if (name === 'settings') renderSettingsStats();
 }
 $('btn-credit-back').addEventListener('click', () => switchTab('library'));
 $('btn-settings-back').addEventListener('click', () => switchTab('library'));
@@ -907,7 +954,11 @@ function renderLibrary() {
   }
   for (const a of authors.slice(0, libShown)) {
     const nat = natInfo(a);
-    const initials = (a.first ? a.first[0] : '') + (a.last ? a.last[0] : '');
+    let initials = (a.first ? a.first[0] : '') + (a.last ? a.last[0] : '');
+    if (!initials) {
+      const ws = displayName(a).replace(/\([^)]*\)/g, ' ').split(/[\s'\u2019-]+/).filter(Boolean);
+      initials = ws.slice(0, 2).map(w => w.charAt(0)).join('').toUpperCase();
+    }
     html +=
       '<div class="card author-card" data-author-id="' + esc(a.id) + '" data-letter="' + esc(letterOf(a)) + '">' +
         '<div class="avatar">' + esc(initials || '?') + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</div>' +
@@ -918,7 +969,6 @@ function renderLibrary() {
           (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
-          ((a.owned && a.owned.length ? 6 : authorCompleteness(a)) < 4 ? '<span class="tag" title="Compl\u00e9tude de la fiche (bio, \u0153uvres, nationalit\u00e9, dates)">' + authorCompleteness(a) + '/6</span>' : '') +
         '</div>' +
       '</div>';
   }
@@ -933,22 +983,31 @@ function renderLibrary() {
   $('header-count').textContent = lib.length
     ? lib.length + ' auteur' + (lib.length > 1 ? 's' : '')
     : '';
-  $('lib-stats').textContent = lib.length
-    ? lib.length + ' po\u00e8te(s) \u00b7 ' + lib.filter(a => a.enrichedAt).length + ' fiche(s) enrichie(s) \u00b7 ' +
-      lib.reduce((n, a) => n + (a.works || []).length, 0) + ' \u0153uvre(s) \u00b7 ' +
-      lib.reduce((n, a) => n + (a.owned || []).length, 0) + ' poss\u00e9d\u00e9e(s)'
-    : '';
+  renderDuplicates();
+  ghRefreshStatus();
+}
+
+function renderSettingsStats() {
+  const el = $('settings-stats');
+  if (!el) return;
+  const lib = libraryAuthors();
+  if (!lib.length) { el.textContent = 'Base vide.'; return; }
+  const fmt = v => v.toLocaleString('fr');
+  const enriched = lib.filter(a => a.enrichedAt).length;
+  const totalWorks = lib.reduce((n, a) => n + (a.works || []).length, 0);
+  const totalOwned = lib.reduce((n, a) => n + (a.owned || []).length, 0);
   const withBio = lib.filter(a => a.bio || a.description).length;
   const withWorks = lib.filter(a => (a.works || []).length).length;
   const empty = lib.filter(a => !(a.works || []).length && !(a.bio || a.description)).length;
   const nAr = lib.filter(a => authorLangTag(a) === 'ar').length;
   const nFr = lib.filter(a => authorLangTag(a) === 'fr').length;
-  $('lib-dash').textContent = lib.length
-    ? 'Couverture \u2014 bio : ' + withBio + '/' + lib.length + ' \u00b7 \u0153uvres : ' + withWorks + '/' + lib.length +
-      ' \u00b7 \u00e0 compl\u00e9ter : ' + empty + ' \u00b7 FR ' + nFr + ' \u00b7 AR ' + nAr + ' \u00b7 autre ' + (lib.length - nFr - nAr)
-    : '';
-  renderDuplicates();
-  ghRefreshStatus();
+  el.innerHTML =
+    '<div>Auteurs : <b>' + fmt(lib.length) + '</b></div>' +
+    '<div>Fiches enrichies : <b>' + fmt(enriched) + '</b> (' + Math.round(enriched * 100 / lib.length) + ' %)</div>' +
+    '<div>Œuvres recensées : <b>' + fmt(totalWorks) + '</b> — possédées : <b>' + fmt(totalOwned) + '</b></div>' +
+    '<div>Couverture : bio <b>' + fmt(withBio) + '/' + fmt(lib.length) + '</b> · œuvres <b>' + fmt(withWorks) + '/' + fmt(lib.length) + '</b></div>' +
+    '<div>Fiches à compléter : <b>' + fmt(empty) + '</b></div>' +
+    '<div>Langues : FR <b>' + fmt(nFr) + '</b> · AR <b>' + fmt(nAr) + '</b> · autre <b>' + fmt(lib.length - nFr - nAr) + '</b></div>';
 }
 
 let alphaEntries = [];
@@ -1340,53 +1399,6 @@ $('btn-export').addEventListener('click', async () => {
   toast('Base exportée : ' + filename);
 });
 
-$('btn-export-csv').addEventListener('click', () => {
-  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""').replace(/\s*\n\s*/g, ' ') + '"';
-  const langLabel = t => t === 'ar' ? 'arabe' : (t === 'fr' ? 'français' : 'autre');
-  const rows = ['Auteur;Naissance;Mort;Langue;Bio;Oeuvre;Annee;Possedee'];
-  for (const a of libraryAuthors()) {
-    const base = [
-      displayName(a),
-      a.birth || '',
-      a.death || '',
-      langLabel(authorLangTag(a)),
-      a.bio || a.description || ''
-    ];
-    const works = (a.works || []).map(w => typeof w === 'string' ? w : (w && w.title) || '');
-    if (!works.length) {
-      rows.push(base.concat(['', '', '']).map(q).join(';'));
-      continue;
-    }
-    for (const w of works) {
-      rows.push(base.concat([
-        w,
-        (a.workYears && a.workYears[w]) || '',
-        (a.owned || []).indexOf(w) >= 0 ? 'oui' : ''
-      ]).map(q).join(';'));
-    }
-  }
-  const csv = '\ufeff' + rows.join('\r\n');
-  const filename = 'poetes-xxe-' + new Date().toISOString().slice(0, 10) + '.csv';
-  const file = new File([csv], filename, { type: 'text/csv' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try {
-      navigator.share({ files: [file], title: 'Base « Poètes du XXe siècle » (CSV)' });
-      return;
-    } catch (err) {
-      if (err && err.name === 'AbortError') return;
-    }
-  }
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-  toast('Export CSV : ' + filename);
-});
 
 $('btn-import').addEventListener('click', () => $('in-import').click());
 $('in-import').addEventListener('change', e => {
