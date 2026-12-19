@@ -1,7 +1,7 @@
 /* Tests du certificateur — node outils/certificateur/test.js */
 'use strict';
 const assert = require('assert');
-const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, parseArgs, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, suspectAuthor, nonPoetReason } = require('./certificateur.js');
+const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, parseArgs, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, suspectAuthor, nonPoetReason, idrefCountryQids, bnfIdrefArk } = require('./certificateur.js');
 
 let ok = 0;
 function T(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else { ok++; console.log('ok: ' + m); } }
@@ -174,5 +174,25 @@ const xmlGuillaumeTell = '<srw:records>' +
   '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Th\u00e9\u00e2tre de la monnaie</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">prm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
   '</srw:records>';
 T(bnfWorkVerdict(parseBnfTypes(xmlGuillaumeTell), 'Guillaume Tell').verdict === 'prose', '« Guillaume Tell » : partitions sans mention de poésie → retirée');
+/* Titres-traités : marqueurs évidents seulement ; « musique » seul ne suffit plus */
+T(isPoetryWork("La Musique dans les établissements d'enseignement") === false, "traité (enseignement) → retiré");
+T(isPoetryWork("Traité de droit commercial") === false, "traité de → retiré");
+T(isPoetryWork("Cours d'agriculture moderne") === false, "cours → retiré");
+T(isPoetryWork("Grammaire française") === false, "grammaire → retirée");
+T(isPoetryWork("Musique d'intérieur") === true, "« musique » seul → conservé (pas de suppression sur un mot)");
+T(isPoetryWork("Poèmes sur la musique") === true, "mot de poésie présent → protégé");
+r = applyCertification({ works: ["La Musique à l'école"], owned: [], manualWorks: [], workCert: {} }, [
+  { title: "La Musique à l'école", verdict: 'prose', src: 'BnF : imprimé hors poésie (sujet non littéraire)' }
+], null, {});
+T(r.removed === 1, "double signal BnF + sujet → retirée");
+
+/* IdRef : champ UNIMARC 102 (nationalité) */
+const xmlIdref = '<datafield tag="102" ind1=" " ind2=" "><subfield code="a">FR</subfield></datafield>';
+T(idrefCountryQids(xmlIdref).join(',') === 'Q142', 'IdRef 102 FR → France');
+T(idrefCountryQids('<datafield tag="102"><subfield code="a">FR</subfield><subfield code="a">GB</subfield></datafield>').join(',') === 'Q142,Q145', 'IdRef 102 multiple → France + Royaume-Uni');
+T(idrefCountryQids('<datafield tag="103"><subfield code="a">FR</subfield></datafield>').length === 0, 'autre champ ignoré (jamais deviné)');
+T(idrefCountryQids('').length === 0, 'notice sans champ 102 → aucun drapeau');
+T(bnfIdrefArk('… <owl:sameAs rdf:resource="http://www.idref.fr/027178773/id"/> …') === '027178773', 'PPN IdRef 9 chiffres extrait du RDF BnF');
+T(bnfIdrefArk('rien ici') === null, 'RDF sans IdRef → null');
 
 console.log(ok + ' tests OK');

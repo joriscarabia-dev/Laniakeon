@@ -25,6 +25,11 @@ const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture
 const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|[ée]loge de|hommage [àa]|pendant le si[èe]ge|souvenirs de|[ée]tude sur|essai sur|tombeau de|[àa] la m[ée]moire de)/i;
 const NONPOETRY_TITLE_RE = /(math[ée]matiques|\bmaths?\b|terminale|1re g[ée]n[ée]rale|2nde|grand oral|physique-chimie|\bsvt\b|livre scolaire|manuel scolaire|exercices? de|corrig[ée]s? de|concours de|dissertation|monographie de|m[ée]moire de|th[èe]se de|th[èe]se pour|cours de|m[ée]thodologie|annales du|nouveau bac|bac 20|baccalaur[ée]at|[ée]preuve de)/i;
 const WORK_POETRY_RE = /(po[eè]me|po[eé]sie|po[eé]tique|poetic|poetry|lyrisme|lyric|recueil|sonnet|élégie|elegy|alexandrin|\bvers\b)/i;
+/* Marqueurs [ée]vidents de traité, cours ou manuel (pas un recueil) — suppression directe.
+   Les autres sujets (musique, droit, m[ée]decine…) ne comptent qu'en double signal avec la BnF. */
+const TREATISE_TITLE_RE = /(\btrait[ée] de\b|\btrait[ée] pour\b|\bcours\b|\bmanuel de\b|\bpr[ée]cis de\b|\binitiation [àa]\b|\benseignement\b|grammaire|orthographe|conjugaison|p[ée]dagogie|comptabilit[ée]|st[ée]nographie|\bvocabulaire\b)/i;
+/* Sujets non littéraires : ne servent qu'avec un verdict BnF (imprim[ée] hors genre po[ée]tique). */
+const SUBJECT_HINT_RE = /(musique|musical|\bdroit\b|l[ée]gislation|jurisprudence|m[ée]decine|chirurgie|hygi[èe]ne|pathologie|agriculture|viticulture|\bcommerce\b|industrie|chimie|botanique|zoologie|g[ée]ologie|g[ée]ographie|statistique|[ée]conomie|\bfinances?\b|\bmilitaire\b|tactique|artillerie|[ée]ducation)/i;
 const WORK_PROSE_RE = /(essai|essay|roman|novel|nouvelle|novella|short story|conte|tale|récit|thé[âa]tre|play|drame|com[ée]die|trag[ée]die|mystère|vaudeville|pi[èe]ce|lettre|letters|correspondance|épistolaire|article|discours|speech|conférence|journal\b|mémoires|memoir|autobiograph|diary|sc[ée]nario|screenplay|op[ée]ra|chanson|song|traduction|translation|chronique|pamphlet|entretien|interview|dictionnaire|encyclop[ée]die|anthologie)/i;
 
 function isPoetryWork(w) {
@@ -34,6 +39,7 @@ function isPoetryWork(w) {
   if (/symphonique/i.test(t)) return false;
   if (MUSIC_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
   if (PROSE_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  if (TREATISE_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
   if (NONPOETRY_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
   return true;
 }
@@ -372,7 +378,12 @@ async function certifyAuthor(a, opts) {
         extra.push({ title: w, verdict: ov.verdict, src: ov.src });
         process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = ' + (ov.verdict === 'poetic' ? 'po\u00e9sie' : 'prose') + '\n');
       } else if (bv && bv.verdict === 'texte') {
-        process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e\n');
+        if (SUBJECT_HINT_RE.test(w) && !WORK_POETRY_RE.test(w)) {
+          extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 hors po\u00e9sie (sujet non litt\u00e9raire)' });
+          process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb imprim\u00e9 + sujet non litt\u00e9raire \u2014 hors po\u00e9sie\n');
+        } else {
+          process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e\n');
+        }
       }
     } catch (e) { /* réseau indisponible : l'œuvre reste conservée */ }
   }
@@ -438,10 +449,32 @@ function parseBnfCountry(rdf) {
   return m ? m[1] : null;
 }
 
+function bnfIdrefArk(rdf) {
+  const m = String(rdf || '').match(/idref\.fr\/(\d{8,9})/);
+  return m ? m[1] : null;
+}
+
 async function bnfAuthorCountry(ark) {
   const rdf = await httpText('https://data.bnf.fr/ark:/12148/' + ark + '.rdf', 'bnf');
   const c = parseBnfCountry(rdf);
-  return c && MARC_CODE_TO_QID[c] ? MARC_CODE_TO_QID[c] : null;
+  return { qid: c && MARC_CODE_TO_QID[c] ? MARC_CODE_TO_QID[c] : null, idref: bnfIdrefArk(rdf) };
+}
+
+/* IdRef (SUDOC/ABES) : notice UNIMARC, champ 102 « nationalité », codes ISO (FR, GB…). */
+function idrefCountryQids(xml) {
+  const out = [];
+  const block = String(xml || '').match(/<datafield tag="102"[^>]*>[\s\S]*?<\/datafield>/);
+  if (!block) return out;
+  for (const m of block[0].matchAll(/<subfield code="a">\s*([A-Z]{2})\s*<\/subfield>/g)) {
+    const q = ISO_TO_QID[m[1]];
+    if (q && out.indexOf(q) < 0) out.push(q);
+  }
+  return out;
+}
+
+async function idrefAuthorCountry(ppn) {
+  const xml = await httpText('https://www.idref.fr/' + ppn + '.xml', 'gnd');
+  return idrefCountryQids(xml);
 }
 
 function bioTrim(txt) {
@@ -477,9 +510,10 @@ async function enrichAuthors(authors, opts) {
   let natBnf = 0, failBnf = 0;
   for (const a of needNatBnf) {
     try {
-      const qid = await bnfAuthorCountry(String(a.bnfArk).replace(/[\s-]/g, ''));
+      const r = await bnfAuthorCountry(String(a.bnfArk).replace(/[\s-]/g, ''));
       failBnf = 0;
-      if (qid) { a.natQid = qid; a.natSrc = 'bnf'; natBnf++; natFlags++; }
+      if (r.idref && !a.idrefId) a.idrefId = r.idref;
+      if (r.qid) { a.natQid = r.qid; a.natSrc = 'bnf'; natBnf++; natFlags++; }
     } catch (e) {
       if (/^HTTP 404\b/.test(e.message)) continue;
       failBnf++;
@@ -497,6 +531,19 @@ async function enrichAuthors(authors, opts) {
       if (/^HTTP 404\b/.test(e.message)) continue;
       failGnd++;
       if (failGnd >= 4) { process.stderr.write('  drapeaux GND : d-nb.info injoignable — abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
+    }
+  }
+  const needNatIdref = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.idrefId).slice(0, opts.bioCap || 300);
+  let natIdref = 0, failIdref = 0;
+  for (const a of needNatIdref) {
+    try {
+      const qs = await idrefAuthorCountry(a.idrefId);
+      failIdref = 0;
+      if (qs.length) { a.natQid = qs[0]; if (qs.length > 1) a.natQids = qs; a.natSrc = 'idref'; natIdref++; natFlags += qs.length; }
+    } catch (e) {
+      if (/^HTTP 404\b/.test(e.message)) continue;
+      failIdref++;
+      if (failIdref >= 4) { process.stderr.write('  drapeaux IdRef : idref.fr indisponible \u2014 abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
     }
   }
   const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, opts.bioCap || 300);
@@ -530,8 +577,8 @@ async function enrichAuthors(authors, opts) {
   if (bioAborted) {
     process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement des bios abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n');
   }
-  if (natAuthors || natBnf || nBio) {
-    process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF, +' + natGnd + ' via GND (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
+  if (natAuthors || natBnf || natIdref || nBio) {
+    process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF, +' + natGnd + ' via GND, +' + natIdref + ' via IdRef (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
   } else {
     process.stderr.write('  enrichissement : fiches d\u00e9j\u00e0 \u00e0 jour\n');
   }
@@ -917,4 +964,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk };
