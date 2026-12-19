@@ -221,6 +221,16 @@ Excel ou LibreOffice pour passer en revue tout ce qui a été fait. Avec `--prun
 **suspects** sont retirées de la base — et encore : celles dont vous possédez des œuvres
 ou que vous avez complétées à la main sont toujours protégées.
 
+## En cas de problème réseau
+
+Si Wikidata ou Wikipédia sont momentanément injoignables (message « service
+indisponible »), le passage **continue quand même** : drapeaux et biographies
+seront complétés au prochain passage, rien n'est perdu. Chaque requête est
+limitée à 20 secondes, et si le réseau est vraiment coupé l'enrichissement
+s'interrompt de lui-même en quelques secondes avec un message clair au lieu de
+bloquer. Relancez plus tard : les auteurs déjà traités sont sautés, le passage
+reprend là où il s'était arrêté.
+
 ## Tests
 
 ```

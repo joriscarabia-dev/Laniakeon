@@ -57,6 +57,15 @@ function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a
 /* ================= Réseau : Wikidata SPARQL ================= */
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+const FETCH_TIMEOUT = 20000;
+async function fetchTO(url, opts) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), FETCH_TIMEOUT);
+  try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); }
+  finally { clearTimeout(t); }
+}
+
 let lastSparql = 0;
 const SPARQL_GAP = 250;
 
@@ -67,7 +76,7 @@ async function apiJSON(url) {
     lastSparql = Date.now();
     let res;
     try {
-      res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
+      res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
     } catch (e) {
       if (attempt === 2) throw e;
       await sleep(1500 * (attempt + 1));
@@ -152,7 +161,7 @@ async function httpText(url, which) {
     if (which === 'bnf') lastBnf = Date.now(); else lastOl = Date.now();
     let res;
     try {
-      res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
+      res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
     } catch (e) {
       if (attempt === 2) throw e;
       await sleep(1500 * (attempt + 1));
@@ -402,10 +411,12 @@ async function enrichAuthors(authors, opts) {
     } catch (e) { process.stderr.write('  drapeaux : service Wikidata indisponible (' + e.message + ') — conserv\u00e9 sans drapeau\n'); break; }
   }
   const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, opts.bioCap || 300);
-  let nBio = 0;
-  for (const a of needBio) {
+  let nBio = 0, failStreak = 0, bioAborted = false;
+  for (let bi = 0; bi < needBio.length; bi++) {
+    const a = needBio[bi];
     const title = (a.wikiTitle || a.fullName || '').trim();
     if (!title) continue;
+    let got = false, skipped = false;
     for (const lang of ['fr', 'en']) {
       try {
         const sum = await apiJSON('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_')));
@@ -414,10 +425,21 @@ async function enrichAuthors(authors, opts) {
           if (!a.wikiTitle) a.wikiTitle = sum.title;
           if (!a.wikiUrl && sum.content_urls && sum.content_urls.desktop && sum.content_urls.desktop.page) a.wikiUrl = sum.content_urls.desktop.page;
           nBio++;
+          got = true;
           break;
-        }
-      } catch (e) { break; }
+        } else { skipped = true; break; }
+      } catch (e) {
+        if (/^HTTP 404\b/.test(e.message)) { skipped = true; break; }
+        failStreak++;
+        if (failStreak >= 4) { bioAborted = true; break; }
+      }
     }
+    if (got) failStreak = 0;
+    if (bioAborted) break;
+    if ((bi + 1) % 25 === 0) process.stderr.write('  enrichissement : biographies ' + (bi + 1) + '/' + needBio.length + ' (+' + nBio + ')\u2026\n');
+  }
+  if (bioAborted) {
+    process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement des bios abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n');
   }
   if (natAuthors || nBio) {
     process.stderr.write('  enrichissement : +' + natAuthors + ' auteur(s) avec drapeau(s) (' + natFlags + ' nationalit\u00e9(s)), +' + nBio + ' biographie(s)\n');
