@@ -687,6 +687,7 @@ function parseArgs(argv) {
     else if (a === '--push') o.push = true;
     else if (a === '--download') o.download = true;
     else if (a === '--dry-run') o.dryRun = true;
+    else if (a === '--continu') o.continu = true;
   }
   return o;
 }
@@ -695,6 +696,10 @@ async function main() {
   const opts = parseArgs(process.argv);
   opts.repo = opts.repo || 'joriscarabia-dev/Laniakeon';
   opts.token = opts.token || process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
+  if (opts.continu && !opts.push) {
+    console.error('--continu n\u00e9cessite --push : sans publication, chaque passage referait exactement les m\u00eames d\u00e9cisions.');
+    process.exit(1);
+  }
   const t0 = Date.now();
 
   let base;
@@ -836,6 +841,32 @@ async function main() {
     console.log('Publié sur ' + opts.repo + ' (main) — l\'APK téléchargera la base à jour.');
   } else if (!opts.out) {
     console.log('Aperçu uniquement (ni --out ni --push) : aucune donnée écrite.');
+  }
+
+  if (opts.continu) {
+    const pendingLeft = authors.filter(a => !(a.authorCert && a.authorCert.status)).length;
+    const reprisesLeft = dejaTraites.filter(a => a.authorCert.status !== 'a-verifier' && flaggedWorksOf(a).length).length;
+    if (!pendingLeft && !reprisesLeft) {
+      const bar = '='.repeat(64);
+      console.log('\n' + bar);
+      console.log('\u2714  BASE ENTI\u00c8REMENT TRAIT\u00c9E : plus aucun nouvel auteur ni \u0153uvre sans verdict.');
+      console.log('    Vous pouvez fermer cette fen\u00eatre : tout est publi\u00e9, l\'application est \u00e0 jour.');
+      console.log(bar);
+      return;
+    }
+    console.log('Mode continu : reste ' + pendingLeft + ' nouveau(x) auteur(s) et ' + reprisesLeft + ' fiche(s) avec des \u0153uvres sans verdict \u2014 passage suivant dans 60 s (Ctrl+C pour arr\u00eater)\u2026');
+    await new Promise(r => setTimeout(r, 60000));
+    const { spawn: spawnNode } = require('child_process');
+    await new Promise(r => {
+      const nxt = spawnNode(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: process.env, windowsHide: true });
+      const ppid0 = process.ppid;
+      const watchdog = setInterval(() => {
+        if (process.ppid !== ppid0) { try { nxt.kill(); } catch (e) {} process.exit(0); }
+      }, 5000);
+      nxt.on('exit', () => { clearInterval(watchdog); r(); });
+      nxt.on('error', () => { clearInterval(watchdog); r(); });
+      process.on('SIGINT', () => { try { nxt.kill(); } catch (e) {} process.exit(0); });
+    });
   }
 }
 

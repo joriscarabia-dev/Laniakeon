@@ -96,6 +96,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--in <fichier>` | lit un fichier local à la place |
 | `--out <fichier>` | écrit la base certifiée dans un fichier |
 | `--push` | publie la base certifiée sur `main` (nécessite `GH_TOKEN`) |
+| `--continu` | mode autonome : enchaîne les passages tout seul (avec `--push`) jusqu'à traiter toute la base, puis annonce « BASE ENTIÈREMENT TRAITÉE » |
 | `--workers N` | requêtes Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
 | `--limit N` | traiter les **N prochains auteurs pas encore traités** (les déjà traités sont sautés — mettez toujours le même chiffre, par ex. 10, la base avance à chaque passage) |
 | `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
