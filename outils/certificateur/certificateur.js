@@ -495,7 +495,11 @@ async function enrichAuthors(authors, opts) {
   const nNatChunks = [];
   for (let i = 0; i < needNat.length; i += 50) nNatChunks.push(needNat.slice(i, i + 50));
   let natAuthors = 0, natFlags = 0;
+  if (nNatChunks.length) process.stderr.write('  drapeaux Wikidata : ' + needNat.length + ' fiche(s) en ' + nNatChunks.length + ' lot(s) de 50\u2026\n');
+  let chunkDone = 0;
   for (const chunk of nNatChunks) {
+    chunkDone++;
+    if (chunkDone % 10 === 0) process.stderr.write('  drapeaux Wikidata : lot ' + chunkDone + '/' + nNatChunks.length + ' (' + (chunkDone * 50) + ' fiches)\u2026\n');
     try {
       const ids = chunk.map(a => a.wikidataId).join('|');
       const data = await apiJSON('https://www.wikidata.org/w/api.php?action=wbgetentities&ids=' + encodeURIComponent(ids) + '&props=claims&format=json');
@@ -513,7 +517,10 @@ async function enrichAuthors(authors, opts) {
   }
   const needNatBnf = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.bnfArk).slice(0, opts.bioCap || 300);
   let natBnf = 0, failBnf = 0;
-  for (const a of needNatBnf) {
+  if (needNatBnf.length) process.stderr.write('  drapeaux BnF : ' + needNatBnf.length + ' notice(s) \u00e0 lire sur data.bnf.fr (lent, ~1 s par notice)\u2026\n');
+  for (let bi = 0; bi < needNatBnf.length; bi++) {
+    const a = needNatBnf[bi];
+    if ((bi + 1) % 25 === 0) process.stderr.write('  drapeaux BnF : ' + (bi + 1) + '/' + needNatBnf.length + '\u2026\n');
     try {
       const r = await bnfAuthorCountry(String(a.bnfArk).replace(/[\s-]/g, ''));
       failBnf = 0;
@@ -527,7 +534,10 @@ async function enrichAuthors(authors, opts) {
   }
   const needNatGnd = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.gndId).slice(0, opts.bioCap || 300);
   let natGnd = 0, failGnd = 0;
-  for (const a of needNatGnd) {
+  if (needNatGnd.length) process.stderr.write('  drapeaux GND : ' + needNatGnd.length + ' notice(s) \u00e0 lire sur d-nb.info\u2026\n');
+  for (let bi = 0; bi < needNatGnd.length; bi++) {
+    const a = needNatGnd[bi];
+    if ((bi + 1) % 25 === 0) process.stderr.write('  drapeaux GND : ' + (bi + 1) + '/' + needNatGnd.length + '\u2026\n');
     try {
       const qs = await gndAuthorCountry(String(a.gndId).replace(/[\s-]/g, ''));
       failGnd = 0;
@@ -540,7 +550,10 @@ async function enrichAuthors(authors, opts) {
   }
   const needNatIdref = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.idrefId).slice(0, opts.bioCap || 300);
   let natIdref = 0, failIdref = 0;
-  for (const a of needNatIdref) {
+  if (needNatIdref.length) process.stderr.write('  drapeaux IdRef : ' + needNatIdref.length + ' notice(s) \u00e0 lire sur idref.fr\u2026\n');
+  for (let bi = 0; bi < needNatIdref.length; bi++) {
+    const a = needNatIdref[bi];
+    if ((bi + 1) % 25 === 0) process.stderr.write('  drapeaux IdRef : ' + (bi + 1) + '/' + needNatIdref.length + '\u2026\n');
     try {
       const qs = await idrefAuthorCountry(a.idrefId);
       failIdref = 0;
