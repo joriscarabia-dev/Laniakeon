@@ -106,12 +106,6 @@
   .btn-col { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
 
   .author-card { display: flex; align-items: center; gap: 12px; cursor: pointer; }
-  main::-webkit-scrollbar { width: 14px; }
-  main::-webkit-scrollbar-track { background: rgba(122,162,255,.06); }
-  main::-webkit-scrollbar-thumb {
-    background: rgba(122,162,255,.45); border-radius: 8px;
-    border: 3px solid transparent; background-clip: padding-box;
-  }
   #alpha-rail {
     position: fixed; right: 1px; top: 50%; transform: translateY(-50%);
     display: flex; flex-direction: column; align-items: center;
@@ -264,10 +258,11 @@
     </div>
 
     <h2 class="sub">Ma base d'auteurs</h2>
-    <div id="lib-stats" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin:-4px 0 2px"></div>
-    <div id="lib-dash" style="font-size:12px;color:var(--ink-dim);margin:0 0 10px;line-height:1.5"></div>
+    <div class="row" style="margin-bottom:8px">
+      <input type="text" id="in-filter" placeholder="Taper le nom d'un auteur, un pays, une œuvre…" style="flex:1 1 auto;min-width:0;font-size:16px;padding:11px 12px">
+      <button class="btn secondary" id="btn-random" title="Poète au hasard" style="flex:0 0 auto;padding:10px 14px;margin:0">🎲</button>
+    </div>
     <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
-      <input type="text" id="in-filter" placeholder="Filtrer — nom, pays, titre d'œuvre…" style="flex:1 1 150px;min-width:0">
       <select id="in-lang" style="flex:0 0 auto;width:auto;font-size:14px">
         <option value="all">Toutes langues</option>
         <option value="fr">Français</option>
@@ -286,15 +281,7 @@
         <option value="no">Sans œuvre</option>
       </select>
     </div>
-    <div class="btn-col" style="margin:0 0 10px">
-      <button class="btn" id="btn-enrich-all">☕ Enrichir toute la base (bios & œuvres)</button>
-      <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
-      <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
-      <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
-      <button class="btn secondary" id="btn-prune-base">🧹 Élaguer la base (fiches non poétiques)</button>
-      <button class="btn secondary" id="btn-random">🎲 Poète au hasard</button>
-      <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
-    </div>
+    <button class="btn" id="btn-enrich-all" style="width:100%;margin-bottom:10px">☕ Enrichir toute la base (bios & œuvres)</button>
     <div id="author-list"></div>
     <div id="alpha-rail" class="hidden"></div>
     <div id="alpha-bubble" class="hidden"></div>
@@ -442,6 +429,22 @@
         Garder l'écran allumé pendant les recherches
       </label>
     </div>
+
+    <div class="card" style="margin-top:12px">
+      <h2 class="sub" style="margin:0 0 8px">🛠 Outils</h2>
+      <div class="btn-col" style="margin-top:0">
+        <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
+        <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
+        <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
+        <button class="btn secondary" id="btn-prune-base">🧹 Élaguer la base (fiches non poétiques)</button>
+        <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
+      <h2 class="sub" style="margin:0 0 8px">📊 Statistiques</h2>
+      <div id="settings-stats" style="font-size:13.5px;line-height:1.9"></div>
+    </div>
   </section>
 </main>
 
@@ -483,7 +486,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v59';
+const APP_VERSION = 'v60';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -712,6 +715,7 @@ function switchTab(name) {
   document.querySelectorAll('section.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   main.scrollTo({ top: 0 });
   if (name === 'discover') loadRemovalsGuard(false);
+  if (name === 'settings') renderSettingsStats();
 }
 $('btn-credit-back').addEventListener('click', () => switchTab('library'));
 $('btn-settings-back').addEventListener('click', () => switchTab('library'));
@@ -979,22 +983,31 @@ function renderLibrary() {
   $('header-count').textContent = lib.length
     ? lib.length + ' auteur' + (lib.length > 1 ? 's' : '')
     : '';
-  $('lib-stats').textContent = lib.length
-    ? lib.length + ' po\u00e8te(s) \u00b7 ' + lib.filter(a => a.enrichedAt).length + ' fiche(s) enrichie(s) \u00b7 ' +
-      lib.reduce((n, a) => n + (a.works || []).length, 0) + ' \u0153uvre(s) \u00b7 ' +
-      lib.reduce((n, a) => n + (a.owned || []).length, 0) + ' poss\u00e9d\u00e9e(s)'
-    : '';
+  renderDuplicates();
+  ghRefreshStatus();
+}
+
+function renderSettingsStats() {
+  const el = $('settings-stats');
+  if (!el) return;
+  const lib = libraryAuthors();
+  if (!lib.length) { el.textContent = 'Base vide.'; return; }
+  const fmt = v => v.toLocaleString('fr');
+  const enriched = lib.filter(a => a.enrichedAt).length;
+  const totalWorks = lib.reduce((n, a) => n + (a.works || []).length, 0);
+  const totalOwned = lib.reduce((n, a) => n + (a.owned || []).length, 0);
   const withBio = lib.filter(a => a.bio || a.description).length;
   const withWorks = lib.filter(a => (a.works || []).length).length;
   const empty = lib.filter(a => !(a.works || []).length && !(a.bio || a.description)).length;
   const nAr = lib.filter(a => authorLangTag(a) === 'ar').length;
   const nFr = lib.filter(a => authorLangTag(a) === 'fr').length;
-  $('lib-dash').textContent = lib.length
-    ? 'Couverture \u2014 bio : ' + withBio + '/' + lib.length + ' \u00b7 \u0153uvres : ' + withWorks + '/' + lib.length +
-      ' \u00b7 \u00e0 compl\u00e9ter : ' + empty + ' \u00b7 FR ' + nFr + ' \u00b7 AR ' + nAr + ' \u00b7 autre ' + (lib.length - nFr - nAr)
-    : '';
-  renderDuplicates();
-  ghRefreshStatus();
+  el.innerHTML =
+    '<div>Auteurs : <b>' + fmt(lib.length) + '</b></div>' +
+    '<div>Fiches enrichies : <b>' + fmt(enriched) + '</b> (' + Math.round(enriched * 100 / lib.length) + ' %)</div>' +
+    '<div>Œuvres recensées : <b>' + fmt(totalWorks) + '</b> — possédées : <b>' + fmt(totalOwned) + '</b></div>' +
+    '<div>Couverture : bio <b>' + fmt(withBio) + '/' + fmt(lib.length) + '</b> · œuvres <b>' + fmt(withWorks) + '/' + fmt(lib.length) + '</b></div>' +
+    '<div>Fiches à compléter : <b>' + fmt(empty) + '</b></div>' +
+    '<div>Langues : FR <b>' + fmt(nFr) + '</b> · AR <b>' + fmt(nAr) + '</b> · autre <b>' + fmt(lib.length - nFr - nAr) + '</b></div>';
 }
 
 let alphaEntries = [];
