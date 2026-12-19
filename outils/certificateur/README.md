@@ -43,12 +43,10 @@ node outils/certificateur\interface.js
 Fenêtre autonome, sans barre d'adresse ni onglets, sur http://localhost:8477
 (serveur local uniquement, rien n'est exposé sur le réseau) : bouton de
 lancement, barre de progression, compteurs en direct (œuvres certifiées,
-retirées, à vérifier ; auteurs validés, suspects, sans source) et journal
-complet. En fin de passage, deux rapports sont téléchargeables : le rapport des
-auteurs (validés / suspects / sans source) et le **détail de chaque œuvre
-traitée** en CSV, ouvrable dans Excel. Le journal se termine toujours par une
-ligne explicite **« ✅ PASSAGE TERMINÉ »** : quand elle apparaît, tout est fini
-et vous pouvez relancer ou fermer.
+retirées, à vérifier ; auteurs validés, suspects, sans source) et le journal
+complet, décision par décision avec sa source. Le journal se termine toujours
+par une ligne explicite **« ✅ PASSAGE TERMINÉ »** : quand elle apparaît, tout
+est fini et vous pouvez relancer ou fermer.
 
 Le journal détaille chaque étape en temps réel : enrichissement
 (biographies et drapeaux), audit des auteurs, certification œuvre par œuvre
@@ -101,10 +99,8 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--limit N` | traiter les **N prochains auteurs pas encore traités** (les déjà traités sont sautés — mettez toujours le même chiffre, par ex. 10, la base avance à chaque passage) |
 | `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
 | `--model M` | modèle Ollama à utiliser |
-| `--report <fichier>` | écrit un JSON : auteurs validés / suspects / sans source officielle |
 | `--bio-cap N` | biographies complétées par passage (défaut 300) |
 | `--prune-authors` | retire les fiches d'auteurs non poétiques (hors musique) de la base |
-| `--audit-complet` | écrit `rapport-auteurs-complet.csv` : **une ligne par fiche de la base** (statut, motif, œuvres, drapeaux, sources) — l'audit des 17 000, ouvrable dans Excel |
 | `--reprise` | **une seule commande dédiée** (hors passage normal) : réintègre les auteurs écartés et les œuvres retirées à tort, puis nettoie le journal |
 | `--reset` | **repartir sur une base saine** : efface tous les verdicts (certifiés, écartés, à vérifier) puis re-juge toute la base avec les règles actuelles. Œuvres possédées/manuelles et ajouts admin/utilisateurs toujours protégés ; les œuvres retirées lors des passages précédents ne reviennent pas (voir `--reprise`) |
 | `--dry-run` | avec `--push` : calcule tout mais ne publie pas |
@@ -251,12 +247,9 @@ Résultat affiché en fin de passage, trois catégories :
 | **suspects** | musiciens, hommes politiques, clercs… détectés par profil (jamais poète d'après les sources) |
 | **sans source officielle** | aucune ancre en ligne — **listés, jamais supprimés** |
 
-Avec `--report rapport.json`, les trois listes complètes (avec sources et nombre d'œuvres)
-sont écrites dans un fichier pour relecture, accompagnées de
-`rapport-auteurs-oeuvres.csv` : une ligne par œuvre traitée — auteur, œuvre,
-décision (certifiée / retirée / conservée à vérifier / possédée protégée) et
-source du verdict (BnF, Wikidata, LLM local, filtre de titre…). Ouvrez-le avec
-Excel ou LibreOffice pour passer en revue tout ce qui a été fait. Avec `--prune-authors`, seules les fiches
+Chaque décision (certifiée / retirée / conservée à vérifier / possédée protégée)
+est affichée dans le journal de l'interface, avec sa source (BnF, Wikidata, LLM
+local, filtre de titre…). Avec `--prune-authors`, seules les fiches
 **suspects** sont retirées de la base — et encore : celles dont vous possédez des œuvres
 ou que vous avez complétées à la main sont toujours protégées.
 

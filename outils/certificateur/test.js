@@ -229,24 +229,7 @@ T(plan.oeuvres.length === 2, 'reprise : filtre de titre et auteur absent restent
 T(plan.ecartes.length === 0, 'reprise : journal des écartés vidé des réintégrés');
 function authorNameOf(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
 
-/* Audit complet : une ligne par fiche, avec ou sans œuvres */
-const { auditRows } = require('./certificateur.js');
-const baseAudit = {
-  authors: [
-    { first: 'Poète', last: 'Certifié', status: 'library', works: ['Fleurs', 'Chansons'], bio: 'poète français', natQids: ['Q142'], bnfArk: 'cb1', workCert: { fleurs: 'bnf' } },
-    { first: 'Jean', last: 'Journaliste', status: 'library', works: ['Article X'], description: 'journaliste' },
-    { first: 'Inconnu', last: 'Total', status: 'library', works: [] },
-    { first: 'User', last: 'Ajout', status: 'user', works: ['Recueil user'], addedBy: 'u001' }
-  ]
-};
-const rowsAudit = auditRows(baseAudit);
-T(rowsAudit.length === 4, 'audit complet : une ligne par fiche (avec ou sans œuvres)');
-T(rowsAudit[0].statut === 'certifie' && rowsAudit[0].certifiees === 1 && rowsAudit[0].oeuvres === 2, 'audit complet : statut, œuvres et certifications comptés');
-T(rowsAudit[0].drapeaux === 'Q142' && rowsAudit[0].bnf === 'cb1', 'audit complet : drapeaux et sources présents');
-T(rowsAudit[1].statut === 'ecarte' && rowsAudit[1].motif.length > 0, 'audit complet : motif d\u2019écartement renseigné');
-T(rowsAudit[2].statut === 'inconnu' && rowsAudit[2].oeuvres === 0, 'audit complet : fiche sans œuvre présente (inconnu, conservé)');
-T(rowsAudit[3].ajoute === 'u001', 'audit complet : ajout user identifié');
-
+console.log(ok + ' tests OK');
 /* Reset : repartir sur une base saine — tous les verdicts effacés, rien d'autre touché */
 const { resetBase } = require('./certificateur.js');
 const baseReset = {
@@ -276,5 +259,6 @@ const aGarde = { first: 'Poète', last: 'Fragile', status: 'library', works: ['F
 const rGarde = applyCertification(aGarde, [{ title: 'Fleurs', verdict: 'neutral' }], null, {});
 T(rGarde.cert['fleurs'] === 'bnf', 'orphelines : le verdict d\u2019une œuvre toujours présente est conservé');
 T(rGarde.cert['sonate perdue'] === undefined, 'orphelines : seul le verdict orphelin est effacé');
+
 
 console.log(ok + ' tests OK');

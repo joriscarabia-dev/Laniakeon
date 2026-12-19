@@ -205,6 +205,8 @@
   }
   @keyframes spin { to { transform: rotate(360deg); } }
   .hidden { display: none !important; }
+  .hint { display: none; }
+  .card.hints-on .hint { display: block; }
 </style>
 </head>
 <body>
@@ -234,6 +236,15 @@
       <button class="btn" style="width:100%;margin-top:12px" id="btn-add">Ajouter à ma base</button>
     </div>
 
+    <details class="card" id="app-settings" style="margin-bottom:14px">
+      <summary style="cursor:pointer;font-variant:small-caps;letter-spacing:.5px;font-size:16px">⚙ Paramètres de l'appli</summary>
+      <label style="display:flex;align-items:center;gap:8px;font-size:14.5px;margin:12px 0 4px;user-select:none">
+        <input type="checkbox" id="in-auto-sync" style="width:18px;height:18px">
+        Mettre à jour la base depuis GitHub dès l'ouverture de l'appli
+      </label>
+      <div style="font-size:12px;color:var(--ink-dim);font-style:italic">Léger : l'appli vérifie d'abord si la base a changé sur GitHub avant de télécharger quoi que ce soit.</div>
+    </details>
+
     <h2 class="sub">Ma base d'auteurs</h2>
     <div id="lib-stats" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin:-4px 0 2px"></div>
     <div id="lib-dash" style="font-size:12px;color:var(--ink-dim);margin:0 0 10px;line-height:1.5"></div>
@@ -249,12 +260,12 @@
         <option value="lastname">Nom de famille</option>
         <option value="alpha">Prénom (A → Z)</option>
         <option value="date">Par date</option>
-        <option value="quality">Fiches les plus compl\u00e8tes</option>
+        <option value="quality">Fiches les plus complètes</option>
       </select>
       <select id="in-own" style="flex:0 0 auto;width:auto;font-size:14px">
         <option value="all">Toutes les fiches</option>
-        <option value="owned">Avec \u0153uvres poss\u00e9d\u00e9es</option>
-        <option value="no">Sans \u0153uvre poss\u00e9d\u00e9e</option>
+        <option value="owned">Avec œuvres possédées</option>
+        <option value="no">Sans œuvre possédée</option>
       </select>
     </div>
     <div class="btn-col" style="margin:0 0 10px">
@@ -262,7 +273,7 @@
       <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
       <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
       <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
-      <button class="btn secondary" id="btn-prune-base">\uD83E\uDDF9 \u00c9laguer la base (fiches non po\u00e9tiques)</button>
+      <button class="btn secondary" id="btn-prune-base">🧹 Élaguer la base (fiches non poétiques)</button>
       <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
     </div>
     <div id="author-list"></div>
@@ -322,7 +333,7 @@
         <button class="btn secondary hidden" id="btn-resume-run">▶ Reprendre là où la recherche s'était arrêtée</button>
         <button class="btn danger hidden" id="btn-stop">■ Arrêter la recherche</button>
       </div>
-      <p style="font-size:12px;color:var(--ink-dim);font-style:italic;margin:8px 0 0">
+      <p class="hint" style="font-size:12px;color:var(--ink-dim);font-style:italic;margin:8px 0 0">
         Les sources continues mémorisent leur position : si l'app est interrompue (écran éteint, autre application),
         relancez simplement la recherche ou l'Auto-pilote — ou utilisez le bouton « Reprendre » — ils reprennent
         exactement là où ils s'étaient arrêtés. Rien ne redémarre tout seul. Tant que l'app reste ouverte,
@@ -338,12 +349,12 @@
           <button class="btn secondary" id="btn-bg-battery">🔋 Autoriser l'arrière-plan (batterie)</button>
           <button class="btn secondary" id="btn-bg-notif">🔔 Activer les notifications de progression</button>
         </div>
-        <p style="font-size:12px;color:var(--ink-dim);margin:8px 0 0;font-style:italic">
+        <p class="hint" style="font-size:12px;color:var(--ink-dim);margin:8px 0 0;font-style:italic">
           Samsung : Paramètres → Batterie → Limites d'utilisation en arrière-plan → retirez l'app des applications en veille.
           Les deux boutons ouvrent directement les réglages système ; acceptez les demandes.
         </p>
       </div>
-      <p style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
+      <p class="hint" style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
         Sources dédiées aux poètes français et francophones du XXe siècle. Pour une
         catégorie Wikipédia, les pages puis les sous-catégories sur deux niveaux ; pour les
         modes continu Wikidata, les poètes nés année après année — avec un article Wikipédia
@@ -365,7 +376,7 @@
 
     <h2 class="sub">Journal des écartés — base certifiée sur PC</h2>
     <div class="card">
-      <p style="font-size:13.5px;color:var(--ink-dim);margin:0 0 10px">Auteurs écartés et œuvres retirées par le certificateur sur votre ordinateur, publiés en même temps que la base.</p>
+      <p class="hint" style="font-size:13.5px;color:var(--ink-dim);margin:0 0 10px">Auteurs écartés et œuvres retirées par le certificateur sur votre ordinateur, publiés en même temps que la base.</p>
       <button class="btn secondary" style="width:100%" id="btn-removals">Afficher le journal des écartés</button>
       <div id="removals-list" style="margin-top:10px"></div>
     </div>
@@ -438,7 +449,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v55';
+const APP_VERSION = 'v56';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -1063,16 +1074,10 @@ $('btn-download-shared').addEventListener('click', async () => {
   }
 });
 
-async function downloadSharedBase() {
-  const c = ghCfg();
-  const u = currentUser();
-  if (!c.token) { toast('Sauvegarde GitHub non configur\u00e9e.'); return; }
-  toast('T\u00e9l\u00e9chargement de la base partag\u00e9e\u2026');
-  const j = JSON.parse(await ghRawFile(c.path));
-  if (!j || !Array.isArray(j.authors)) throw new Error('fichier de base illisible');
+function mergeSharedAuthors(parsed) {
   const byKey = new Map(db.authors.map(a => [normNameKey(authorName(a)), a]));
   let added = 0, filled = 0;
-  for (const raw of j.authors) {
+  for (const raw of parsed.authors) {
     const k = normNameKey(authorName(raw));
     if (!k || tombstones.has(k)) continue;
     const local = byKey.get(k);
@@ -1093,8 +1098,51 @@ async function downloadSharedBase() {
     byKey.set(k, copy);
     added++;
   }
+  return { added, filled };
+}
+
+/* Journal des \u00e9cart\u00e9s publi\u00e9 par le certificateur PC : ajoute les noms aux exclusions
+ * (sauf r\u00e9int\u00e9gr\u00e9s) et retire localement les fiches \u00e9cart\u00e9es absentes de la base publi\u00e9e,
+ * avec les m\u00eames protections que le PC (\u0153uvres poss\u00e9d\u00e9es, manuelles, admin, utilisateurs). */
+async function applyRemovalsJournal(remoteNames) {
+  try {
+    const d = JSON.parse(await ghRawFile('poesie-xxe/data/removals.json'));
+    const repris = new Set((d.reprisesAuteurs || []).map(normNameKey));
+    for (const e of (d.ecartes || [])) {
+      const k = normNameKey(e && e.nom);
+      if (k && !repris.has(k) && !tombstones.has(k)) tombstones.add(k);
+    }
+    try { localStorage.setItem('poesie_xxe_tombstones', JSON.stringify(Array.from(tombstones).slice(-2000))); } catch (e) { /* stockage plein */ }
+    const removable = new Set();
+    for (const e of (d.ecartes || [])) {
+      const k = normNameKey(e && e.nom);
+      if (k && !repris.has(k) && !remoteNames.has(k)) removable.add(k);
+    }
+    if (!removable.size) return 0;
+    const before = db.authors.length;
+    db.authors = db.authors.filter(a => {
+      if (removable.has(normNameKey(authorName(a)))) {
+        if (a.status !== 'library' || (a.owned || []).length || (a.manualWorks || []).length) return true;
+        const ab = String(a.addedBy || '');
+        if (ab === 'admin' || /^u\d+/.test(ab)) return true;
+        return false;
+      }
+      return true;
+    });
+    return before - db.authors.length;
+  } catch (e) { return 0; }
+}
+
+async function downloadSharedBase() {
+  const c = ghCfg();
+  if (!c.token) { toast('Sauvegarde GitHub non configur\u00e9e.'); return; }
+  toast('T\u00e9l\u00e9chargement de la base partag\u00e9e\u2026');
+  const j = JSON.parse(await ghRawFile(c.path));
+  if (!j || !Array.isArray(j.authors)) throw new Error('fichier de base illisible');
+  const { added, filled } = mergeSharedAuthors(j);
   save();
   renderLibrary();
+  renderSuggestions();
   updatePendingBadge();
   toast('Base partag\u00e9e fusionn\u00e9e : +' + added + ' auteur(s), ' + filled + ' fiche(s) compl\u00e9t\u00e9e(s). Vos \u0153uvres poss\u00e9d\u00e9es sont conserv\u00e9es.', 6000);
 }
@@ -1597,54 +1645,40 @@ function rememberTombstone(name) {
   catch (e) { /* stockage plein */ }
 }
 
+function autoSyncEnabled() {
+  return localStorage.getItem('poesie_xxe_auto_sync') !== '0';
+}
+
 async function autoSyncFromGitHub(verbose) {
   const su = currentUser();
   if (su && su.id && su.id !== 'admin') return;
   const c = ghCfg();
   try {
-    const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main',
-      { headers: { Accept: 'application/vnd.github.raw' } });
-    if (!res.ok) { if (verbose) toast('Mise à jour impossible — dépôt injoignable (' + res.status + ').'); return; }
     const headRes = await fetch('https://api.github.com/repos/' + c.repo + '/commits?path=' +
-      encodeURIComponent(c.path) + '&per_page=1', { headers: { Accept: 'application/vnd.github+json' } });
-    const remoteSha = headRes.ok ? (await headRes.json())[0].sha : null;
+      encodeURIComponent(c.path) + '&per_page=1', { headers: ghHeaders() });
+    const remoteSha = headRes.ok ? ((((await headRes.json()) || [])[0]) || {}).sha || null : null;
     if (remoteSha && remoteSha === localStorage.getItem('poesie_xxe_gh_sync_commit')) {
       if (verbose) toast('La base est déjà à jour.');
       return;
     }
-    const parsed = JSON.parse(await res.text());
-    if (!Array.isArray(parsed.authors)) { if (verbose) toast('Fichier de base illisible sur GitHub.'); return; }
-    const byKey = new Map(db.authors.map(a => [normNameKey(authorName(a)), a]));
-    let added = 0, filled = 0;
-    for (const raw of parsed.authors) {
-      const k = normNameKey(authorName(raw));
-      if (!k) continue;
-      if (byKey.has(k)) {
-        const local = byKey.get(k);
-        const hasBio = !!(local.bio && String(local.bio).length > 40);
-        if (!hasBio && !(local.works || []).length && raw.bio && String(raw.bio).length > 20) {
-          local.bio = raw.bio;
-          local.works = raw.works || [];
-          if (raw.enrichedAt) local.enrichedAt = raw.enrichedAt;
-          filled++;
-        }
-        continue;
-      }
-      if (tombstones.has(k)) continue;
-      const copy = Object.assign({}, raw, { id: uid(), status: 'library', addedAt: Date.now() });
-      db.authors.push(copy);
-      byKey.set(k, copy);
-      added++;
+    if (!remoteSha && localStorage.getItem('poesie_xxe_gh_sync_commit')) {
+      if (verbose) toast('Mise à jour impossible — dépôt injoignable.');
+      return;
     }
+    const parsed = JSON.parse(await ghRawFile(c.path));
+    if (!parsed || !Array.isArray(parsed.authors)) { if (verbose) toast('Fichier de base illisible sur GitHub.'); return; }
+    const remoteNames = new Set(parsed.authors.map(a => normNameKey(authorName(a))).filter(Boolean));
+    const { added, filled } = mergeSharedAuthors(parsed);
+    const removed = await applyRemovalsJournal(remoteNames);
     if (remoteSha) localStorage.setItem('poesie_xxe_gh_sync_commit', remoteSha);
-    if (added > 0 || filled > 0) {
+    if (added > 0 || filled > 0 || removed > 0) {
       save();
       renderLibrary();
       renderSuggestions();
       updatePendingBadge();
-      toast('Synchronisation GitHub : ' + added + ' nouvel(s) auteur(s)' + (filled ? ', ' + filled + ' fiche(s) compl\u00e9t\u00e9e(s)' : '') + '.');
+      toast('Synchronisation GitHub : ' + added + ' nouvel(s) auteur(s)' + (filled ? ', ' + filled + ' fiche(s) compl\u00e9t\u00e9e(s)' : '') + (removed ? ', ' + removed + ' fiche(s) retir\u00e9e(s) (\u00e9cart\u00e9es sur PC)' : '') + '.');
     } else if (verbose) {
-      toast('La base est d\u00e9j\u00e0 \u00e0 jour.');
+      toast('La base est déjà à jour.');
     }
   } catch (e) { if (verbose) toast('Mise \u00e0 jour impossible \u2014 hors ligne ou d\u00e9p\u00f4t indisponible.'); }
 }
@@ -4684,6 +4718,47 @@ async function autoRepairWorks() {
   for (const a of targets) enqueueEnrich(a.id);
 }
 
+/* ================= Paramètres de l'appli ================= */
+
+(function () {
+  const cb = $('in-auto-sync');
+  if (!cb) return;
+  cb.checked = autoSyncEnabled();
+  cb.addEventListener('change', () => {
+    localStorage.setItem('poesie_xxe_auto_sync', cb.checked ? '1' : '0');
+    toast(cb.checked ? 'Mise à jour à l\u2019ouverture : activée.' : 'Mise à jour à l\u2019ouverture : désactivée — le bouton « Mettre à jour » reste disponible.', 4000);
+  });
+})();
+
+/* ================= Explications cachées — appui long sur une carte ================= */
+
+(function () {
+  let tipShown = false;
+  try { tipShown = localStorage.getItem('poesie_xxe_hint_tip') === '1'; } catch (e) { /* rien */ }
+  document.querySelectorAll('main .card').forEach(card => {
+    if (!card.querySelector('.hint')) return;
+    let t = null, y0 = 0;
+    card.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button,input,select,textarea,a,summary,label')) return;
+      y0 = e.clientY;
+      clearTimeout(t);
+      t = setTimeout(() => {
+        card.classList.toggle('hints-on');
+        if (card.classList.contains('hints-on')) {
+          if (!tipShown) {
+            toast('Astuce : appui long sur une carte pour afficher ou masquer les explications.', 4500);
+            tipShown = true;
+            try { localStorage.setItem('poesie_xxe_hint_tip', '1'); } catch (err) { /* rien */ }
+          }
+          setTimeout(() => card.classList.remove('hints-on'), 10000);
+        }
+      }, 550);
+    });
+    card.addEventListener('pointermove', (e) => { if (Math.abs(e.clientY - y0) > 10) clearTimeout(t); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => card.addEventListener(ev, () => clearTimeout(t)));
+  });
+})();
+
 (async () => {
   await initStorage();
   sweepJunkWorks();
@@ -4700,7 +4775,7 @@ async function autoRepairWorks() {
   if (lightMode()) {
     toast('Mode consultation \u2014 travaux automatiques en pause. Recherche manuelle et sauvegarde restent disponibles.', 4500);
   } else {
-    await autoSyncFromGitHub();
+    if (autoSyncEnabled()) await autoSyncFromGitHub();
     await backfillNatQids();
     await autoRepairWorks();
   }

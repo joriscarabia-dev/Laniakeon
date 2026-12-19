@@ -15,7 +15,6 @@ const { URL } = require('url');
 
 const PORT = 8477;
 const DIR = __dirname;
-const REPORT_FILE = path.join(DIR, 'rapport-auteurs.json');
 
 /* ============ Recherche dans la base partagée ============ */
 
@@ -126,7 +125,6 @@ const state = {
   exitCode: null,
   log: [],
   token: Boolean(process.env.GH_TOKEN),
-  reportReady: false
 };
 
 let child = null;
@@ -177,7 +175,7 @@ function broadcast(obj) {
 
 function startJob(opts) {
   if (state.running) return { error: 'Un passage est déjà en cours.' };
-  const args = ['certificateur.js', '--download', '--report', REPORT_FILE];
+  const args = ['certificateur.js', '--download'];
   if (opts.limit) args.push('--limit', String(+opts.limit || 200));
   if (opts.workers) args.push('--workers', String(+opts.workers || 3));
   if (opts.ollama) {
@@ -186,7 +184,6 @@ function startJob(opts) {
   }
   if (opts.pruneAuthors) args.push('--prune-authors');
   if (opts.reset) args.push('--reset');
-  if (opts.auditComplet) args.push('--audit-complet');
   if (opts.continu) {
     if (!opts.push) return { error: 'Le mode continu encha\u00eene les passages en publiant \u00e0 chaque fois : cochez aussi \u00ab Publier la base \u00bb.' };
     args.push('--continu');
@@ -198,7 +195,7 @@ function startJob(opts) {
   Object.assign(state, {
     running: true, done: 0, total: 0, certified: 0, removed: 0, unverified: 0,
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
-    log: [], reportReady: false
+    log: []
   });
   child = spawn(process.execPath, args, { cwd: DIR, env: process.env, windowsHide: true });
   let buf = '';
@@ -212,11 +209,10 @@ function startJob(opts) {
   child.stderr.on('data', onData);
   child.on('exit', (code) => {
     if (buf.trim()) pushLog(buf);
-    pushLog(code === 0 ? '\u2705  PASSAGE TERMIN\u00c9 \u2014 rapports t\u00e9l\u00e9chargeables ci-dessous. Vous pouvez relancer ou fermer.'
+    pushLog(code === 0 ? '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour. Vous pouvez relancer ou fermer.'
                        : '\u26a0  Passage arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
     state.running = false;
     state.exitCode = code;
-    state.reportReady = fs.existsSync(REPORT_FILE);
     child = null;
     broadcast({ type: 'state', state: publicState() });
   });
@@ -296,7 +292,6 @@ const PAGE = `<!doctype html>
       <label><input type="checkbox" id="pruneAuthors"> Retirer aussi les auteurs suspects non poétiques (œuvres possédées ou manuelles toujours protégées)</label>
       <label><input type="checkbox" id="continu"> <b>Mode continu</b> : enchaîner les passages tout seul jusqu'à traiter toute la base (nécessite « Publier »)</label>
       <label><input type="checkbox" id="reset"> <b>Re-audit complet depuis zéro</b> : effacer tous les verdicts puis rejuger toute la base avec les règles actuelles (long ; œuvres possédées/manuelles et ajouts admin/utilisateurs protégés)</label>
-      <label><input type="checkbox" id="auditComplet"> Audit complet : écrire le CSV Excel d'une ligne par fiche de toute la base (rapport-auteurs-complet.csv)</label>
     </div>
     <div style="margin-top:14px">
       <button id="go">Démarrer</button>
@@ -329,11 +324,7 @@ const PAGE = `<!doctype html>
   <div class="card">
     <h2>Journal</h2>
     <pre id="log"></pre>
-    <p id="reports" style="display:none;margin:12px 0 0">
-      <a href="/rapport">⬇ Rapport des auteurs (JSON)</a> &nbsp;·&nbsp;
-      <a href="/rapport-oeuvres">⬇ Détail de chaque œuvre traitée (CSV — ouvre dans Excel)</a>
-    </p>
-    <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">À chaque passage : <code>rapport-auteurs.json</code> (auteurs validés / suspects / sans source) et <code>rapport-auteurs-oeuvres.csv</code> (décision œuvre par œuvre, avec la source du verdict).</p>
+    <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">Chaque décision est affichée en direct dans le journal ci-dessus, œuvre par œuvre, avec sa source.</p>
   </div>
 </div>
 <script>
@@ -408,7 +399,6 @@ function render(s) {
   $('s-eca').textContent = s.ecartes == null ? '—' : s.ecartes;
   $('log').textContent = s.log.join('\\n');
   $('log').scrollTop = $('log').scrollHeight;
-  $('reports').style.display = (!s.running && s.exitCode != null) ? '' : 'none';
 }
 $('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
 const OPTKEY = 'certificateur_options';
@@ -416,7 +406,7 @@ function saveOpts() {
   try { localStorage.setItem(OPTKEY, JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked,
-    continu: $('continu').checked, reset: $('reset').checked, auditComplet: $('auditComplet').checked
+    continu: $('continu').checked, reset: $('reset').checked
   })); } catch (e) {}
 }
 function loadOpts() {
@@ -431,18 +421,17 @@ function loadOpts() {
     $('pruneAuthors').checked = !!o.pruneAuthors;
     $('continu').checked = !!o.continu;
     $('reset').checked = !!o.reset;
-    $('auditComplet').checked = !!o.auditComplet;
     $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
   } catch (e) {}
 }
 loadOpts();
-['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset', 'auditComplet'].forEach((id) => $(id).addEventListener('change', saveOpts));
+['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
   if ($('reset').checked && !confirm('Re-audit complet depuis z\u00e9ro : tous les verdicts actuels (certifi\u00e9s, \u00e9cart\u00e9s, \u00e0 v\u00e9rifier) seront effac\u00e9s et toute la base rejug\u00e9e. Continuer ?')) return;
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, ollamaUrl: 'http://localhost:11434', model: $('model').value,
-    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked, auditComplet: $('auditComplet').checked
+    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
@@ -506,23 +495,6 @@ const server = http.createServer((req, res) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
     });
-  } else if (u.pathname === '/rapport-oeuvres') {
-    const csvPath = REPORT_FILE.replace(/\.json$/, '') + '-oeuvres.csv';
-    if (!fs.existsSync(csvPath)) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Aucun rapport d\u00e9taill\u00e9 encore g\u00e9n\u00e9r\u00e9.');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapport-oeuvres.csv"' });
-    fs.createReadStream(csvPath).pipe(res);
-  } else if (u.pathname === '/rapport') {
-    if (!fs.existsSync(REPORT_FILE)) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Aucun rapport encore généré.');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapport-auteurs.json"' });
-    fs.createReadStream(REPORT_FILE).pipe(res);
   } else {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Page introuvable');
