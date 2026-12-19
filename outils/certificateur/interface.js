@@ -16,7 +16,21 @@ const { URL } = require('url');
 const PORT = 8477;
 const DIR = __dirname;
 
-let runToken = '';
+const TOKEN_FILE = path.join(os.homedir(), '.laniakeon', 'jeton.txt');
+function loadStoredToken() {
+  try { return fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch (e) { return ''; }
+}
+function storeToken(t) {
+  try {
+    fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true });
+    fs.writeFileSync(TOKEN_FILE, t + '\n', { mode: 0o600 });
+    return true;
+  } catch (e) { return false; }
+}
+function forgetToken() {
+  try { fs.unlinkSync(TOKEN_FILE); } catch (e) {}
+}
+let runToken = loadStoredToken();
 function ghToken() { return process.env.GH_TOKEN || runToken; }
 function childEnv() {
   const e = Object.assign({}, process.env);
@@ -280,10 +294,11 @@ const PAGE = `<!doctype html>
       <div class="row">
         <input type="password" id="tokin" placeholder="ghp_…" autocomplete="off" style="flex:1;min-width:0">
         <button id="toksave" style="flex:0 0 auto">Enregistrer</button>
+        <button id="tokforget" class="stop" style="flex:0 0 auto;display:none">Oublier</button>
       </div>
-      <div style="font-size:13px;color:var(--mut);margin-top:6px">Le jeton reste en mémoire dans cette fenêtre seulement : jamais écrit sur le disque, jamais affiché. Créez-le sur github.com/settings/tokens (permission « Contents : lecture et écriture »). À ressaisir à chaque ouverture de l'interface — ou définissez-le une fois pour toutes avec <code>setx GH_TOKEN …</code>.</div>
+      <div style="font-size:13px;color:var(--mut);margin-top:6px">Enregistré une fois, le jeton est mémorisé sur cet ordinateur (dossier de votre profil, <b>hors du dépôt</b>) : plus besoin de le ressaisir. « Oublier » l'efface. Créez-le sur github.com/settings/tokens (permission « Contents : lecture et écriture »).</div>
     </div>
-    <div style="margin-top:6px">État : <span id="etat" class="badge"></span></div>
+    <div style="margin-top:6px">État : <span id="etat" class="badge"></span> · <a href="#" id="tokmanage">gérer le jeton</a></div>
   </div>
 
   <div class="card">
@@ -405,11 +420,13 @@ async function refreshEtat() {
 refreshEtat(); setInterval(refreshEtat, 30000);
 $('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(0); });
 let cur = null;
+let tokManage = false;
 function render(s) {
   cur = s;
   $('token').textContent = s.token ? 'détecté' : 'absent';
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
-  $('tokenRow').style.display = s.token ? 'none' : '';
+  $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
+  $('tokforget').style.display = s.token ? '' : 'none';
   $('etat').textContent = s.running ? 'passage en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
   $('etat').className = 'badge ' + (s.running ? 'warn' : 'ok');
   $('go').disabled = s.running; $('stop').style.display = s.running ? '' : 'none'; $('reprise').disabled = s.running;
@@ -474,6 +491,13 @@ $('toksave').addEventListener('click', async () => {
   } catch (e) { alert('Erreur : ' + e.message); }
 });
 $('tokin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('toksave').click(); });
+$('tokmanage').addEventListener('click', (e) => { e.preventDefault(); tokManage = !tokManage; if (cur) render(cur); });
+$('tokforget').addEventListener('click', async () => {
+  if (!confirm('Effacer le jeton enregistré sur cet ordinateur ?')) return;
+  try { await fetch('/forget-token', { method: 'POST' }); } catch (err) {}
+  tokManage = true;
+  if (cur) render(cur);
+});
 const es = new EventSource('/events');
 es.onmessage = (e) => { const d = JSON.parse(e.data); if (d.state) render(d.state); };
 fetch('/state').then(r => r.json()).then(render);
@@ -524,10 +548,17 @@ const server = http.createServer((req, res) => {
         return;
       }
       runToken = t;
+      const stored = storeToken(t);
       broadcast({ type: 'state', state: publicState() });
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true }));
+      res.end(JSON.stringify({ ok: true, stored }));
     });
+  } else if (u.pathname === '/forget-token' && req.method === 'POST') {
+    runToken = '';
+    forgetToken();
+    broadcast({ type: 'state', state: publicState() });
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
   } else if (u.pathname === '/api/search') {
     loadBase().then((base) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
