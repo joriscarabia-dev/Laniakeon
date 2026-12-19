@@ -80,11 +80,20 @@ async function fetchTO(url, opts) {
 let lastSparql = 0;
 const SPARQL_GAP = 250;
 
+const domainPace = new Map();
+function paceFor(url) {
+  let host = 'wikidata';
+  try { host = new URL(url).host; } catch (e) {}
+  if (!domainPace.has(host)) domainPace.set(host, { last: 0, gap: 250 });
+  return domainPace.get(host);
+}
+
 async function apiJSON(url) {
+  const pace = paceFor(url);
   for (let attempt = 0; attempt < 5; attempt++) {
-    const gap = Date.now() - lastSparql;
-    if (gap < SPARQL_GAP) await sleep(SPARQL_GAP - gap);
-    lastSparql = Date.now();
+    const gap = Date.now() - pace.last;
+    if (gap < pace.gap) await sleep(pace.gap - gap);
+    pace.last = Date.now();
     let res;
     try {
       res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
@@ -96,11 +105,13 @@ async function apiJSON(url) {
     if (res.status === 429) {
       const ra = parseInt(res.headers.get('retry-after'), 10);
       const wait = isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 60000) : 8000 * (attempt + 1);
+      pace.gap = Math.min(Math.max(pace.gap * 2, 1000), 4000);
       process.stderr.write(' Wikidata/serveur : trop de requ\u00eates, nouvelle tentative dans ' + Math.round(wait / 1000) + ' s\u2026');
       await sleep(wait);
       continue;
     }
     if (!res.ok) throw new Error('HTTP ' + res.status + ' — ' + url.slice(0, 90));
+    pace.gap = Math.max(250, pace.gap - 125);
     return res.json();
   }
   throw new Error('API indisponible apr\u00e8s 5 essais (service surcharg\u00e9) — reprise au prochain passage');
