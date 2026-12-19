@@ -1,7 +1,7 @@
 /* Tests du certificateur — node outils/certificateur/test.js */
 'use strict';
 const assert = require('assert');
-const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID } = require('./certificateur.js');
+const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, suspectAuthor, nonPoetReason } = require('./certificateur.js');
 
 let ok = 0;
 function T(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else { ok++; console.log('ok: ' + m); } }
@@ -123,5 +123,17 @@ r = applyCertification({ works: ['Recueil mystère', 'Marche militaire'], owned:
 ], null, {});
 T(r.cert['recueil mystere'] === 'ol', 'certification OpenLibrary : tampon ol');
 T(r.removed === 1, 'BnF partition + titre : retrait appliqué');
+
+/* Règles renforcées : « écrivain » seul n'est plus une preuve de poésie */
+T(suspectAuthor({ description: 'écrivain français' }) === true, 'écrivain seul → suspect (règle renforcée)');
+T(suspectAuthor({ description: 'journaliste et écrivain politique' }) === true, 'journaliste + écrivain → suspect');
+T(suspectAuthor({ description: 'peintre et graveur français' }) === true, 'peintre → suspect');
+T(suspectAuthor({ description: 'poète et romancier' }) === false, 'poète et romancier → gardé');
+T(suspectAuthor({ description: 'acteur de cinéma' }) === true, 'acteur → suspect');
+T(nonPoetReason({ description: 'journaliste et photographe' }) === 'journaliste, photographe', 'motif détaillé pour le journal');
+T(poetProof({ works: [], description: 'écrivain français' }, {}) === null, 'bio « écrivain » seul : plus de certification');
+T(poetProof({ works: [], description: 'poétesse et romancière' }, {}).status === 'certifie', 'bio « poétesse » : certification');
+T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'journaliste et écrivain français' }, {}).status === 'ecarte', 'statut persisté : écarté avec motif');
+T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'poète et romancier' }, {}).status === 'certifie', 'statut persisté : certifié');
 
 console.log(ok + ' tests OK');

@@ -305,14 +305,7 @@ async function certifyAuthor(a, opts) {
   if (!qid && a.bnfArk) {
     try { qid = await wikidataEntityByArk(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
   }
-  if (!qid) {
-    const r0 = applyCertification(a, [], null, opts);
-    for (const w of r0.works) {
-      if (opts.detail && !opts.detail.some(x => x.id === a.id && x.oeuvre === w)) opts.detail.push({ id: a.id, auteur: authorName(a), oeuvre: w, action: 'conserv\u00e9e \u2014 \u00e0 v\u00e9rifier', source: 'aucune fiche en ligne (pas de Qid)' });
-    }
-    return { works: r0.works, cert: r0.cert, skipped: 'pas de Qid', certified: 0, removed: r0.removed, flagged: r0.flagged };
-  }
-  const wdWorks = await wikidataAuthorWorks(qid);
+  const wdWorks = qid ? await wikidataAuthorWorks(qid) : [];
   let llmMap = null;
   const ambigu = (a.works || []).filter(w => {
     if ((a.manualWorks || []).indexOf(w) >= 0 || (a.owned || []).indexOf(w) >= 0) return false;
@@ -521,26 +514,34 @@ async function enrichAuthors(authors, opts) {
 
 /* ================= Validation des auteurs par sources officielles ================= */
 
-const POET_HINT_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|[\u00e9e]crivain|[\u00e9e]crivaine|romancier|romanci[\u00e8e]re|essayiste|dramaturge|poet\b|writer|poems)/i;
+const POET_STRONG_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|poet\b|poems|poetry)/i;
+/* \u00c9crivain, romancier, essayiste seuls ne prouvent PAS la po\u00e9sie : un auteur ainsi d\u00e9crit,
+   sans signal po\u00e9tique fort ni \u0153uvre certifi\u00e9e, suit le m\u00eame sort qu'un journaliste. */
+const LITERARY_GENERIC_RE = /(\u00e9crivain|\u00e9crivaine|romancier|romanci\u00e8re|nouvelliste|essayiste|dramaturge|conteur|conteuse|writer|novelist|essayist|dramatist)/i;
 const MUSIC_OCC_RE = /(organiste|compositeur|compositrice|pianiste|violoniste|celliste|chef d'orchestre|chanteur|chanteuse|musicien|musicienne|improvisateur|arrangeur|arrangeuse|fl\u00fbtiste|trompettiste|claveciniste|accord\u00e9oniste|guitariste|cantatrice|baryton|t\u00e9nor|soprano|alt0|mezzo)/i;
 const CLERGY_RE = /(\u00e9v\u00eaque|\u00e9v\u00e8que|pr\u00eatre|pr\u00e9lat|cardinal|cur\u00e9\b|pasteur\b|rabbin|imam|moine|moniale|religieuse|s\u00e9minariste|bishop|priest|clergyman)/i;
-const OTHER_NONPOET_RE = /(homme politique|femme politique|politicien|politicienne|footballeur|footballeuse|joueur de|joueuse de|g\u00e9n\u00e9ral de division|amiral|mar[ée]chal|math\u00e9maticien|m\u00e9decin|chirurgien|ing\u00e9nieur|juriste|magistrat|industriel|chef d'entreprise|escrimeur|boxeur|cycliste|tennisman|journaliste|reporter|photographe|pr\u00e9sentateur|pr\u00e9sentatrice|animateur de radio|animatrice de radio|animateur de t\u00e9l\u00e9vision|animatrice de t\u00e9l\u00e9vision|r\u00e9alisateur|r\u00e9alisatrice|producteur de cin\u00e9ma|productrice de cin\u00e9ma)/i;
+const OTHER_NONPOET_RE = /(\bacteur\b|\bactrice\b|actor|actress|com\u00e9dien|com\u00e9dienne|peintre|painter|sculpteur|sculptor|graveur|dessinateur|illustrateur|caricaturiste|humoriste|sc\u00e9nariste|metteur en sc\u00e8ne|chor\u00e9graphe|danseur|danseuse|homme politique|femme politique|politicien|politicienne|footballeur|footballeuse|joueur de|joueuse de|g\u00e9n\u00e9ral de division|amiral|mar[ée]chal|math\u00e9maticien|m\u00e9decin|chirurgien|ing\u00e9nieur|juriste|magistrat|industriel|chef d'entreprise|escrimeur|boxeur|cycliste|tennisman|journaliste|reporter|photographe|pr\u00e9sentateur|pr\u00e9sentatrice|animateur de radio|animatrice de radio|animateur de t\u00e9l\u00e9vision|animatrice de t\u00e9l\u00e9vision|r\u00e9alisateur|r\u00e9alisatrice|producteur de cin\u00e9ma|productrice de cin\u00e9ma)/i;
 const NON_PERSON_RE = /(commune fran|commune du d\u00e9partement|canton fran|arrondissement|communaut\u00e9 de communes|groupe musical|\balbum\b|extended play|\bfilm\b|s\u00e9rie t\u00e9l\u00e9vis\u00e9e|[\u00e9e]mission de t\u00e9l\u00e9vision|[\u00e9e]glise|ch\u00e2teau|monument historique|\bstade\b|\bprovince\b|district historique|municipality|circonscription [\u00e9e]lectorale|station de m\u00e9tro|gare de|\brue\b|\bavenue\b|\bboulevard\b|\bquartier\b)/i;
 
-function isNonPoetAuthor(a) {
-  const short = [(a.occupations || []).join(' '), a.description || ''].join(' ');
-  const bioHead = String(a.bio || '').slice(0, 300);
-  if (POET_HINT_RE.test(short + ' ' + bioHead)) return false;
-  if (/\bacteur\b|\bactrice\b|\bactor\b|\bactress\b/i.test(short)) return true;
-  if (CLERGY_RE.test(short) || CLERGY_RE.test(bioHead)) return true;
-  return OTHER_NONPOET_RE.test(short) || OTHER_NONPOET_RE.test(bioHead);
+function nonPoetReason(a) {
+  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
+  if (POET_STRONG_RE.test(txt)) return null;
+  const hits = [];
+  for (const re of [MUSIC_OCC_RE, CLERGY_RE, OTHER_NONPOET_RE, LITERARY_GENERIC_RE]) {
+    const m = txt.match(re);
+    if (m) hits.push(m[0].toLowerCase());
+  }
+  const uniq = [];
+  for (const h of hits) if (uniq.indexOf(h) < 0) uniq.push(h);
+  return uniq.length ? uniq.slice(0, 3).join(', ') : null;
 }
+function isNonPoetAuthor(a) { return !!nonPoetReason(a); }
 function isMusicianAuthor(a) {
   const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
-  return MUSIC_OCC_RE.test(txt) && !POET_HINT_RE.test(txt);
+  return MUSIC_OCC_RE.test(txt) && !POET_STRONG_RE.test(txt);
 }
 function suspectAuthor(a) {
-  if (POET_HINT_RE.test([(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' '))) return false;
+  if (POET_STRONG_RE.test([(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' '))) return false;
   if (NON_PERSON_RE.test(a.description || '')) return true;
   return isNonPoetAuthor(a);
 }
@@ -589,7 +590,7 @@ function poetProof(a, cert) {
   const nCert = Object.keys(cert || {}).length;
   if (nCert) return { status: 'certifie', src: nCert + ' \u0153uvre(s) certifi\u00e9e(s)' };
   const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
-  if (POET_HINT_RE.test(txt)) return { status: 'certifie', src: 'biographie po\u00e9tique' };
+  if (POET_STRONG_RE.test(txt)) return { status: 'certifie', src: 'biographie po\u00e9tique' };
   return null;
 }
 
@@ -598,7 +599,7 @@ function authorCertStatus(a, cert) {
   const proof = poetProof(a, cert);
   if (proof) return proof;
   if (/^u\d+/.test(addedBy)) return { status: 'a-verifier', src: 'ajout\u00e9 par un utilisateur — relecture admin' };
-  if (suspectAuthor(a) || isMusicianAuthor(a)) return { status: 'ecarte', src: 'profil non po\u00e9tique (aucune \u0153uvre de po\u00e9sie certifi\u00e9e)' };
+  if (suspectAuthor(a) || isMusicianAuthor(a)) return { status: 'ecarte', src: 'profil non po\u00e9tique : ' + (nonPoetReason(a) || 'm\u00e9tier non po\u00e9tique') + ' (aucune \u0153uvre de po\u00e9sie certifi\u00e9e)' };
   return { status: 'inconnu', src: officialSources(a).length ? 'sources officielles sans preuve po\u00e9tique' : 'aucune information en ligne' };
 }
 
@@ -710,10 +711,32 @@ async function main() {
   const authors = libAll.filter(a => (a.works || []).length);
   const dejaTraites = authors.filter(a => a.authorCert && a.authorCert.status);
   const pending = authors.filter(a => !(a.authorCert && a.authorCert.status));
-  const targets = opts.limit ? pending.slice(0, opts.limit) : pending;
-  process.stderr.write('Base charg\u00e9e : ' + (base.authors || []).length + ' fiches — ' + authors.length + ' avec des \u0153uvres — ' + dejaTraites.length + ' d\u00e9j\u00e0 trait\u00e9(s) (saut\u00e9(s)) — ' + targets.length + ' nouveau(x) \u00e0 traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + '\n');
+  const flaggedWorksOf = a => {
+    const cert = a.workCert || {};
+    const manual = a.manualWorks || [];
+    const owned = a.owned || [];
+    return (a.works || []).filter(w => manual.indexOf(w) < 0 && owned.indexOf(w) < 0 && isPoetryWork(w) && !cert[normWorkKey(w) || String(w).toLowerCase()]);
+  };
+  const aReprendre = dejaTraites
+    .filter(a => a.authorCert.status !== 'a-verifier' && flaggedWorksOf(a).length)
+    .slice(0, opts.limit || 200);
+  const targets = (opts.limit ? pending.slice(0, opts.limit) : pending).concat(aReprendre);
+  process.stderr.write('Base charg\u00e9e : ' + (base.authors || []).length + ' fiches \u2014 ' + authors.length + ' avec des \u0153uvres \u2014 ' + dejaTraites.length + ' d\u00e9j\u00e0 trait\u00e9(s) \u2014 ' + pending.length + ' nouveau(x) \u00e0 traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + ' \u2014 ' + aReprendre.length + ' repris pour leurs \u0153uvres sans verdict\n');
   process.stderr.write('Étape 1/4 : biographies et drapeaux (Wikipédia + Wikidata)…\n');
   await enrichAuthors(libAll, opts);
+  const nowIso = new Date().toISOString();
+  const ecartesNow = [];
+  let reJugees = 0, reEcartes = 0;
+  for (const a of libAll) {
+    if (!a.authorCert || !a.authorCert.status || a.authorCert.status === 'a-verifier') continue;
+    const st = authorCertStatus(a, a.workCert);
+    if (st.status !== a.authorCert.status) {
+      reJugees++;
+      if (st.status === 'ecarte') { reEcartes++; ecartesNow.push({ nom: authorName(a), raison: st.src, date: nowIso }); }
+      stampAuthorCert(a, st);
+    }
+  }
+  if (reJugees) process.stderr.write('  re-qualification : ' + reJugees + ' fiche(s) rejug\u00e9e(s) selon les r\u00e8gles renforc\u00e9es \u2014 ' + reEcartes + ' \u00e9cartement(s) suppl\u00e9mentaire(s)\n');
   process.stderr.write('Étape 2/4 : audit des auteurs par sources officielles…\n');
 
   const audit = auditAuthors(libAll);
@@ -725,8 +748,6 @@ async function main() {
     fs.writeFileSync(opts.report, JSON.stringify(audit, null, 2));
     console.log('Rapport auteurs écrit : ' + opts.report);
   }
-  const nowIso = new Date().toISOString();
-  const ecartesNow = [];
   if (opts.pruneAuthors) {
     const before = base.authors.length;
     const kept = [];
@@ -789,10 +810,10 @@ async function main() {
   const removalsPath = opts.out ? opts.out.replace(/\.json$/, '') + '-removals.json' : path.join(__dirname, 'removals.json');
   fs.writeFileSync(removalsPath, JSON.stringify(removals, null, 1));
   console.log('Journal des \u00e9cart\u00e9s : ' + removals.ecartes.length + ' auteur(s) \u00e9cart\u00e9(s), ' + removals.oeuvres.length + ' \u0153uvre(s) retir\u00e9e(s) \u2014 ' + removalsPath);
-  const stCount = { certifie: 0, 'a-verifier': 0, inconnu: 0 };
+  const stCount = { certifie: 0, 'a-verifier': 0, inconnu: 0, ecarte: 0 };
   for (const a of (base.authors || [])) { if (a.authorCert && stCount[a.authorCert.status] != null) stCount[a.authorCert.status]++; }
   const summary = 'Auteurs trait\u00e9s ce passage : ' + done + ' — \u0153uvres certifi\u00e9es : +' + totalCertified + ' — retir\u00e9es : -' + totalRemoved + ' — sans verdict (conserv\u00e9es) : ' + totalFlagged + ' — dur\u00e9e : ' + Math.round((Date.now() - t0) / 1000) + ' s';
-  const statusLine = 'Statuts auteurs : ' + stCount.certifie + ' certifi\u00e9(s), ' + stCount['a-verifier'] + ' \u00e0 v\u00e9rifier (ajouts users), ' + stCount.inconnu + ' sans information (conserv\u00e9(s))';
+  const statusLine = 'Statuts auteurs : ' + stCount.certifie + ' certifi\u00e9(s), ' + stCount['a-verifier'] + ' \u00e0 v\u00e9rifier (ajouts users), ' + stCount.inconnu + ' sans information (conserv\u00e9(s)), ' + stCount.ecarte + ' \u00e9cart\u00e9(s)';
   const endLine = '='.repeat(64);
   console.log('\n' + endLine);
   console.log('✔  PASSAGE TERMINÉ');
@@ -839,4 +860,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID };
