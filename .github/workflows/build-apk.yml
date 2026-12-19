@@ -39,6 +39,19 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Miroir Maven Central (contre les 429 de repo.maven.apache.org)
+        run: |
+          python3 - <<'PY'
+          p = "apkbuild/android/build.gradle"
+          s = open(p, encoding="utf-8").read()
+          mirror = "maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }"
+          n = s.count("mavenCentral()")
+          if n:
+              s = s.replace("mavenCentral()", mirror + "\n        mavenCentral()")
+              open(p, "w", encoding="utf-8").write(s)
+          print("Miroir Maven Central (Google) insere avant mavenCentral() : " + str(n) + " bloc(s).")
+          PY
+
       - name: Injecter la configuration administrateur (PAT intégré)
         env:
           ADMIN_GH_TOKEN: ${{ secrets.ADMIN_GH_TOKEN }}
