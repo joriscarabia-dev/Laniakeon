@@ -426,10 +426,32 @@ function parseBnfCountry(rdf) {
   return m ? m[1] : null;
 }
 
+function bnfIdrefArk(rdf) {
+  const m = String(rdf || '').match(/idref\.fr\/(\d{8,9})/);
+  return m ? m[1] : null;
+}
+
 async function bnfAuthorCountry(ark) {
   const rdf = await httpText('https://data.bnf.fr/ark:/12148/' + ark + '.rdf', 'bnf');
   const c = parseBnfCountry(rdf);
-  return c && MARC_CODE_TO_QID[c] ? MARC_CODE_TO_QID[c] : null;
+  return { qid: c && MARC_CODE_TO_QID[c] ? MARC_CODE_TO_QID[c] : null, idref: bnfIdrefArk(rdf) };
+}
+
+/* IdRef (SUDOC/ABES) : notice UNIMARC, champ 102 « nationalité », codes ISO (FR, GB…). */
+function idrefCountryQids(xml) {
+  const out = [];
+  const block = String(xml || '').match(/<datafield tag="102"[^>]*>[\s\S]*?<\/datafield>/);
+  if (!block) return out;
+  for (const m of block[0].matchAll(/<subfield code="a">\s*([A-Z]{2})\s*<\/subfield>/g)) {
+    const q = ISO_TO_QID[m[1]];
+    if (q && out.indexOf(q) < 0) out.push(q);
+  }
+  return out;
+}
+
+async function idrefAuthorCountry(ppn) {
+  const xml = await httpText('https://www.idref.fr/' + ppn + '.xml', 'gnd');
+  return idrefCountryQids(xml);
 }
 
 function bioTrim(txt) {
@@ -465,9 +487,10 @@ async function enrichAuthors(authors, opts) {
   let natBnf = 0, failBnf = 0;
   for (const a of needNatBnf) {
     try {
-      const qid = await bnfAuthorCountry(String(a.bnfArk).replace(/[\s-]/g, ''));
+      const r = await bnfAuthorCountry(String(a.bnfArk).replace(/[\s-]/g, ''));
       failBnf = 0;
-      if (qid) { a.natQid = qid; a.natSrc = 'bnf'; natBnf++; natFlags++; }
+      if (r.idref && !a.idrefId) a.idrefId = r.idref;
+      if (r.qid) { a.natQid = r.qid; a.natSrc = 'bnf'; natBnf++; natFlags++; }
     } catch (e) {
       if (/^HTTP 404\b/.test(e.message)) continue;
       failBnf++;
@@ -485,6 +508,19 @@ async function enrichAuthors(authors, opts) {
       if (/^HTTP 404\b/.test(e.message)) continue;
       failGnd++;
       if (failGnd >= 4) { process.stderr.write('  drapeaux GND : d-nb.info injoignable — abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
+    }
+  }
+  const needNatIdref = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.idrefId).slice(0, opts.bioCap || 300);
+  let natIdref = 0, failIdref = 0;
+  for (const a of needNatIdref) {
+    try {
+      const qs = await idrefAuthorCountry(a.idrefId);
+      failIdref = 0;
+      if (qs.length) { a.natQid = qs[0]; if (qs.length > 1) a.natQids = qs; a.natSrc = 'idref'; natIdref++; natFlags += qs.length; }
+    } catch (e) {
+      if (/^HTTP 404\b/.test(e.message)) continue;
+      failIdref++;
+      if (failIdref >= 4) { process.stderr.write('  drapeaux IdRef : idref.fr indisponible \u2014 abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
     }
   }
   const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, opts.bioCap || 300);
@@ -518,8 +554,8 @@ async function enrichAuthors(authors, opts) {
   if (bioAborted) {
     process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement des bios abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n');
   }
-  if (natAuthors || natBnf || nBio) {
-    process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF, +' + natGnd + ' via GND (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
+  if (natAuthors || natBnf || natIdref || nBio) {
+    process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF, +' + natGnd + ' via GND, +' + natIdref + ' via IdRef (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
   } else {
     process.stderr.write('  enrichissement : fiches d\u00e9j\u00e0 \u00e0 jour\n');
   }
@@ -905,4 +941,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk };
