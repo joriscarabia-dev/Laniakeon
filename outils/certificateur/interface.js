@@ -477,7 +477,7 @@ $('go').addEventListener('click', () => {
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('reprise').addEventListener('click', () => {
-  if (!confirm('Reprise : réintégrer les auteurs écartés et les œuvres retirées à tort, puis publier ?\n\nChaque nom n\'est réintégré qu\'une seule fois (immunité définitive). À utiliser uniquement après un changement de règles, jamais en routine.')) return;
+  if (!confirm('Reprise : réintégrer les auteurs écartés et les œuvres retirées à tort, puis publier ?\\n\\nChaque nom n\\'est réintégré qu\\'une seule fois (immunité définitive). À utiliser uniquement après un changement de règles, jamais en routine.')) return;
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reprise: true }) }).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
