@@ -1,0 +1,282 @@
+"""Gardien Laniakeon : validation des PR et journal du certificateur.
+
+Deux modes d'appel :
+- Trigger GitHub (webhook) : l'entrée est la requête brute du fournisseur ;
+  `pull_request` (opened/synchronize) -> validation de la PR,
+  `push` sur main touchant `poesie-xxe/data/` -> publication du journal.
+- Appel direct (depuis Vibe ou Studio) : {"mode": "valider_pr", "pr": 86}
+  ou {"mode": "publier_journal"}.
+"""
+
+import json
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+
+import mistralai.workflows as workflows
+
+REPO = os.environ.get("GARDIEN_REPO", "joriscarabia-dev/Laniakeon")
+JOURNAL_TITLE = "Journal Laniakeon"
+RAW_BASE = "https://raw.githubusercontent.com/" + REPO
+API = "https://api.github.com"
+
+SECRET_PATTERNS = [
+    (re.compile(r"ghp_[A-Za-z0-9]{20,}"), "jeton GitHub (ghp_…)"),
+    (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "jeton fin GitHub (github_pat_…)"),
+    (re.compile(r"gho_[A-Za-z0-9]{20,}"), "jeton OAuth GitHub (gho_…)"),
+    (re.compile(r"sk-[A-Za-z0-9]{20,}"), "clé API (sk-…)"),
+    (re.compile(r"AKIA[0-9A-Z]{16}"), "clé AWS (AKIA…)"),
+]
+UNWANTED_FILE_RE = re.compile(r"(\.csv$|\.log$|rapport-auteurs|removals\.local|__pycache__|\.pyc$)")
+VERSION_RE = re.compile(r"APP_VERSION\s*=\s*'v(\d+)'")
+CACHE_RE = re.compile(r"const CACHE\s*=\s*'poetes-xxe-v(\d+)'")
+
+
+def gh_token() -> str:
+    for key in ("laniakeon_gh_token", "LANIAKEON_GH_TOKEN", "GARDIEN_GH_TOKEN"):
+        value = (os.environ.get(key) or "").strip()
+        if value:
+            return value
+    raise RuntimeError(
+        "Secret GitHub absent : creez le secret d'espace de travail laniakeon_gh_token dans Studio "
+        "puis liez-le au deploiement (deploy_workflow_deployment, secrets)."
+    )
+
+
+def gh_headers(token: str) -> dict:
+    return {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "gardien-laniakeon",
+    }
+
+
+async def gh_json(client: httpx.AsyncClient, token: str, path: str) -> Any:
+    res = await client.get(API + path, headers=gh_headers(token))
+    res.raise_for_status()
+    return res.json()
+
+
+async def gh_raw(client: httpx.AsyncClient, sha: str, path: str) -> str:
+    res = await client.get(f"{RAW_BASE}/{sha}/{path}")
+    res.raise_for_status()
+    return res.text
+
+
+def scan_secrets(patch: str) -> list:
+    hits = []
+    for pattern, label in SECRET_PATTERNS:
+        if pattern.search(patch):
+            hits.append(label)
+    return hits
+
+
+def extract_version(html: str, pattern: re.Pattern) -> int:
+    m = pattern.search(html)
+    return int(m.group(1)) if m else 0
+
+
+async def run_checks(pr_number: int) -> dict:
+    token = gh_token()
+    findings = []
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+        pr = await gh_json(client, token, f"/repos/{REPO}/pulls/{pr_number}")
+        files = []
+        page = 1
+        while True:
+            chunk = await gh_json(client, token, f"/repos/{REPO}/pulls/{pr_number}/files?per_page=100&page={page}")
+            files.extend(chunk)
+            if len(chunk) < 100:
+                break
+            page += 1
+        head_sha = pr["head"]["sha"]
+        base_sha = pr["base"]["sha"]
+
+        touched_names = [f["filename"] for f in files]
+        for f in files:
+            patch = f.get("patch") or ""
+            for label in scan_secrets(patch):
+                findings.append(f"Donnee sensible ({label}) detectee dans {f['filename']} — retirez-la et REVOQUEZ le jeton.")
+        for name in touched_names:
+            if UNWANTED_FILE_RE.search(name):
+                findings.append(f"Fichier parasite committe : {name}")
+
+        if "poesie-xxe/index.html" in touched_names or "poesie-xxe/sw.js" in touched_names:
+            try:
+                head_index = await gh_raw(client, head_sha, "poesie-xxe/index.html")
+                head_sw = await gh_raw(client, head_sha, "poesie-xxe/sw.js")
+                base_index = await gh_raw(client, base_sha, "poesie-xxe/index.html")
+                v_head = extract_version(head_index, VERSION_RE)
+                v_base = extract_version(base_index, VERSION_RE)
+                c_head = extract_version(head_sw, CACHE_RE)
+                if not v_head or not c_head:
+                    findings.append("Version introuvable : APP_VERSION (index.html) ou CACHE (sw.js) absent.")
+                if v_head and c_head and v_head != c_head:
+                    findings.append(f"Versions desynchronisees : APP_VERSION v{v_head} != CACHE v{c_head} (sw.js).")
+                if v_head and v_base and v_head <= v_base:
+                    findings.append(f"Version non bumpee : v{v_head} <= v{v_base} de main — montez APP_VERSION et CACHE.")
+            except httpx.HTTPStatusError as e:
+                findings.append(f"Fichier version illisible ({e.response.status_code}).")
+
+        if pr.get("mergeable_state") == "dirty":
+            findings.append("Conflits avec main — fusionnez main dans la branche ou resoudre via l'editeur web.")
+
+    return {
+        "pr": pr_number,
+        "title": pr.get("title", ""),
+        "draft": pr.get("draft", False),
+        "head": pr.get("head", {}).get("ref", ""),
+        "ok": not findings,
+        "findings": findings,
+        "files": touched_names,
+    }
+
+
+def review_body(checks: dict) -> str:
+    if checks["ok"]:
+        lines = ["🤖 **Gardien Laniakeon — vérifications mécaniques : ✅ rien à signaler.**", ""]
+    else:
+        lines = ["🤖 **Gardien Laniakeon — vérifications mécaniques : ⚠️ problèmes détectés.**", ""]
+        for f in checks["findings"]:
+            lines.append(f"- ⚠️ {f}")
+        lines.append("")
+    lines.append("Fichiers touchés : " + (", ".join("`" + n + "`" for n in checks["files"][:15]) or "aucun"))
+    lines.append("")
+    lines.append("_Vérifications : secrets/jetons dans le diff, fichiers parasites, cohérence des versions APP_VERSION/CACHE, conflits avec main. La fusion reste humaine._")
+    return "\n".join(lines)
+
+
+@workflows.activity(start_to_close_timeout=timedelta(minutes=6), retry_policy_max_attempts=3)
+async def valider_pr_activity(pr_number: int) -> dict:
+    checks = await run_checks(pr_number)
+    token = gh_token()
+    event = "APPROVE" if checks["ok"] else "REQUEST_CHANGES"
+    if checks["draft"]:
+        event = "COMMENT"
+    async with httpx.AsyncClient(timeout=60) as client:
+        await client.post(
+            f"{API}/repos/{REPO}/pulls/{pr_number}/reviews",
+            headers=gh_headers(token),
+            json={"event": event, "body": review_body(checks)},
+        )
+    checks["review"] = event
+    return checks
+
+
+async def build_journal() -> dict:
+    token = gh_token()
+    async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
+        base_res = await client.get(f"{RAW_BASE}/main/poesie-xxe/data/base.json")
+        base_res.raise_for_status()
+        base = base_res.json()
+        removals_res = await client.get(f"{RAW_BASE}/main/poesie-xxe/data/removals.json")
+        removals = removals_res.json() if removals_res.status_code == 200 else {}
+        commits = await gh_json(client, token, f"/repos/{REPO}/commits?path=poesie-xxe/data/base.json&per_page=1")
+
+    authors = base.get("authors", [])
+    statuses = {}
+    works_total = 0
+    works_cert = 0
+    for a in authors:
+        st = (a.get("authorCert") or {}).get("status") or "sans statut"
+        statuses[st] = statuses.get(st, 0) + 1
+        works = a.get("works") or []
+        works_total += len(works)
+        wc = a.get("workCert") or {}
+        for w in works:
+            if wc.get(w) or wc.get(w.lower()):
+                works_cert += 1
+    last = (commits or [{}])[0]
+    commit_date = ((last.get("commit") or {}).get("committer") or {}).get("date", "?")
+    removed_authors = removals.get("authors", []) or []
+    removed_works = removals.get("works", []) or []
+
+    lines = [
+        "🤖 **Journal du certificateur — " + datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC") + "**",
+        "",
+        f"- Base publiée le : **{commit_date}**",
+        f"- Auteurs : **{len(authors)}** — " + ", ".join(f"{k} : {v}" for k, v in sorted(statuses.items())),
+        f"- Œuvres recensées : **{works_total}** — certifiées : **{works_cert}**",
+        f"- Journal des écartés : {len(removed_authors)} auteur(s), {len(removed_works)} œuvre(s) retirée(s) au total",
+    ]
+    for entry in removed_authors[-5:]:
+        name = entry.get("name") if isinstance(entry, dict) else str(entry)
+        lines.append(f"  - auteur écarté : {name}")
+    for entry in removed_works[-5:]:
+        if isinstance(entry, dict):
+            lines.append(f"  - œuvre retirée : {entry.get('author', '?')} — {entry.get('work', '?')}")
+        else:
+            lines.append(f"  - œuvre retirée : {entry}")
+    return {"markdown": "\n".join(lines), "stats": {"authors": len(authors), "statuses": statuses, "works": works_total, "works_certified": works_cert}}
+
+
+@workflows.activity(start_to_close_timeout=timedelta(minutes=10), retry_policy_max_attempts=3)
+async def publier_journal_activity() -> dict:
+    journal = await build_journal()
+    token = gh_token()
+    async with httpx.AsyncClient(timeout=60) as client:
+        issues = await gh_json(client, token, f"/repos/{REPO}/issues?state=open&per_page=100")
+        target = None
+        for issue in issues:
+            if JOURNAL_TITLE in (issue.get("title") or "") and "pull_request" not in issue:
+                target = issue
+                break
+        if not target:
+            created = await client.post(
+                f"{API}/repos/{REPO}/issues",
+                headers=gh_headers(token),
+                json={"title": "📒 " + JOURNAL_TITLE, "body": "Journal publié automatiquement par le Gardien Laniakeon."},
+            )
+            created.raise_for_status()
+            target = created.json()
+        res = await client.post(
+            f"{API}/repos/{REPO}/issues/{target['number']}/comments",
+            headers=gh_headers(token),
+            json={"body": journal["markdown"]},
+        )
+        res.raise_for_status()
+    return {"issue": target["number"], "stats": journal["stats"]}
+
+
+@workflows.activity(start_to_close_timeout=timedelta(minutes=12), retry_policy_max_attempts=2)
+async def handle_event_activity(input: dict) -> dict:
+    headers = {str(k).lower(): v for k, v in (input.get("headers") or {}).items()}
+    event = headers.get("x-github-event", "")
+    body = input.get("body") or {}
+    if event == "pull_request" and body.get("action") in ("opened", "synchronize", "reopened"):
+        pr = body.get("pull_request") or {}
+        if pr.get("draft"):
+            return {"ignored": "PR en brouillon — le Gardien validera au passage en prête."}
+        result = await valider_pr_activity(int(pr.get("number", 0)))
+        return {"event": "pull_request", **{k: result.get(k) for k in ("pr", "ok", "findings", "review")}}
+    if event == "push":
+        ref = body.get("ref", "")
+        commits = body.get("commits") or []
+        touched = any(
+            any(p.startswith("poesie-xxe/data/") for p in (c.get("modified", []) + c.get("added", [])))
+            for c in commits
+        )
+        if ref.endswith("/main") and touched:
+            result = await publier_journal_activity()
+            return {"event": "push", "journal_issue": result["issue"]}
+        return {"ignored": "push sans impact sur la base"}
+    return {"ignored": event or "evenement inconnu"}
+
+
+@workflows.workflow.define(name="gardien-laniakeon")
+class GardienLaniakeon:
+    @workflows.workflow.entrypoint
+    async def run(self, input: dict) -> dict:
+        data = input or {}
+        mode = data.get("mode")
+        if mode == "valider_pr":
+            return await valider_pr_activity(int(data["pr"]))
+        if mode == "publier_journal":
+            return await publier_journal_activity()
+        if "headers" in data and "body" in data:
+            return await handle_event_activity(data)
+        return {"ignored": "entree non reconnue — modes : valider_pr, publier_journal"}
