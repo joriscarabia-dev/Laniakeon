@@ -154,8 +154,8 @@ let lastBnf = 0, lastOl = 0;
 
 async function httpText(url, which) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const GAP = which === 'bnf' ? 250 : 1100;
-    const last = which === 'bnf' ? lastBnf : lastOl;
+    const GAP = (which === 'bnf' || which === 'gnd') ? 250 : 1100;
+    const last = which === 'ol' ? lastOl : lastBnf;
     const gap = Date.now() - last;
     if (gap < GAP) await sleep(GAP - gap);
     if (which === 'bnf') lastBnf = Date.now(); else lastOl = Date.now();
@@ -397,6 +397,23 @@ const MARC_CODE_TO_QID = {
   ai: 'Q399', gs: 'Q230'
 };
 
+const ISO_TO_QID = {};
+for (const q in NAT_MAP) ISO_TO_QID[NAT_MAP[q][0]] = q;
+
+function gndCountryQids(xml) {
+  const out = [];
+  for (const m of String(xml || '').matchAll(/<subfield code="c">\s*([A-Z]{2})-([A-Z]{2})\s*<\/subfield>/g)) {
+    const q = ISO_TO_QID[m[2]];
+    if (q && out.indexOf(q) < 0) out.push(q);
+  }
+  return out;
+}
+
+async function gndAuthorCountry(gndId) {
+  const xml = await httpText('https://d-nb.info/gnd/' + gndId + '/about/marcxml', 'gnd');
+  return gndCountryQids(xml);
+}
+
 function parseBnfCountry(rdf) {
   const m = String(rdf || '').match(/(?:countryAssociatedWithThePerson|rdaa:P50097)[^>]*countries\/([a-z]{2,3})/i);
   return m ? m[1] : null;
@@ -450,6 +467,19 @@ async function enrichAuthors(authors, opts) {
       if (failBnf >= 4) { process.stderr.write('  drapeaux BnF : data.bnf.fr injoignable — abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
     }
   }
+  const needNatGnd = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.gndId).slice(0, opts.bioCap || 300);
+  let natGnd = 0, failGnd = 0;
+  for (const a of needNatGnd) {
+    try {
+      const qs = await gndAuthorCountry(String(a.gndId).replace(/[\s-]/g, ''));
+      failGnd = 0;
+      if (qs.length) { a.natQid = qs[0]; if (qs.length > 1) a.natQids = qs; a.natSrc = 'gnd'; natGnd++; natFlags += qs.length; }
+    } catch (e) {
+      if (/^HTTP 404\b/.test(e.message)) continue;
+      failGnd++;
+      if (failGnd >= 4) { process.stderr.write('  drapeaux GND : d-nb.info injoignable — abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
+    }
+  }
   const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, opts.bioCap || 300);
   let nBio = 0, failStreak = 0, bioAborted = false;
   for (let bi = 0; bi < needBio.length; bi++) {
@@ -482,7 +512,7 @@ async function enrichAuthors(authors, opts) {
     process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement des bios abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n');
   }
   if (natAuthors || natBnf || nBio) {
-    process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
+    process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF, +' + natGnd + ' via GND (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
   } else {
     process.stderr.write('  enrichissement : fiches d\u00e9j\u00e0 \u00e0 jour\n');
   }
@@ -809,4 +839,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID };

@@ -116,7 +116,10 @@ Avant la certification, chaque passage **complète les fiches d'auteurs** :
 - **Drapeaux / origines** : nationalités manquantes récupérées en cascade —
   d'abord **Wikidata** (propriété P27, pays de citoyenneté, par lots de 50),
   puis la **BnF** (data.bnf.fr, « pays associé à la personne » de la notice
-  d'autorité) pour les auteurs sans identifiant Wikidata. Dès qu'une
+  d'autorité), puis le **GND allemand** (d-nb.info, champ 043 du MarcXML —
+  gère les binationaux, ex. France + Inde). Les autres notices d'autorité
+  listées sur Wikipédia (VIAF, ISNI, IdRef, LoC…) n'exposent pas de nationalité,
+  et LoC/BNE refusent l'accès automatisé — inutilisables ici. Dès qu'une
   nationalité est trouvée, c'est le drapeau associé. Un code pays inconnu est
   ignoré (jamais deviné). L'APK affiche ensuite le drapeau sur la fiche. Les
   drapeaux existants ne sont pas touchés.

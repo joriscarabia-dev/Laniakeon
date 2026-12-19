@@ -1,7 +1,7 @@
 /* Tests du certificateur — node outils/certificateur/test.js */
 'use strict';
 const assert = require('assert');
-const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID } = require('./certificateur.js');
+const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID } = require('./certificateur.js');
 
 let ok = 0;
 function T(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else { ok++; console.log('ok: ' + m); } }
@@ -42,6 +42,12 @@ T(authorCertStatus({ bnfArk: 'cb123', description: 'Homme de lettres' }, {}).sta
 T(authorCertStatus({ addedBy: 'u003', description: 'Membre du comité Foire aux vins' }, {}).status === 'a-verifier', 'ajout user sans preuve → à vérifier (jamais écarté)');
 T(authorCertStatus({ addedBy: 'u003', bio: 'Fermier' }, {}).status === 'a-verifier', 'ajout user non poétique → à vérifier (pas écarté)');
 T(authorCertStatus({ addedBy: 'admin', description: 'Journaliste' }, {}).status === 'ecarte', 'ajout admin non poétique → écarté possible');
+
+/* gndCountryQids : pays du GND (champ 043, codes XA-FR…) → QID, binationaux compris */
+T(gndCountryQids('<subfield code="c">XA-FR</subfield>').join(',') === 'Q142', 'GND 043 XA-FR → France');
+T(gndCountryQids('<subfield code="c">XA-FR</subfield><subfield code="c">XB-IN</subfield>').join(',') === 'Q142,Q668', 'GND 043 multiple → France + Inde (binational)');
+T(gndCountryQids('<subfield code="c">XX-XX</subfield>').length === 0, 'code inconnu → pas de drapeau (jamais deviné)');
+T(ISO_TO_QID.FR === 'Q142' && ISO_TO_QID.IN === 'Q668' && ISO_TO_QID.GB === 'Q145', 'table ISO → QID cohérente');
 
 /* applyCertification : double signal, protections, LLM signal */
 const base = {
