@@ -438,7 +438,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v54';
+const APP_VERSION = 'v55';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -624,6 +624,7 @@ function switchTab(name) {
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('section.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   main.scrollTo({ top: 0 });
+  if (name === 'discover') loadRemovalsGuard(true);
 }
 $('btn-credit-back').addEventListener('click', () => switchTab('library'));
 
@@ -2517,7 +2518,12 @@ async function recomputeWorks(a, opts) {
     return;
   }
   const merged = mergeWorks(workItems, poetryOnly, musicianOnly);
-  const kept = merged.filter(x => !ignored.has(x.title) || manualTitles.indexOf(x.title) >= 0);
+  const kept = merged.filter(x => {
+    if (manualTitles.indexOf(x.title) >= 0) return true;
+    if ((a.owned || []).indexOf(x.title) >= 0) return true;
+    if (ignored.has(x.title)) return false;
+    return !isRemovedWork(authorName(a), x.title);
+  });
   a.works = kept.map(x => x.title);
   const yrs = {};
   kept.forEach(x => { if (x.year) yrs[x.title] = x.year; });
@@ -2957,6 +2963,7 @@ function addSuggestion(fullName, wikiTitle, source, extras) {
   fullName = String(fullName || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
   if (!fullName) return false;
   if (findExisting(fullName) || (wikiTitle && db.authors.some(a => a.wikiTitle === wikiTitle))) return false;
+  if (isEcartedAuthor(fullName)) return false;
   const desc0 = String((extras && (extras.description || extras.bio)) || '');
   const occ0 = ((extras && extras.occupations) || []).join(' ');
   const ctxt = desc0 + ' ' + occ0;
@@ -4363,6 +4370,50 @@ function renderUserBadge() {
   }
 }
 
+/* ===== Garde anti-écartés : le journal du certificateur bloque la réintégration ===== */
+
+let removalsGuard = null;
+
+function buildRemovalsGuard(d) {
+  const names = new Set();
+  const works = new Map();
+  ((d && d.ecartes) || []).forEach(e => { const k = normNameKey(e && e.nom); if (k) names.add(k); });
+  ((d && d.oeuvres) || []).forEach(o => {
+    const ak = normNameKey((o && o.auteur) || '');
+    const wk = normWorkKey((o && o.oeuvre) || '');
+    if (!ak || !wk) return;
+    if (!works.has(ak)) works.set(ak, new Set());
+    works.get(ak).add(wk);
+  });
+  return { names, works, maj: (d && d.maj) || null };
+}
+
+async function loadRemovalsGuard(force) {
+  try {
+    if (!force && removalsGuard) return removalsGuard;
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem('poesie_xxe_removals_cache') || 'null'); } catch (e) { cached = null; }
+    if (!force && cached && cached.data && cached.at && (Date.now() - cached.at < 86400000)) {
+      removalsGuard = buildRemovalsGuard(cached.data);
+      return removalsGuard;
+    }
+    const d = JSON.parse(await ghRawFile('poesie-xxe/data/removals.json'));
+    removalsGuard = buildRemovalsGuard(d);
+    try { localStorage.setItem('poesie_xxe_removals_cache', JSON.stringify({ at: Date.now(), data: d })); } catch (e) { /* quota */ }
+    return removalsGuard;
+  } catch (e) { return null; }
+}
+
+function isEcartedAuthor(fullName) {
+  return !!(removalsGuard && removalsGuard.names.has(normNameKey(fullName)));
+}
+
+function isRemovedWork(authorStr, workTitle) {
+  if (!removalsGuard) return false;
+  const set = removalsGuard.works.get(normNameKey(authorStr));
+  return !!(set && set.has(normWorkKey(workTitle)));
+}
+
 function remEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 
 $('btn-removals').addEventListener('click', async () => {
@@ -4372,6 +4423,8 @@ $('btn-removals').addEventListener('click', async () => {
   const box = $('removals-list');
   try {
     const d = JSON.parse(await ghRawFile('poesie-xxe/data/removals.json'));
+    removalsGuard = buildRemovalsGuard(d);
+    try { localStorage.setItem('poesie_xxe_removals_cache', JSON.stringify({ at: Date.now(), data: d })); } catch (e) { /* quota */ }
     const ec = Array.isArray(d.ecartes) ? d.ecartes : [];
     const oe = Array.isArray(d.oeuvres) ? d.oeuvres : [];
     let html = '<p style="font-size:13px;color:var(--ink-dim);margin:0 0 8px">' + ec.length + ' auteur(s) écarté(s), ' + oe.length + ' œuvre(s) retirée(s)' + (d.maj ? ' — mise à jour ' + remEsc(String(d.maj)).slice(0, 10) : '') + '</p>';
@@ -4641,6 +4694,7 @@ async function autoRepairWorks() {
   renderUserBadge();
   try { const lm = $('btn-light-mode'); if (lm && lightMode()) lm.innerHTML = '\uD83D\uDCAD Mode consultation : ACTIF (relancez l\u2019app pour un d\u00e9marrage all\u00e9g\u00e9) \u2014 toucher pour d\u00e9sactiver'; } catch (e) { /* bouton absent */ }
   await initBatteryWatch();
+  loadRemovalsGuard();
   try { await syncPendingAccounts(); } catch (e) { /* r\u00e9essai au prochain d\u00e9marrage */ }
   if (!currentUser()) $('login-gate').style.display = 'block';
   if (lightMode()) {
