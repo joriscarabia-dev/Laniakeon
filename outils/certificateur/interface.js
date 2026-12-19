@@ -121,6 +121,7 @@ const state = {
   unverified: 0,
   authors: null,
   suspects: null,
+  ecartes: null,
   noSource: null,
   exitCode: null,
   log: [],
@@ -153,6 +154,10 @@ function pushLog(line) {
   if (s) state.suspects = +s[1];
   const n = line.match(/sans source officielle[^:]*:\s*(\d+)/);
   if (n) state.noSource = +n[1];
+  const q = line.match(/re-qualification : (\d+)/);
+  if (q) state.requalif = +q[1];
+  const ec = line.match(/(\d+)\s*\u00e9cart\u00e9/);
+  if (ec) state.ecartes = +ec[1];
   broadcast({ type: 'state', state: publicState() });
 }
 
@@ -178,13 +183,17 @@ function startJob(opts) {
     if (opts.model) args.push('--model', String(opts.model));
   }
   if (opts.pruneAuthors) args.push('--prune-authors');
+  if (opts.continu) {
+    if (!opts.push) return { error: 'Le mode continu encha\u00eene les passages en publiant \u00e0 chaque fois : cochez aussi \u00ab Publier la base \u00bb.' };
+    args.push('--continu');
+  }
   if (opts.push) {
     if (!process.env.GH_TOKEN) return { error: 'Publication impossible : jeton GH_TOKEN absent. Lancez « set GH_TOKEN=ghp_... » dans le CMD avant de démarrer l\'interface.' };
     args.push('--push');
   }
   Object.assign(state, {
     running: true, done: 0, total: 0, certified: 0, removed: 0, unverified: 0,
-    authors: null, suspects: null, noSource: null, exitCode: null,
+    authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
     log: [], reportReady: false
   });
   child = spawn(process.execPath, args, { cwd: DIR, env: process.env, windowsHide: true });
@@ -255,6 +264,18 @@ const PAGE = `<!doctype html>
   </div>
 
   <div class="card">
+    <h2>État de la base partagée</h2>
+    <div class="stats">
+      <div class="stat"><b id="e-rest">—</b><span>auteurs à traiter</span></div>
+      <div class="stat"><b id="e-cert">—</b><span>auteurs certifiés</span></div>
+      <div class="stat"><b id="e-eca">—</b><span>auteurs écartés</span></div>
+      <div class="stat"><b id="e-inc">—</b><span>sans information</span></div>
+      <div class="stat"><b id="e-oev">—</b><span>œuvres sans verdict</span></div>
+    </div>
+    <p style="margin:8px 0 0;font-size:13px;color:var(--mut)">Compteurs calculés sur la base publiée — actualisés toutes les 30 s.</p>
+  </div>
+
+  <div class="card">
     <h2>Lancer un passage</h2>
     <div class="row">
       <div><label>Nouveaux auteurs \u00e0 traiter (vide = tous)</label><input type="number" id="limit" placeholder="10 = les 10 prochains non trait\u00e9s"></div>
@@ -269,6 +290,7 @@ const PAGE = `<!doctype html>
     </div>
     <div class="checks">
       <label><input type="checkbox" id="pruneAuthors"> Retirer aussi les auteurs suspects non poétiques (œuvres possédées ou manuelles toujours protégées)</label>
+      <label><input type="checkbox" id="continu"> <b>Mode continu</b> : enchaîner les passages tout seul jusqu'à traiter toute la base (nécessite « Publier »)</label>
     </div>
     <div style="margin-top:14px">
       <button id="go">Démarrer</button>
@@ -283,6 +305,7 @@ const PAGE = `<!doctype html>
       <div class="stat"><b id="s-aut">—</b><span>auteurs validés</span></div>
       <div class="stat"><b id="s-sus">—</b><span>auteurs suspects</span></div>
       <div class="stat"><b id="s-nos">—</b><span>sans source (conservés)</span></div>
+      <div class="stat"><b id="s-eca">—</b><span>auteurs écartés</span></div>
     </div>
   </div>
 
@@ -347,6 +370,18 @@ async function doSearch(off) {
   }
 }
 $('sbtn').addEventListener('click', () => doSearch(0));
+async function refreshEtat() {
+  try {
+    const d = await (await fetch('/api/etat')).json();
+    if (d.error) return;
+    $('e-rest').textContent = d.aTraiter;
+    $('e-cert').textContent = d.certifies;
+    $('e-eca').textContent = d.ecartes;
+    $('e-inc').textContent = d.inconnus;
+    $('e-oev').textContent = d.sansVerdict;
+  } catch (e) {}
+}
+refreshEtat(); setInterval(refreshEtat, 30000);
 $('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(0); });
 let cur = null;
 function render(s) {
@@ -364,6 +399,7 @@ function render(s) {
   $('s-aut').textContent = s.authors == null ? '—' : s.authors;
   $('s-sus').textContent = s.suspects == null ? '—' : s.suspects;
   $('s-nos').textContent = s.noSource == null ? '—' : s.noSource;
+  $('s-eca').textContent = s.ecartes == null ? '—' : s.ecartes;
   $('log').textContent = s.log.join('\\n');
   $('log').scrollTop = $('log').scrollHeight;
   $('reports').style.display = (!s.running && s.exitCode != null) ? '' : 'none';
@@ -373,7 +409,8 @@ const OPTKEY = 'certificateur_options';
 function saveOpts() {
   try { localStorage.setItem(OPTKEY, JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
-    ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked
+    ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked,
+    continu: $('continu').checked
   })); } catch (e) {}
 }
 function loadOpts() {
@@ -386,16 +423,17 @@ function loadOpts() {
     $('ollama').checked = !!o.ollama;
     $('model').value = o.model || 'mistral-small';
     $('pruneAuthors').checked = !!o.pruneAuthors;
+    $('continu').checked = !!o.continu;
     $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
   } catch (e) {}
 }
 loadOpts();
-['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors'].forEach((id) => $(id).addEventListener('change', saveOpts));
+['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, ollamaUrl: 'http://localhost:11434', model: $('model').value,
-    pruneAuthors: $('pruneAuthors').checked
+    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
@@ -435,6 +473,26 @@ const server = http.createServer((req, res) => {
     loadBase().then((base) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(searchBase(base, u.searchParams)));
+    }).catch((e) => {
+      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
+    });
+  } else if (u.pathname === '/api/etat') {
+    loadBase().then((base) => {
+      let aTraiter = 0, certifies = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0;
+      for (const a of (base.authors || [])) {
+        if (a.status !== 'library' || !(a.works || []).length) continue;
+        const st = a.authorCert && a.authorCert.status;
+        if (!st) aTraiter++;
+        else if (st === 'certifie') certifies++;
+        else if (st === 'ecarte') ecartes++;
+        else if (st === 'inconnu') inconnus++;
+        else if (st === 'a-verifier') aVerif++;
+        const nW = (a.works || []).length - (a.manualWorks || []).length - (a.owned || []).length;
+        sansVerdict += Math.max(0, nW - Object.keys(a.workCert || {}).length);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ aTraiter, certifies, ecartes, inconnus, aVerif, sansVerdict }));
     }).catch((e) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));

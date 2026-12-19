@@ -1,7 +1,7 @@
 /* Tests du certificateur — node outils/certificateur/test.js */
 'use strict';
 const assert = require('assert');
-const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, suspectAuthor, nonPoetReason } = require('./certificateur.js');
+const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, parseArgs, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, suspectAuthor, nonPoetReason } = require('./certificateur.js');
 
 let ok = 0;
 function T(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else { ok++; console.log('ok: ' + m); } }
@@ -135,5 +135,9 @@ T(poetProof({ works: [], description: 'écrivain français' }, {}) === null, 'bi
 T(poetProof({ works: [], description: 'poétesse et romancière' }, {}).status === 'certifie', 'bio « poétesse » : certification');
 T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'journaliste et écrivain français' }, {}).status === 'ecarte', 'statut persisté : écarté avec motif');
 T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'poète et romancier' }, {}).status === 'certifie', 'statut persisté : certifié');
+
+/* Mode continu */
+T(parseArgs(['node', 'x', '--continu']).continu === true, '--continu reconnu');
+T(parseArgs(['node', 'x']).continu === undefined, 'sans --continu : désactivé');
 
 console.log(ok + ' tests OK');
