@@ -282,7 +282,7 @@
         <option value="no">Sans œuvre</option>
       </select>
     </div>
-    <button class="btn" id="btn-enrich-all" style="width:100%;margin-bottom:10px">☕ Enrichir toute la base (bios & œuvres)</button>
+    <button class="btn" id="btn-discover-shared" style="width:100%;margin-bottom:10px">🔎 Découvrir de nouveaux auteurs (base partagée)</button>
     <div id="author-list"></div>
     <div id="alpha-rail" class="hidden"></div>
     <div id="alpha-bubble" class="hidden"></div>
@@ -436,6 +436,7 @@
       <div class="btn-col" style="margin-top:0">
         <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
         <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
+        <button class="btn secondary" id="btn-enrich-all">☕ Enrichir les fiches incomplètes (bio & œuvres)</button>
         <button class="btn secondary" id="btn-reanalyze-all">⟳ Ré-analyser toutes les œuvres (filtres actuels)</button>
         <button class="btn secondary" id="btn-prune-base">🧹 Élaguer la base (fiches non poétiques)</button>
         <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
@@ -487,7 +488,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v61';
+const APP_VERSION = 'v64';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -1311,9 +1312,9 @@ $('btn-enrich-all').addEventListener('click', async () => {
     if (!hasBio || !hasWorks) return 2;
     return 3;
   };
-  const targets = libraryAuthors().slice().sort((x, y) => emptiness(x) - emptiness(y));
-  if (!targets.length) { toast('Votre base est vide.'); return; }
-  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' auteur(s) de la base ?\nLes fiches sans aucune donnée sont traitées en premier.\nDeux fiches sont traitées en parallèle — comptez environ 2 à 4 secondes par paire de 2 auteurs.')) return;
+  const targets = libraryAuthors().filter(a => emptiness(a) < 3).slice().sort((x, y) => emptiness(x) - emptiness(y));
+  if (!targets.length) { toast('Toutes les fiches de votre base sont déjà complètes.'); return; }
+  if (!confirm('Rechercher bio & œuvres pour les ' + targets.length + ' fiche(s) incomplète(s) ?\nUtile surtout pour les fiches ajoutées manuellement — la base partagée arrive déjà enrichie depuis le PC.\nDeux fiches sont traitées en parallèle — comptez environ 2 à 4 secondes par paire de 2 auteurs.')) return;
   const emptyFirst = targets.filter(a => emptiness(a) === 0).length;
   toast(emptyFirst
     ? 'Priorité : ' + emptyFirst + ' fiche(s) sans aucune donnée traitée(s) en premier.'
@@ -1343,10 +1344,53 @@ $('btn-enrich-all').addEventListener('click', async () => {
   batchRunning = false;
   batchStop = false;
   bgKeepStop();
-  btn.innerHTML = '☕ Enrichir toute la base (bios & œuvres)';
+  btn.innerHTML = '☕ Enrichir les fiches incomplètes (bio & œuvres)';
   renderLibrary();
   toast(batchStop ? 'Enrichissement interrompu.' : 'Enrichissement de la base termin\u00e9' + (batchErrors ? ' \u2014 ' + batchErrors + ' \u00e9chec(s) \u00e0 relancer.' : '.'), batchErrors ? 4500 : 2600);
   if (!batchStop) ghAutoSave();
+});
+
+/* ================= Découverte : nouveaux auteurs de la base partagée ================= */
+
+$('btn-discover-shared').addEventListener('click', async () => {
+  const btn = $('btn-discover-shared');
+  if (btn.disabled) return;
+  const c = ghCfg();
+  if (!c.token) { toast('Renseignez d\u2019abord votre jeton GitHub (Paramètres).'); return; }
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Recherche d\u2019auteurs à découvrir…';
+  try {
+    const j = JSON.parse(await ghRawFile(c.path));
+    if (!j || !Array.isArray(j.authors)) throw new Error('fichier de base illisible');
+    const have = new Set(db.authors.map(a => normNameKey(authorName(a))).filter(Boolean));
+    const cand = j.authors.filter(a => {
+      const k = normNameKey(authorName(a));
+      return k && !have.has(k) && !tombstones.has(k);
+    });
+    if (!cand.length) { toast('Toute la base partagée est déjà dans votre bibliothèque.'); return; }
+    const BATCH = 25;
+    const pick = cand.slice();
+    for (let i = pick.length - 1; i > 0; i--) {
+      const k = Math.floor(Math.random() * (i + 1));
+      const tmp = pick[i]; pick[i] = pick[k]; pick[k] = tmp;
+    }
+    const batch = pick.slice(0, BATCH);
+    for (const raw of batch) {
+      db.authors.push(Object.assign({}, raw, { id: uid(), status: 'library', addedAt: Date.now() }));
+    }
+    save();
+    renderLibrary();
+    renderSuggestions();
+    updatePendingBadge();
+    renderDuplicates();
+    toast('+ ' + batch.length + ' auteur(s) découvert(s) — ' + (cand.length - batch.length) +
+      ' autre(s) encore à découvrir dans la base partagée (retouchez le bouton pour en voir plus).', 6000);
+  } catch (err) {
+    toast('Découverte impossible : ' + err.message, 4500);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '🔎 Découvrir de nouveaux auteurs (base partagée)';
+  }
 });
 
 $('btn-reanalyze-all').addEventListener('click', async () => {
