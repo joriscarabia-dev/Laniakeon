@@ -106,6 +106,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--prune-authors` | retire les fiches d'auteurs non poétiques (hors musique) de la base |
 | `--audit-complet` | écrit `rapport-auteurs-complet.csv` : **une ligne par fiche de la base** (statut, motif, œuvres, drapeaux, sources) — l'audit des 17 000, ouvrable dans Excel |
 | `--reprise` | **une seule commande dédiée** (hors passage normal) : réintègre les auteurs écartés et les œuvres retirées à tort, puis nettoie le journal |
+| `--reset` | **repartir sur une base saine** : efface tous les verdicts (certifiés, écartés, à vérifier) puis re-juge toute la base avec les règles actuelles. Œuvres possédées/manuelles et ajouts admin/utilisateurs toujours protégés ; les œuvres retirées lors des passages précédents ne reviennent pas (voir `--reprise`) |
 | `--dry-run` | avec `--push` : calcule tout mais ne publie pas |
 
 ## Reprise : réparer les écartements à tort (optionnel, jamais automatique)

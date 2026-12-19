@@ -889,6 +889,7 @@ function parseArgs(argv) {
     else if (a === '--report') o.report = argv[++i];
     else if (a === '--prune-authors') o.pruneAuthors = true;
     else if (a === '--audit-complet') o.auditComplet = true;
+    else if (a === '--reset') o.reset = true;
     else if (a === '--reprise') o.reprise = true;
     else if (a === '--push') o.push = true;
     else if (a === '--download') o.download = true;
@@ -896,6 +897,18 @@ function parseArgs(argv) {
     else if (a === '--continu') o.continu = true;
   }
   return o;
+}
+
+function resetBase(base) {
+  let n = 0;
+  for (const a of base.authors || []) {
+    if (a.authorCert || (a.workCert && Object.keys(a.workCert).length)) {
+      delete a.authorCert;
+      a.workCert = {};
+      n++;
+    }
+  }
+  return n;
 }
 
 async function main() {
@@ -919,6 +932,10 @@ async function main() {
   } else {
     console.error('Précisez --in <fichier> ou --download. Exemples dans README.md.');
     process.exit(1);
+  }
+  if (opts.reset) {
+    const n = resetBase(base);
+    process.stderr.write('Mode --reset : verdicts effac\u00e9s sur ' + n + ' fiche(s) \u2014 toute la base va \u00eatre rejug\u00e9e avec les r\u00e8gles actuelles ; les \u0153uvres retir\u00e9es lors des passages pr\u00e9c\u00e9dents ne reviennent pas (voir --reprise).\n');
   }
   const libAll = (base.authors || []).filter(a => a.status === 'library');
   const authors = libAll.filter(a => (a.works || []).length);
@@ -1132,4 +1149,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, auditRows };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, auditRows, resetBase };

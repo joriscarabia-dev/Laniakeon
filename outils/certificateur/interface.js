@@ -183,6 +183,7 @@ function startJob(opts) {
     if (opts.model) args.push('--model', String(opts.model));
   }
   if (opts.pruneAuthors) args.push('--prune-authors');
+  if (opts.reset) args.push('--reset');
   if (opts.continu) {
     if (!opts.push) return { error: 'Le mode continu encha\u00eene les passages en publiant \u00e0 chaque fois : cochez aussi \u00ab Publier la base \u00bb.' };
     args.push('--continu');
@@ -291,6 +292,7 @@ const PAGE = `<!doctype html>
     <div class="checks">
       <label><input type="checkbox" id="pruneAuthors"> Retirer aussi les auteurs suspects non poétiques (œuvres possédées ou manuelles toujours protégées)</label>
       <label><input type="checkbox" id="continu"> <b>Mode continu</b> : enchaîner les passages tout seul jusqu'à traiter toute la base (nécessite « Publier »)</label>
+      <label><input type="checkbox" id="reset"> <b>Re-audit complet depuis zéro</b> : effacer tous les verdicts puis rejuger toute la base avec les règles actuelles (long ; œuvres possédées/manuelles et ajouts admin/utilisateurs protégés)</label>
     </div>
     <div style="margin-top:14px">
       <button id="go">Démarrer</button>
@@ -410,7 +412,7 @@ function saveOpts() {
   try { localStorage.setItem(OPTKEY, JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked,
-    continu: $('continu').checked
+    continu: $('continu').checked, reset: $('reset').checked
   })); } catch (e) {}
 }
 function loadOpts() {
@@ -424,16 +426,18 @@ function loadOpts() {
     $('model').value = o.model || 'mistral-small';
     $('pruneAuthors').checked = !!o.pruneAuthors;
     $('continu').checked = !!o.continu;
+    $('reset').checked = !!o.reset;
     $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
   } catch (e) {}
 }
 loadOpts();
-['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu'].forEach((id) => $(id).addEventListener('change', saveOpts));
+['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
+  if ($('reset').checked && !confirm('Re-audit complet depuis z\u00e9ro : tous les verdicts actuels (certifi\u00e9s, \u00e9cart\u00e9s, \u00e0 v\u00e9rifier) seront effac\u00e9s et toute la base rejug\u00e9e. Continuer ?')) return;
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, ollamaUrl: 'http://localhost:11434', model: $('model').value,
-    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked
+    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });

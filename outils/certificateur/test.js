@@ -247,4 +247,23 @@ T(rowsAudit[1].statut === 'ecarte' && rowsAudit[1].motif.length > 0, 'audit comp
 T(rowsAudit[2].statut === 'inconnu' && rowsAudit[2].oeuvres === 0, 'audit complet : fiche sans œuvre présente (inconnu, conservé)');
 T(rowsAudit[3].ajoute === 'u001', 'audit complet : ajout user identifié');
 
+/* Reset : repartir sur une base saine — tous les verdicts effacés, rien d'autre touché */
+const { resetBase } = require('./certificateur.js');
+const baseReset = {
+  authors: [
+    { first: 'Poète', last: 'Certifié', status: 'library', works: ['Fleurs'], authorCert: { status: 'certifie', src: 'BnF', date: '2025' }, workCert: { fleurs: 'bnf' } },
+    { first: 'Jean', last: 'Journaliste', status: 'library', works: ['Article X'], authorCert: { status: 'ecarte', src: 'journaliste', date: '2025' } },
+    { first: 'Inconnu', last: 'Total', status: 'library', works: [] },
+    { first: 'User', last: 'Ajout', status: 'user', works: ['Recueil user'], addedBy: 'u001', authorCert: { status: 'certifie', src: 'Wikidata', date: '2025' }, workCert: { 'recueil user': 'wd' } }
+  ]
+};
+const nReset = resetBase(baseReset);
+T(nReset === 3, 'reset : 3 fiches avec verdicts effacées (la fiche sans verdict ignorée)');
+T(!baseReset.authors[0].authorCert && !Object.keys(baseReset.authors[0].workCert).length, 'reset : statut et certifications d\u2019œuvres effacés');
+T(baseReset.authors[0].works.length === 1 && baseReset.authors[0].works[0] === 'Fleurs', 'reset : les œuvres restent en place (seront rejugées)');
+T(baseReset.authors[1].authorCert === undefined, 'reset : fiche écartée redevient sans verdict');
+T(!baseReset.authors[2].authorCert && baseReset.authors[2].works.length === 0, 'reset : fiche sans œuvre inchangée');
+T(baseReset.authors[3].addedBy === 'u001' && baseReset.authors[3].status === 'user', 'reset : ajouts utilisateurs jamais touchés');
+T(resetBase({ authors: [{ first: 'Neuf', last: 'Fiche', status: 'library', works: [] }] }) === 0, 'reset : base déjà saine — 0 fiche effacée');
+
 console.log(ok + ' tests OK');
