@@ -15,7 +15,6 @@ const { URL } = require('url');
 
 const PORT = 8477;
 const DIR = __dirname;
-const REPORT_FILE = path.join(DIR, 'rapport-auteurs.json');
 
 /* ============ Recherche dans la base partagée ============ */
 
@@ -126,7 +125,6 @@ const state = {
   exitCode: null,
   log: [],
   token: Boolean(process.env.GH_TOKEN),
-  reportReady: false
 };
 
 let child = null;
@@ -142,6 +140,8 @@ function pushLog(line) {
   if (state.log.length > 20000) state.log.splice(0, state.log.length - 20000);
   const m = line.match(/(\d+)\s*\/\s*(\d+)\s+auteurs/);
   if (m) { state.done = +m[1]; state.total = +m[2]; }
+  const p = line.match(/^\[(\d+)\/(\d+)\]/);
+  if (p) { state.done = +p[1]; state.total = +p[2]; }
   const c = line.match(/certifiées\s*:\s*\+?(\d+)/);
   if (c) state.certified = +c[1];
   const r = line.match(/retirées\s*:\s*-?(\d+)/);
@@ -180,7 +180,8 @@ function startJob(opts) {
     if (!process.env.GH_TOKEN) return { error: 'Publication impossible : jeton GH_TOKEN absent. Lancez « set GH_TOKEN=ghp_... » dans le CMD avant de démarrer l\'interface.' };
     args = ['certificateur.js', '--reprise', '--push'];
   } else {
-  args = ['certificateur.js', '--download', '--report', REPORT_FILE];
+    args = ['certificateur.js', '--download'];
+  }
   if (opts.limit) args.push('--limit', String(+opts.limit || 200));
   if (opts.workers) args.push('--workers', String(+opts.workers || 3));
   if (opts.ollama) {
@@ -188,6 +189,7 @@ function startJob(opts) {
     if (opts.model) args.push('--model', String(opts.model));
   }
   if (opts.pruneAuthors) args.push('--prune-authors');
+  if (opts.reset) args.push('--reset');
   if (opts.continu) {
     if (!opts.push) return { error: 'Le mode continu encha\u00eene les passages en publiant \u00e0 chaque fois : cochez aussi \u00ab Publier la base \u00bb.' };
     args.push('--continu');
@@ -196,11 +198,10 @@ function startJob(opts) {
     if (!process.env.GH_TOKEN) return { error: 'Publication impossible : jeton GH_TOKEN absent. Lancez « set GH_TOKEN=ghp_... » dans le CMD avant de démarrer l\'interface.' };
     args.push('--push');
   }
-  }
   Object.assign(state, {
     running: true, done: 0, total: 0, certified: 0, removed: 0, unverified: 0,
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
-    log: [], reportReady: false, job: opts.reprise ? 'reprise' : 'passage'
+    log: [], job: opts.reprise ? 'reprise' : 'passage'
   });
   child = spawn(process.execPath, args, { cwd: DIR, env: process.env, windowsHide: true });
   let buf = '';
@@ -214,11 +215,10 @@ function startJob(opts) {
   child.stderr.on('data', onData);
   child.on('exit', (code) => {
     if (buf.trim()) pushLog(buf);
-    pushLog(code === 0 ? (state.job === 'reprise' ? '\u2705  REPRISE TERMINÉE — les réintégrés sont publiés. Lancez maintenant un passage normal pour les rejuger avec les règles à jour.' : '\u2705  PASSAGE TERMINÉ — rapports téléchargeables ci-dessous. Vous pouvez relancer ou fermer.')
+    pushLog(code === 0 ? (state.job === 'reprise' ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s. Lancez maintenant un passage normal pour les rejuger avec les r\u00e8gles \u00e0 jour.' : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour. Vous pouvez relancer ou fermer.')
                        : '\u26a0  Passage arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
     state.running = false;
     state.exitCode = code;
-    state.reportReady = fs.existsSync(REPORT_FILE);
     child = null;
     broadcast({ type: 'state', state: publicState() });
   });
@@ -297,6 +297,7 @@ const PAGE = `<!doctype html>
     <div class="checks">
       <label><input type="checkbox" id="pruneAuthors"> Retirer aussi les auteurs suspects non poétiques (œuvres possédées ou manuelles toujours protégées)</label>
       <label><input type="checkbox" id="continu"> <b>Mode continu</b> : enchaîner les passages tout seul jusqu'à traiter toute la base (nécessite « Publier »)</label>
+      <label><input type="checkbox" id="reset"> <b>Re-audit complet depuis zéro</b> : effacer tous les verdicts puis rejuger toute la base avec les règles actuelles (long ; œuvres possédées/manuelles et ajouts admin/utilisateurs protégés)</label>
     </div>
     <div style="margin-top:14px">
       <button id="go">Démarrer</button>
@@ -330,11 +331,7 @@ const PAGE = `<!doctype html>
   <div class="card">
     <h2>Journal</h2>
     <pre id="log"></pre>
-    <p id="reports" style="display:none;margin:12px 0 0">
-      <a href="/rapport">⬇ Rapport des auteurs (JSON)</a> &nbsp;·&nbsp;
-      <a href="/rapport-oeuvres">⬇ Détail de chaque œuvre traitée (CSV — ouvre dans Excel)</a>
-    </p>
-    <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">À chaque passage : <code>rapport-auteurs.json</code> (auteurs validés / suspects / sans source) et <code>rapport-auteurs-oeuvres.csv</code> (décision œuvre par œuvre, avec la source du verdict).</p>
+    <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">Chaque décision est affichée en direct dans le journal ci-dessus, œuvre par œuvre, avec sa source.</p>
   </div>
 </div>
 <script>
@@ -409,7 +406,6 @@ function render(s) {
   $('s-eca').textContent = s.ecartes == null ? '—' : s.ecartes;
   $('log').textContent = s.log.join('\\n');
   $('log').scrollTop = $('log').scrollHeight;
-  $('reports').style.display = (!s.running && s.exitCode != null) ? '' : 'none';
 }
 $('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
 const OPTKEY = 'certificateur_options';
@@ -417,7 +413,7 @@ function saveOpts() {
   try { localStorage.setItem(OPTKEY, JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked,
-    continu: $('continu').checked
+    continu: $('continu').checked, reset: $('reset').checked
   })); } catch (e) {}
 }
 function loadOpts() {
@@ -431,16 +427,18 @@ function loadOpts() {
     $('model').value = o.model || 'mistral-small';
     $('pruneAuthors').checked = !!o.pruneAuthors;
     $('continu').checked = !!o.continu;
+    $('reset').checked = !!o.reset;
     $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
   } catch (e) {}
 }
 loadOpts();
-['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu'].forEach((id) => $(id).addEventListener('change', saveOpts));
+['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
+  if ($('reset').checked && !confirm('Re-audit complet depuis z\u00e9ro : tous les verdicts actuels (certifi\u00e9s, \u00e9cart\u00e9s, \u00e0 v\u00e9rifier) seront effac\u00e9s et toute la base rejug\u00e9e. Continuer ?')) return;
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, ollamaUrl: 'http://localhost:11434', model: $('model').value,
-    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked
+    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('reprise').addEventListener('click', () => {
@@ -508,23 +506,6 @@ const server = http.createServer((req, res) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
     });
-  } else if (u.pathname === '/rapport-oeuvres') {
-    const csvPath = REPORT_FILE.replace(/\.json$/, '') + '-oeuvres.csv';
-    if (!fs.existsSync(csvPath)) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Aucun rapport d\u00e9taill\u00e9 encore g\u00e9n\u00e9r\u00e9.');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapport-oeuvres.csv"' });
-    fs.createReadStream(csvPath).pipe(res);
-  } else if (u.pathname === '/rapport') {
-    if (!fs.existsSync(REPORT_FILE)) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Aucun rapport encore généré.');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="rapport-auteurs.json"' });
-    fs.createReadStream(REPORT_FILE).pipe(res);
   } else {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Page introuvable');
@@ -557,6 +538,14 @@ function openAppWindow(url) {
   open.unref();
   return false;
 }
+
+server.on('error', (e) => {
+  if (e && e.code === 'EADDRINUSE') {
+    console.error("L'interface est déjà ouverte (port 8477 occupé) : utilisez la fenêtre existante, ou fermez l'ancien CMD qui la fait tourner, puis relancez.");
+    process.exit(1);
+  }
+  throw e;
+});
 
 server.listen(PORT, '127.0.0.1', () => {
   const url = 'http://localhost:' + PORT;

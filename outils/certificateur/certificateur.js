@@ -164,15 +164,15 @@ async function ollamaClassify(base, model, author, titles) {
  */
 /* ============ Réseau : BnF catalogue (SRU) & OpenLibrary ============ */
 
-let lastBnf = 0, lastOl = 0;
+let lastBnf = 0, lastOl = 0, lastIdref = 0;
 
 async function httpText(url, which) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const GAP = (which === 'bnf' || which === 'gnd') ? 250 : 1100;
-    const last = which === 'ol' ? lastOl : lastBnf;
+    const GAP = (which === 'bnf' || which === 'gnd' || which === 'idref') ? 250 : 1100;
+    const last = which === 'ol' ? lastOl : which === 'idref' ? lastIdref : lastBnf;
     const gap = Date.now() - last;
     if (gap < GAP) await sleep(GAP - gap);
-    if (which === 'bnf') lastBnf = Date.now(); else lastOl = Date.now();
+    if (which === 'bnf') lastBnf = Date.now(); else if (which === 'idref') lastIdref = Date.now(); else lastOl = Date.now();
     let res;
     try {
       res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
@@ -329,6 +329,12 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     if (v === 'neutral' || v == null) { note(w, 'conserv\u00e9e \u2014 \u00e0 v\u00e9rifier', v === 'neutral' ? 'Wikidata (neutre)' : 'aucune source'); flagged++; }
     works.push(w);
   }
+  const keptKeys = new Set();
+  for (const w of works.concat([].concat(a.manualWorks || [], a.owned || []))) {
+    const k = normWorkKey(w) || String(w).toLowerCase();
+    if (k) keptKeys.add(k);
+  }
+  for (const k of Object.keys(cert)) if (!keptKeys.has(k)) delete cert[k];
   return { works, cert, certified, removed, flagged };
 }
 
@@ -478,7 +484,7 @@ function idrefCountryQids(xml) {
 }
 
 async function idrefAuthorCountry(ppn) {
-  const xml = await httpText('https://www.idref.fr/' + ppn + '.xml', 'gnd');
+  const xml = await httpText('https://www.idref.fr/' + ppn + '.xml', 'idref');
   return idrefCountryQids(xml);
 }
 
@@ -491,11 +497,16 @@ function bioTrim(txt) {
 }
 
 async function enrichAuthors(authors, opts) {
+  const cap = opts.bioCap || 300;
   const needNat = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.wikidataId);
   const nNatChunks = [];
   for (let i = 0; i < needNat.length; i += 50) nNatChunks.push(needNat.slice(i, i + 50));
   let natAuthors = 0, natFlags = 0;
-  for (const chunk of nNatChunks) {
+  if (nNatChunks.length) process.stderr.write('  drapeaux Wikidata : ' + needNat.length + ' fiche(s) en ' + nNatChunks.length + ' lot(s) de 50 (3 en parall\u00e8le)\u2026\n');
+  let chunkDone = 0;
+  await pool(nNatChunks, 3, async (chunk) => {
+    chunkDone++;
+    if (chunkDone % 10 === 0) process.stderr.write('  drapeaux Wikidata : lot ' + chunkDone + '/' + nNatChunks.length + ' (' + (chunkDone * 50) + ' fiches)\u2026\n');
     try {
       const ids = chunk.map(a => a.wikidataId).join('|');
       const data = await apiJSON('https://www.wikidata.org/w/api.php?action=wbgetentities&ids=' + encodeURIComponent(ids) + '&props=claims&format=json');
@@ -509,55 +520,62 @@ async function enrichAuthors(authors, opts) {
         if (qids.length > 1) a.natQids = qids;
         natAuthors++; natFlags += qids.length;
       }
-    } catch (e) { process.stderr.write('  drapeaux : service Wikidata indisponible (' + e.message + ') — conserv\u00e9 sans drapeau\n'); break; }
-  }
-  const needNatBnf = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.bnfArk).slice(0, opts.bioCap || 300);
-  let natBnf = 0, failBnf = 0;
-  for (const a of needNatBnf) {
-    try {
-      const r = await bnfAuthorCountry(String(a.bnfArk).replace(/[\s-]/g, ''));
-      failBnf = 0;
+    } catch (e) { process.stderr.write('  drapeaux : service Wikidata indisponible (' + e.message + ') \u2014 fiches conserv\u00e9es sans drapeau (reprise au prochain passage)\n'); }
+  });
+  const flagJob = async (label, host, list, run) => {
+    let ok = 0, fails = 0, down = false, done = 0;
+    if (list.length) process.stderr.write('  drapeaux ' + label + ' : ' + list.length + ' notice(s) \u00e0 lire sur ' + host + ' (3 en parall\u00e8le)\u2026\n');
+    await pool(list, 3, async a => {
+      if (down) return;
+      done++;
+      if (done % 25 === 0) process.stderr.write('  drapeaux ' + label + ' : ' + done + '/' + list.length + '\u2026\n');
+      try {
+        const r = await run(a);
+        fails = 0;
+        ok += r.ok; natFlags += r.flags;
+      } catch (e) {
+        if (/^HTTP 404\b/.test(e.message)) return;
+        fails++;
+        if (fails >= 4) { down = true; process.stderr.write('  drapeaux ' + label + ' : ' + host + ' injoignable \u2014 abandon de ce sous-passage (reprise au prochain passage)\n'); }
+      }
+    });
+    return ok;
+  };
+  const clean = s => String(s || '').replace(/[\s-]/g, '');
+  const natBnf = await flagJob('BnF', 'data.bnf.fr',
+    authors.filter(a => !a.natQid && !(a.natQids || []).length && a.bnfArk).slice(0, cap),
+    async a => {
+      const r = await bnfAuthorCountry(clean(a.bnfArk));
       if (r.idref && !a.idrefId) a.idrefId = r.idref;
-      if (r.qid) { a.natQid = r.qid; a.natSrc = 'bnf'; natBnf++; natFlags++; }
-    } catch (e) {
-      if (/^HTTP 404\b/.test(e.message)) continue;
-      failBnf++;
-      if (failBnf >= 4) { process.stderr.write('  drapeaux BnF : data.bnf.fr injoignable — abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
-    }
-  }
-  const needNatGnd = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.gndId).slice(0, opts.bioCap || 300);
-  let natGnd = 0, failGnd = 0;
-  for (const a of needNatGnd) {
-    try {
-      const qs = await gndAuthorCountry(String(a.gndId).replace(/[\s-]/g, ''));
-      failGnd = 0;
-      if (qs.length) { a.natQid = qs[0]; if (qs.length > 1) a.natQids = qs; a.natSrc = 'gnd'; natGnd++; natFlags += qs.length; }
-    } catch (e) {
-      if (/^HTTP 404\b/.test(e.message)) continue;
-      failGnd++;
-      if (failGnd >= 4) { process.stderr.write('  drapeaux GND : d-nb.info injoignable — abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
-    }
-  }
-  const needNatIdref = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.idrefId).slice(0, opts.bioCap || 300);
-  let natIdref = 0, failIdref = 0;
-  for (const a of needNatIdref) {
-    try {
+      if (!r.qid) return { ok: 0, flags: 0 };
+      a.natQid = r.qid; a.natSrc = 'bnf';
+      return { ok: 1, flags: 1 };
+    });
+  const natGnd = await flagJob('GND', 'd-nb.info',
+    authors.filter(a => !a.natQid && !(a.natQids || []).length && a.gndId).slice(0, cap),
+    async a => {
+      const qs = await gndAuthorCountry(clean(a.gndId));
+      if (!qs.length) return { ok: 0, flags: 0 };
+      a.natQid = qs[0]; if (qs.length > 1) a.natQids = qs; a.natSrc = 'gnd';
+      return { ok: 1, flags: qs.length };
+    });
+  const natIdref = await flagJob('IdRef', 'idref.fr',
+    authors.filter(a => !a.natQid && !(a.natQids || []).length && a.idrefId).slice(0, cap),
+    async a => {
       const qs = await idrefAuthorCountry(a.idrefId);
-      failIdref = 0;
-      if (qs.length) { a.natQid = qs[0]; if (qs.length > 1) a.natQids = qs; a.natSrc = 'idref'; natIdref++; natFlags += qs.length; }
-    } catch (e) {
-      if (/^HTTP 404\b/.test(e.message)) continue;
-      failIdref++;
-      if (failIdref >= 4) { process.stderr.write('  drapeaux IdRef : idref.fr indisponible \u2014 abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
-    }
-  }
-  const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, opts.bioCap || 300);
-  let nBio = 0, failStreak = 0, bioAborted = false;
-  for (let bi = 0; bi < needBio.length; bi++) {
-    const a = needBio[bi];
+      if (!qs.length) return { ok: 0, flags: 0 };
+      a.natQid = qs[0]; if (qs.length > 1) a.natQids = qs; a.natSrc = 'idref';
+      return { ok: 1, flags: qs.length };
+    });
+  const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, cap);
+  let nBio = 0, bioFails = 0, bioDown = false, bioDone = 0;
+  if (needBio.length) process.stderr.write('  biographies Wikip\u00e9dia : ' + needBio.length + ' fiche(s) (3 en parall\u00e8le)\u2026\n');
+  await pool(needBio, 3, async a => {
+    if (bioDown) return;
     const title = (a.wikiTitle || a.fullName || '').trim();
-    if (!title) continue;
-    let got = false, skipped = false;
+    if (!title) return;
+    bioDone++;
+    if (bioDone % 25 === 0) process.stderr.write('  enrichissement : biographies ' + bioDone + '/' + needBio.length + ' (+' + nBio + ')\u2026\n');
     for (const lang of ['fr', 'en']) {
       try {
         const sum = await apiJSON('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_')));
@@ -565,23 +583,16 @@ async function enrichAuthors(authors, opts) {
           a.bio = bioTrim(sum.extract);
           if (!a.wikiTitle) a.wikiTitle = sum.title;
           if (!a.wikiUrl && sum.content_urls && sum.content_urls.desktop && sum.content_urls.desktop.page) a.wikiUrl = sum.content_urls.desktop.page;
-          nBio++;
-          got = true;
-          break;
-        } else { skipped = true; break; }
+          nBio++; bioFails = 0;
+        }
+        return;
       } catch (e) {
-        if (/^HTTP 404\b/.test(e.message)) { skipped = true; break; }
-        failStreak++;
-        if (failStreak >= 4) { bioAborted = true; break; }
+        if (/^HTTP 404\b/.test(e.message)) return;
+        bioFails++;
+        if (bioFails >= 4) { bioDown = true; process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n'); return; }
       }
     }
-    if (got) failStreak = 0;
-    if (bioAborted) break;
-    if ((bi + 1) % 25 === 0) process.stderr.write('  enrichissement : biographies ' + (bi + 1) + '/' + needBio.length + ' (+' + nBio + ')\u2026\n');
-  }
-  if (bioAborted) {
-    process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement des bios abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n');
-  }
+  });
   if (natAuthors || natBnf || natIdref || nBio) {
     process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF, +' + natGnd + ' via GND, +' + natIdref + ' via IdRef (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
   } else {
@@ -589,7 +600,6 @@ async function enrichAuthors(authors, opts) {
   }
   return { natAuthors, natFlags, nBio };
 }
-
 /* ================= Validation des auteurs par sources officielles ================= */
 
 const POET_STRONG_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|poet\b|poems|poetry)/i;
@@ -707,7 +717,7 @@ async function pool(items, n, fn) {
 
 async function ghDownloadBase(repo) {
   const url = 'https://raw.githubusercontent.com/' + repo + '/main/poesie-xxe/data/base.json';
-  const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
+  const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
   if (!res.ok) throw new Error('Téléchargement base.json : HTTP ' + res.status);
   return JSON.parse(await res.text());
 }
@@ -715,7 +725,7 @@ async function ghDownloadBase(repo) {
 async function ghDownloadRemovals(repo) {
   try {
     const url = 'https://raw.githubusercontent.com/' + repo + '/main/poesie-xxe/data/removals.json';
-    const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
+    const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
     if (!res.ok) return { ecartes: [], oeuvres: [] };
     const d = JSON.parse(await res.text());
     return {
@@ -729,12 +739,12 @@ async function ghDownloadRemovals(repo) {
 
 async function ghPushFile(repo, token, filePath, obj, message) {
   const url = 'https://api.github.com/repos/' + repo + '/contents/' + filePath;
-  const metaRes = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
+  const metaRes = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
   let sha = null;
   if (metaRes.ok) sha = (await metaRes.json()).sha;
   const payload = { message, content: Buffer.from(JSON.stringify(obj), 'utf8').toString('base64'), branch: 'main' };
   if (sha) payload.sha = sha;
-  const res = await fetch(url, {
+  const res = await fetchTO(url, {
     method: 'PUT',
     headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
@@ -804,7 +814,9 @@ function planReprise(oldAuthors, curAuthors, removals) {
 
 async function ghListCommits(repo, token) {
   const url = 'https://api.github.com/repos/' + repo + '/commits?path=' + encodeURIComponent('poesie-xxe/data/base.json') + '&per_page=30';
-  const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Accept: 'application/vnd.github+json', Authorization: token ? 'Bearer ' + token : undefined } });
+  const headers = { 'User-Agent': 'Laniakeon-Certificateur/1.0', Accept: 'application/vnd.github+json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await fetchTO(url, { headers });
   if (!res.ok) throw new Error('Historique base.json : HTTP ' + res.status);
   const arr = await res.json();
   return (Array.isArray(arr) ? arr : []).map(c => ({
@@ -816,7 +828,7 @@ async function ghListCommits(repo, token) {
 
 async function ghBaseAtSha(repo, sha) {
   const url = 'https://raw.githubusercontent.com/' + repo + '/' + sha + '/poesie-xxe/data/base.json';
-  const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
+  const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return JSON.parse(await res.text());
 }
@@ -886,8 +898,8 @@ function parseArgs(argv) {
     else if (a === '--limit') o.limit = parseInt(argv[++i], 10) || 0;
     else if (a === '--ollama') o.ollama = argv[++i];
     else if (a === '--model') o.model = argv[++i];
-    else if (a === '--report') o.report = argv[++i];
     else if (a === '--prune-authors') o.pruneAuthors = true;
+    else if (a === '--reset') o.reset = true;
     else if (a === '--reprise') o.reprise = true;
     else if (a === '--push') o.push = true;
     else if (a === '--download') o.download = true;
@@ -895,6 +907,18 @@ function parseArgs(argv) {
     else if (a === '--continu') o.continu = true;
   }
   return o;
+}
+
+function resetBase(base) {
+  let n = 0;
+  for (const a of base.authors || []) {
+    if (a.authorCert || (a.workCert && Object.keys(a.workCert).length)) {
+      delete a.authorCert;
+      a.workCert = {};
+      n++;
+    }
+  }
+  return n;
 }
 
 async function main() {
@@ -918,6 +942,10 @@ async function main() {
   } else {
     console.error('Précisez --in <fichier> ou --download. Exemples dans README.md.');
     process.exit(1);
+  }
+  if (opts.reset) {
+    const n = resetBase(base);
+    process.stderr.write('Mode --reset : verdicts effac\u00e9s sur ' + n + ' fiche(s) \u2014 toute la base va \u00eatre rejug\u00e9e avec les r\u00e8gles actuelles ; les \u0153uvres retir\u00e9es lors des passages pr\u00e9c\u00e9dents ne reviennent pas (voir --reprise).\n');
   }
   const libAll = (base.authors || []).filter(a => a.status === 'library');
   const authors = libAll.filter(a => (a.works || []).length);
@@ -956,18 +984,14 @@ async function main() {
   console.log('validés (notice BnF, ISNI/VIAF, GND, LoC ou Wikidata) : ' + audit.valide.length);
   console.log('suspects non poétiques (musiciens, politiques…) : ' + audit.suspect.length);
   console.log('sans source officielle (aucune ancre en ligne) : ' + audit['sans-source'].length + ' — conservés, jamais supprimés');
-  if (opts.report) {
-    fs.writeFileSync(opts.report, JSON.stringify(audit, null, 2));
-    console.log('Rapport auteurs écrit : ' + opts.report);
-  }
   if (opts.pruneAuthors) {
     const before = base.authors.length;
     const kept = [];
     for (const a of base.authors) {
-      if (a.status === 'library' && (a.works || []).length && !(a.owned || []).length && !(a.manualWorks || []).length
-          && a.addedBy !== 'admin' && !/^u\d+/.test(String(a.addedBy || ''))
-          && authorCertStatus(a, a.workCert).status === 'ecarte') {
-        ecartesNow.push({ nom: authorName(a), raison: authorCertStatus(a, a.workCert).src, date: nowIso });
+      const stNow = (a.status === 'library' && (a.works || []).length) ? authorCertStatus(a, a.workCert) : null;
+      if (stNow && stNow.status === 'ecarte' && !(a.owned || []).length && !(a.manualWorks || []).length
+          && a.addedBy !== 'admin' && !/^u\d+/.test(String(a.addedBy || ''))) {
+        ecartesNow.push({ nom: authorName(a), raison: stNow.src, date: nowIso });
       } else { kept.push(a); }
     }
     base.authors = kept;
@@ -993,7 +1017,7 @@ async function main() {
     const nCert = d.filter(x => x.action.indexOf('certifi\u00e9e') >= 0).length;
     const nVerif = d.filter(x => x.action.indexOf('\u00e0 v\u00e9rifier') >= 0).length;
     const nProt = d.filter(x => x.action.indexOf('prot\u00e9g\u00e9e') >= 0).length;
-    process.stderr.write('[' + done + '/' + targets.length + '] ' + authorName(a) + ' — ' + r.works.length + ' \u0153uvre(s) : +' + nCert + ' certifi\u00e9e(s), -' + rem.length + ' retir\u00e9e(s), ' + nVerif + ' \u00e0 v\u00e9rifier' + (nProt ? ', ' + nProt + ' prot\u00e9g\u00e9e(s)' : '') + (r.skipped ? ' — ' + r.skipped : '') + '\n');
+    process.stderr.write('[' + done + '/' + targets.length + '] ' + authorName(a) + ' — ' + r.works.length + ' \u0153uvre(s) : +' + nCert + ' certifi\u00e9e(s), -' + rem.length + ' retir\u00e9e(s), ' + nVerif + ' \u00e0 v\u00e9rifier' + (nProt ? ', ' + nProt + ' prot\u00e9g\u00e9e(s)' : '') + '\n');
     for (const x of d) {
       process.stderr.write('    \u2022 ' + x.oeuvre + ' \u2192 ' + x.action + (x.source ? ' [' + x.source + ']' : '') + '\n');
     }
@@ -1001,18 +1025,10 @@ async function main() {
     if (opts.sleep) await sleep(opts.sleep);
   });
 
-  if (detail.length) {
-    const csv = '\ufeffAuteur;\u0152uvre;D\u00e9cision;Source du verdict\n' + detail.map(d =>
-      csvCell(d.auteur) + ';' + csvCell(d.oeuvre) + ';' + csvCell(d.action) + ';' + csvCell(d.source)).join('\n');
-    const csvPath = (opts.report ? opts.report.replace(/\.json$/, '') : path.join(__dirname, 'rapport-auteurs')) + '-oeuvres.csv';
-    fs.writeFileSync(csvPath, csv);
-    console.log('Rapport détaillé des œuvres écrit : ' + csvPath + ' (' + detail.length + ' ligne(s) — ouvrable dans Excel)');
-  }
-
-  process.stderr.write('\u00c9tape 4/4 : \u00e9criture des rapports\u2026\n');
+  process.stderr.write('\u00c9tape 4/4 : journal des \u00e9cart\u00e9s\u2026\n');
   const removedWorks = detail.filter(x => String(x.action).indexOf('retir\u00e9e') >= 0)
     .map(x => ({ auteur: x.auteur, oeuvre: x.oeuvre, source: x.source || '', date: nowIso }));
-  const prior = (opts.download || opts.push) ? await ghDownloadRemovals(opts.repo) : { ecartes: [], oeuvres: [] };
+  const prior = await ghDownloadRemovals(opts.repo);
   const dedupeKey = (arr, k) => { const seen = new Set(); const out = []; for (const x of arr) { const key = k(x); if (seen.has(key)) continue; seen.add(key); out.push(x); } return out; };
   const removals = {
     maj: nowIso,
@@ -1033,7 +1049,6 @@ async function main() {
   console.log('✔  PASSAGE TERMINÉ');
   console.log('    ' + summary);
   console.log('    ' + statusLine);
-  console.log('    Rapports : rapport-auteurs.json (auteurs) — rapport-auteurs-oeuvres.csv (œuvres, pour Excel)');
   if (opts.push) console.log('    La base nettoyée a été publiée — l\'application la récupérera via « Mettre à jour la base ».');
   else if (!opts.out) console.log('    Aperçu uniquement : aucune donnée publiée.');
   console.log(endLine);
@@ -1095,9 +1110,5 @@ function editionKey(s) {
   return k.trim();
 }
 
-function csvCell(s) {
-  s = String(s == null ? '' : s);
-  return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-}
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase };
