@@ -243,13 +243,18 @@
         Mettre à jour la base depuis GitHub dès l'ouverture de l'appli
       </label>
       <div style="font-size:12px;color:var(--ink-dim);font-style:italic">Léger : l'appli vérifie d'abord si la base a changé sur GitHub avant de télécharger quoi que ce soit.</div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:14.5px;margin:12px 0 4px;user-select:none">
+        <input type="checkbox" id="in-keep-awake" style="width:18px;height:18px">
+        Garder l'écran allumé pendant les recherches
+      </label>
+      <button class="btn secondary" id="btn-settings-credit" style="width:100%;margin-top:10px">✒︎ Crédits et à propos</button>
     </details>
 
     <h2 class="sub">Ma base d'auteurs</h2>
     <div id="lib-stats" style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin:-4px 0 2px"></div>
     <div id="lib-dash" style="font-size:12px;color:var(--ink-dim);margin:0 0 10px;line-height:1.5"></div>
     <div class="row" style="margin-bottom:10px">
-      <input type="text" id="in-filter" placeholder="Filtrer…">
+      <input type="text" id="in-filter" placeholder="Filtrer — nom, pays, titre d'œuvre…">
       <select id="in-lang" style="flex:0 0 auto;width:auto;font-size:14px">
         <option value="all">Toutes langues</option>
         <option value="fr">Français</option>
@@ -274,6 +279,7 @@
       <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
       <button class="btn secondary" id="btn-download-shared" style="display:none">⇩ Télécharger la base complète (partagée)</button>
       <button class="btn secondary" id="btn-prune-base">🧹 Élaguer la base (fiches non poétiques)</button>
+      <button class="btn secondary" id="btn-random">🎲 Poète au hasard</button>
       <button class="btn secondary" id="btn-light-mode">💭 Mode consultation : inactif — toucher pour alléger l'app</button>
     </div>
     <div id="author-list"></div>
@@ -449,7 +455,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v56';
+const APP_VERSION = 'v57';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -635,7 +641,7 @@ function switchTab(name) {
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('section.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   main.scrollTo({ top: 0 });
-  if (name === 'discover') loadRemovalsGuard(true);
+  if (name === 'discover') loadRemovalsGuard(false);
 }
 $('btn-credit-back').addEventListener('click', () => switchTab('library'));
 
@@ -645,13 +651,30 @@ document.querySelectorAll('nav.tabs button').forEach(b =>
 
 /* ================= Bibliothèque ================= */
 
+const langTagCache = new Map();
 function authorLangTag(a) {
   if (a.langNote === 'ar') return 'ar';
   if (a.langNote === 'fr') return 'fr';
   const txt = [a.description, a.bio].filter(Boolean).join(' ');
-  if (/langue arabe|arabophone|po[èe]te arabe|écrivain arabe|شاعر|أديب/i.test(txt)) return 'ar';
-  if (/fran[çc]ais|fran[çc]aise|francophone|French|Belgique|belge|Suisse|suisse|Québec|québécois/i.test(txt)) return 'fr';
-  return 'other';
+  const c = langTagCache.get(a.id);
+  if (c && c.txt === txt) return c.tag;
+  let tag = 'other';
+  if (/langue arabe|arabophone|po[èe]te arabe|écrivain arabe|شاعر|أديب/i.test(txt)) tag = 'ar';
+  else if (/fran[çc]ais|fran[çc]aise|francophone|French|Belgique|belge|Suisse|suisse|Québec|québécois/i.test(txt)) tag = 'fr';
+  langTagCache.set(a.id, { txt, tag });
+  return tag;
+}
+
+/* Texte recherchable d'une fiche (nom + œuvres), recalculé seulement si la fiche change */
+const hayCache = new Map();
+function authorHaystack(a) {
+  const base = displayName(a) + ' ' + authorName(a) + ' ' + (a.nameLatin || '');
+  const wtxt = (a.works || []).length + '|' + (a.works || []).join('\u0001');
+  const c = hayCache.get(a.id);
+  if (c && c.base === base && c.wtxt === wtxt) return c.hay;
+  const hay = normSearch(base + ' ' + (a.works || []).join(' '));
+  hayCache.set(a.id, { base, wtxt, hay });
+  return hay;
 }
 
 const NAT_MAP = {
@@ -819,11 +842,11 @@ function renderLibrary() {
   const list = $('author-list');
   const lib = libraryAuthors();
   const sortMode = ($('in-sort') || {}).value || 'lastname';
+  const ownSel = ($('in-own') || {}).value || 'all';
   const authors = lib
-    .filter(a => matchWords(normSearch(displayName(a) + ' ' + authorName(a) + ' ' + (a.nameLatin || '')), filter))
+    .filter(a => matchWords(authorHaystack(a), filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
     .filter(a => {
-      const ownSel = ($('in-own') || {}).value || 'all';
       if (ownSel === 'owned') return (a.owned || []).length > 0;
       if (ownSel === 'no') return !(a.owned || []).length;
       return true;
@@ -859,7 +882,7 @@ function renderLibrary() {
     const initials = (a.first ? a.first[0] : '') + (a.last ? a.last[0] : '');
     html +=
       '<div class="card author-card" data-author-id="' + esc(a.id) + '" data-letter="' + esc(letterOf(a)) + '">' +
-        '<div class="avatar">' + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : esc(initials || '?')) + '</div>' +
+        '<div class="avatar">' + esc(initials || '?') + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</div>' +
         '<div class="meta">' +
           '<div class="name">' + esc(displayName(a)) + '</div>' +
           '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
@@ -1037,7 +1060,8 @@ async function addFromNotice(raw) {
   toast('« ' + name + ' » ajout\u00e9 depuis la notice — enrichissement en cours.');
 }
 
-$('in-filter').addEventListener('input', () => { libShown = LIB_PAGE; renderLibrary(); });
+let filterT = null;
+$('in-filter').addEventListener('input', () => { libShown = LIB_PAGE; clearTimeout(filterT); filterT = setTimeout(renderLibrary, 150); });
 try { const savedSort = localStorage.getItem('poesie_xxe_sort'); if (savedSort) $('in-sort').value = savedSort; } catch (e) { /* défaut */ }
 $('in-sort').addEventListener('change', () => {
   try { localStorage.setItem('poesie_xxe_sort', $('in-sort').value); } catch (e) { /* stockage plein */ }
@@ -1058,6 +1082,12 @@ $('btn-prune-base').addEventListener('click', () => {
   toast(suspects.length + ' fiche(s) non po\u00e9tique(s) \u00e9cart\u00e9e(s) de la base.', 4500);
 });
 $('btn-light-mode').addEventListener('click', toggleLightMode);
+
+$('btn-random').addEventListener('click', () => {
+  const lib = libraryAuthors();
+  if (!lib.length) { toast('Base vide : ajoutez ou découvrez des auteurs d\u2019abord.'); return; }
+  openDetail(lib[Math.floor(Math.random() * lib.length)].id);
+});
 
 $('btn-download-shared').addEventListener('click', async () => {
   const btn = $('btn-download-shared');
@@ -1141,6 +1171,7 @@ async function downloadSharedBase() {
   if (!j || !Array.isArray(j.authors)) throw new Error('fichier de base illisible');
   const { added, filled } = mergeSharedAuthors(j);
   save();
+  try { localStorage.removeItem('poesie_xxe_removals_cache'); } catch (e) { /* rien */ }
   renderLibrary();
   renderSuggestions();
   updatePendingBadge();
@@ -1671,6 +1702,7 @@ async function autoSyncFromGitHub(verbose) {
     const { added, filled } = mergeSharedAuthors(parsed);
     const removed = await applyRemovalsJournal(remoteNames);
     if (remoteSha) localStorage.setItem('poesie_xxe_gh_sync_commit', remoteSha);
+    try { localStorage.removeItem('poesie_xxe_removals_cache'); } catch (e) { /* rien */ }
     if (added > 0 || filled > 0 || removed > 0) {
       save();
       renderLibrary();
@@ -3777,6 +3809,7 @@ async function runDiscoverWikidataTout() {
 
 let wakeLock = null;
 async function requestWakeLock() {
+  if (localStorage.getItem('poesie_xxe_keep_awake') === '0') return;
   try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* non supporté (iOS) */ }
 }
 function releaseWakeLock() {
@@ -4728,6 +4761,17 @@ async function autoRepairWorks() {
     localStorage.setItem('poesie_xxe_auto_sync', cb.checked ? '1' : '0');
     toast(cb.checked ? 'Mise à jour à l\u2019ouverture : activée.' : 'Mise à jour à l\u2019ouverture : désactivée — le bouton « Mettre à jour » reste disponible.', 4000);
   });
+  const ka = $('in-keep-awake');
+  if (ka) {
+    ka.checked = localStorage.getItem('poesie_xxe_keep_awake') !== '0';
+    ka.addEventListener('change', () => {
+      localStorage.setItem('poesie_xxe_keep_awake', ka.checked ? '1' : '0');
+      if (!ka.checked) releaseWakeLock();
+      toast(ka.checked ? 'Écran maintenu allumé pendant les recherches.' : 'Écran laissé libre : il pourra s\u2019éteindre pendant les recherches.', 4000);
+    });
+  }
+  const bc = $('btn-settings-credit');
+  if (bc) bc.addEventListener('click', () => switchTab('credit'));
 })();
 
 /* ================= Explications cachées — appui long sur une carte ================= */
