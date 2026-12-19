@@ -888,6 +888,7 @@ function parseArgs(argv) {
     else if (a === '--model') o.model = argv[++i];
     else if (a === '--report') o.report = argv[++i];
     else if (a === '--prune-authors') o.pruneAuthors = true;
+    else if (a === '--audit-complet') o.auditComplet = true;
     else if (a === '--reprise') o.reprise = true;
     else if (a === '--push') o.push = true;
     else if (a === '--download') o.download = true;
@@ -959,6 +960,16 @@ async function main() {
   if (opts.report) {
     fs.writeFileSync(opts.report, JSON.stringify(audit, null, 2));
     console.log('Rapport auteurs écrit : ' + opts.report);
+  }
+  if (opts.auditComplet) {
+    const rows = auditRows(base);
+    const csv = '\ufeffNom;Statut;Motif ou source;Œuvres;Œuvres certifiées;Drapeaux;Bio;Notice BnF;Wikidata;ISNI;GND;IdRef;Ajouté par\n'
+      + rows.map(r => [r.nom, r.statut, r.motif, r.oeuvres, r.certifiees, r.drapeaux, r.bio, r.bnf, r.wikidata, r.isni, r.gnd, r.idref, r.ajoute].map(csvCell).join(';')).join('\n');
+    const csvPath = (opts.report ? opts.report.replace(/\.json$/, '') : path.join(__dirname, 'rapport-auteurs')) + '-complet.csv';
+    fs.writeFileSync(csvPath, csv);
+    const by = {};
+    for (const r of rows) by[r.statut] = (by[r.statut] || 0) + 1;
+    console.log('Audit complet écrit : ' + csvPath + ' (' + rows.length + ' fiche(s) — ouvrable dans Excel) — ' + Object.keys(by).map(k => k + ' : ' + by[k]).join(', '));
   }
   if (opts.pruneAuthors) {
     const before = base.authors.length;
@@ -1095,9 +1106,30 @@ function editionKey(s) {
   return k.trim();
 }
 
+/* Audit complet : une ligne par fiche de la base (avec ou sans œuvres), pour Excel */
+function auditRows(base) {
+  return (base.authors || []).map(a => {
+    const st = authorCertStatus(a, a.workCert);
+    const cert = a.workCert || {};
+    const works = a.works || [];
+    const nCert = works.filter(w => cert[normWorkKey(w) || String(w).toLowerCase()]).length;
+    return {
+      nom: authorName(a),
+      statut: st.status,
+      motif: st.src || '',
+      oeuvres: works.length,
+      certifiees: nCert,
+      drapeaux: ((a.natQids || []).length ? a.natQids.join(' ') : (a.natQid || '')),
+      bio: (a.bio || '').length ? 'oui' : 'non',
+      bnf: a.bnfArk || '', wikidata: a.wikidataId || '', isni: a.isniId || '', gnd: a.gndId || '', idref: a.idrefId || '',
+      ajoute: a.addedBy || ''
+    };
+  });
+}
+
 function csvCell(s) {
   s = String(s == null ? '' : s);
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, auditRows };

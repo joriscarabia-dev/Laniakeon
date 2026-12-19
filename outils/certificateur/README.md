@@ -104,6 +104,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--report <fichier>` | écrit un JSON : auteurs validés / suspects / sans source officielle |
 | `--bio-cap N` | biographies complétées par passage (défaut 300) |
 | `--prune-authors` | retire les fiches d'auteurs non poétiques (hors musique) de la base |
+| `--audit-complet` | écrit `rapport-auteurs-complet.csv` : **une ligne par fiche de la base** (statut, motif, œuvres, drapeaux, sources) — l'audit des 17 000, ouvrable dans Excel |
 | `--reprise` | **une seule commande dédiée** (hors passage normal) : réintègre les auteurs écartés et les œuvres retirées à tort, puis nettoie le journal |
 | `--dry-run` | avec `--push` : calcule tout mais ne publie pas |
 
