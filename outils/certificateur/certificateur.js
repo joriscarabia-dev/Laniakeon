@@ -25,6 +25,11 @@ const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture
 const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|[ée]loge de|hommage [àa]|pendant le si[èe]ge|souvenirs de|[ée]tude sur|essai sur|tombeau de|[àa] la m[ée]moire de)/i;
 const NONPOETRY_TITLE_RE = /(math[ée]matiques|\bmaths?\b|terminale|1re g[ée]n[ée]rale|2nde|grand oral|physique-chimie|\bsvt\b|livre scolaire|manuel scolaire|exercices? de|corrig[ée]s? de|concours de|dissertation|monographie de|m[ée]moire de|th[èe]se de|th[èe]se pour|cours de|m[ée]thodologie|annales du|nouveau bac|bac 20|baccalaur[ée]at|[ée]preuve de)/i;
 const WORK_POETRY_RE = /(po[eè]me|po[eé]sie|po[eé]tique|poetic|poetry|lyrisme|lyric|recueil|sonnet|élégie|elegy|alexandrin|\bvers\b)/i;
+/* Marqueurs [ée]vidents de traité, cours ou manuel (pas un recueil) — suppression directe.
+   Les autres sujets (musique, droit, m[ée]decine…) ne comptent qu'en double signal avec la BnF. */
+const TREATISE_TITLE_RE = /(\btrait[ée] de\b|\btrait[ée] pour\b|\bcours\b|\bmanuel de\b|\bpr[ée]cis de\b|\binitiation [àa]\b|\benseignement\b|grammaire|orthographe|conjugaison|p[ée]dagogie|comptabilit[ée]|st[ée]nographie|\bvocabulaire\b)/i;
+/* Sujets non littéraires : ne servent qu'avec un verdict BnF (imprim[ée] hors genre po[ée]tique). */
+const SUBJECT_HINT_RE = /(musique|musical|\bdroit\b|l[ée]gislation|jurisprudence|m[ée]decine|chirurgie|hygi[èe]ne|pathologie|agriculture|viticulture|\bcommerce\b|industrie|chimie|botanique|zoologie|g[ée]ologie|g[ée]ographie|statistique|[ée]conomie|\bfinances?\b|\bmilitaire\b|tactique|artillerie|[ée]ducation)/i;
 const WORK_PROSE_RE = /(essai|essay|roman|novel|nouvelle|novella|short story|conte|tale|récit|thé[âa]tre|play|drame|com[ée]die|trag[ée]die|mystère|vaudeville|pi[èe]ce|lettre|letters|correspondance|épistolaire|article|discours|speech|conférence|journal\b|mémoires|memoir|autobiograph|diary|sc[ée]nario|screenplay|op[ée]ra|chanson|song|traduction|translation|chronique|pamphlet|entretien|interview|dictionnaire|encyclop[ée]die|anthologie)/i;
 
 function isPoetryWork(w) {
@@ -34,6 +39,7 @@ function isPoetryWork(w) {
   if (/symphonique/i.test(t)) return false;
   if (MUSIC_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
   if (PROSE_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  if (TREATISE_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
   if (NONPOETRY_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
   return true;
 }
@@ -349,7 +355,12 @@ async function certifyAuthor(a, opts) {
         extra.push({ title: w, verdict: ov.verdict, src: ov.src });
         process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = ' + (ov.verdict === 'poetic' ? 'po\u00e9sie' : 'prose') + '\n');
       } else if (bv && bv.verdict === 'texte') {
-        process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e\n');
+        if (SUBJECT_HINT_RE.test(w) && !WORK_POETRY_RE.test(w)) {
+          extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 hors po\u00e9sie (sujet non litt\u00e9raire)' });
+          process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb imprim\u00e9 + sujet non litt\u00e9raire \u2014 hors po\u00e9sie\n');
+        } else {
+          process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e\n');
+        }
       }
     } catch (e) { /* réseau indisponible : l'œuvre reste conservée */ }
   }

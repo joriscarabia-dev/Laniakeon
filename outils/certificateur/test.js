@@ -140,4 +140,16 @@ T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'poète 
 T(parseArgs(['node', 'x', '--continu']).continu === true, '--continu reconnu');
 T(parseArgs(['node', 'x']).continu === undefined, 'sans --continu : désactivé');
 
+/* Titres-traités : marqueurs évidents seulement ; « musique » seul ne suffit plus */
+T(isPoetryWork("La Musique dans les établissements d'enseignement") === false, "traité (enseignement) → retiré");
+T(isPoetryWork("Traité de droit commercial") === false, "traité de → retiré");
+T(isPoetryWork("Cours d'agriculture moderne") === false, "cours → retiré");
+T(isPoetryWork("Grammaire française") === false, "grammaire → retirée");
+T(isPoetryWork("Musique d'intérieur") === true, "« musique » seul → conservé (pas de suppression sur un mot)");
+T(isPoetryWork("Poèmes sur la musique") === true, "mot de poésie présent → protégé");
+r = applyCertification({ works: ["La Musique à l'école"], owned: [], manualWorks: [], workCert: {} }, [
+  { title: "La Musique à l'école", verdict: 'prose', src: 'BnF : imprimé hors poésie (sujet non littéraire)' }
+], null, {});
+T(r.removed === 1, "double signal BnF + sujet → retirée");
+
 console.log(ok + ' tests OK');
