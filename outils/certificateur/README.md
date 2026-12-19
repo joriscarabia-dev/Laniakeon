@@ -113,9 +113,16 @@ Avant la certification, chaque passage **complète les fiches d'auteurs** :
   (français, puis anglais si absent) pour les auteurs qui n'en ont pas.
   Les biographies existantes ne sont **jamais** remplacées. Réglable avec
   `--bio-cap N` (défaut 300 auteurs par passage).
-- **Drapeaux / origines** : nationalités manquantes récupérées sur Wikidata
-  (propriété P27, pays de citoyenneté), par lots de 50. L'APK affiche ensuite
-  le drapeau sur la fiche. Les drapeaux existants ne sont pas touchés.
+- **Drapeaux / origines** : nationalités manquantes récupérées en cascade —
+  d'abord **Wikidata** (propriété P27, pays de citoyenneté, par lots de 50),
+  puis la **BnF** (data.bnf.fr, « pays associé à la personne » de la notice
+  d'autorité), puis le **GND allemand** (d-nb.info, champ 043 du MarcXML —
+  gère les binationaux, ex. France + Inde). Les autres notices d'autorité
+  listées sur Wikipédia (VIAF, ISNI, IdRef, LoC…) n'exposent pas de nationalité,
+  et LoC/BNE refusent l'accès automatisé — inutilisables ici. Dès qu'une
+  nationalité est trouvée, c'est le drapeau associé. Un code pays inconnu est
+  ignoré (jamais deviné). L'APK affiche ensuite le drapeau sur la fiche. Les
+  drapeaux existants ne sont pas touchés.
 
 Cela prépare aussi la recherche : pays et siècles sont ainsi connus pour
 presque tous les auteurs.
@@ -220,6 +227,16 @@ source du verdict (BnF, Wikidata, LLM local, filtre de titre…). Ouvrez-le avec
 Excel ou LibreOffice pour passer en revue tout ce qui a été fait. Avec `--prune-authors`, seules les fiches
 **suspects** sont retirées de la base — et encore : celles dont vous possédez des œuvres
 ou que vous avez complétées à la main sont toujours protégées.
+
+## En cas de problème réseau
+
+Si Wikidata ou Wikipédia sont momentanément injoignables (message « service
+indisponible »), le passage **continue quand même** : drapeaux et biographies
+seront complétés au prochain passage, rien n'est perdu. Chaque requête est
+limitée à 20 secondes, et si le réseau est vraiment coupé l'enrichissement
+s'interrompt de lui-même en quelques secondes avec un message clair au lieu de
+bloquer. Relancez plus tard : les auteurs déjà traités sont sautés, le passage
+reprend là où il s'était arrêté.
 
 ## Tests
 

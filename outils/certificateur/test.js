@@ -1,7 +1,7 @@
 /* Tests du certificateur — node outils/certificateur/test.js */
 'use strict';
 const assert = require('assert');
-const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches } = require('./certificateur.js');
+const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, suspectAuthor, nonPoetReason } = require('./certificateur.js');
 
 let ok = 0;
 function T(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else { ok++; console.log('ok: ' + m); } }
@@ -24,6 +24,13 @@ T(workVerdict(['recueil de poèmes']) === 'poetic', 'verdict poetic');
 T(workVerdict(['roman', 'écrivain']) === 'prose', 'verdict prose');
 T(workVerdict(['personne']) === 'neutral', 'verdict neutral');
 
+/* parseBnfCountry : pays associé à la personne dans le RDF data.bnf.fr (codes MARC) */
+T(parseBnfCountry('<rdagroup2elements:countryAssociatedWithThePerson rdf:resource="http://id.loc.gov/vocabulary/countries/fr"/>') === 'fr', 'code pays MARC extrait (fr)');
+T(parseBnfCountry('<rdaa:P50097 rdf:resource="http://id.loc.gov/vocabulary/countries/xxk"/>') === 'xxk', 'code pays MARC extrait (P50097, xxk)');
+T(parseBnfCountry('aucun pays ici') === null, 'sans pays → null');
+T(MARC_CODE_TO_QID.fr === 'Q142' && MARC_CODE_TO_QID.xxk === 'Q145' && MARC_CODE_TO_QID.ua === 'Q79', 'codes MARC → QID vérifiés (fr, xxk, ua)');
+T(MARC_CODE_TO_QID.inexistant === undefined, 'code inconnu → pas de drapeau (jamais deviné)');
+
 /* authorCertStatus : statuts d'auteurs */
 T(authorCertStatus({ works: ['X'], workCert: { x: 'wd' } }, { x: 'wd' }).status === 'certifie', 'œuvre poésie certifiée → auteur certifié');
 T(authorCertStatus({ bio: 'Poète et écrivain français' }, {}).status === 'certifie', 'bio poète → auteur certifié (sans œuvre trouvée)');
@@ -35,6 +42,12 @@ T(authorCertStatus({ bnfArk: 'cb123', description: 'Homme de lettres' }, {}).sta
 T(authorCertStatus({ addedBy: 'u003', description: 'Membre du comité Foire aux vins' }, {}).status === 'a-verifier', 'ajout user sans preuve → à vérifier (jamais écarté)');
 T(authorCertStatus({ addedBy: 'u003', bio: 'Fermier' }, {}).status === 'a-verifier', 'ajout user non poétique → à vérifier (pas écarté)');
 T(authorCertStatus({ addedBy: 'admin', description: 'Journaliste' }, {}).status === 'ecarte', 'ajout admin non poétique → écarté possible');
+
+/* gndCountryQids : pays du GND (champ 043, codes XA-FR…) → QID, binationaux compris */
+T(gndCountryQids('<subfield code="c">XA-FR</subfield>').join(',') === 'Q142', 'GND 043 XA-FR → France');
+T(gndCountryQids('<subfield code="c">XA-FR</subfield><subfield code="c">XB-IN</subfield>').join(',') === 'Q142,Q668', 'GND 043 multiple → France + Inde (binational)');
+T(gndCountryQids('<subfield code="c">XX-XX</subfield>').length === 0, 'code inconnu → pas de drapeau (jamais deviné)');
+T(ISO_TO_QID.FR === 'Q142' && ISO_TO_QID.IN === 'Q668' && ISO_TO_QID.GB === 'Q145', 'table ISO → QID cohérente');
 
 /* applyCertification : double signal, protections, LLM signal */
 const base = {
@@ -110,5 +123,17 @@ r = applyCertification({ works: ['Recueil mystère', 'Marche militaire'], owned:
 ], null, {});
 T(r.cert['recueil mystere'] === 'ol', 'certification OpenLibrary : tampon ol');
 T(r.removed === 1, 'BnF partition + titre : retrait appliqué');
+
+/* Règles renforcées : « écrivain » seul n'est plus une preuve de poésie */
+T(suspectAuthor({ description: 'écrivain français' }) === true, 'écrivain seul → suspect (règle renforcée)');
+T(suspectAuthor({ description: 'journaliste et écrivain politique' }) === true, 'journaliste + écrivain → suspect');
+T(suspectAuthor({ description: 'peintre et graveur français' }) === true, 'peintre → suspect');
+T(suspectAuthor({ description: 'poète et romancier' }) === false, 'poète et romancier → gardé');
+T(suspectAuthor({ description: 'acteur de cinéma' }) === true, 'acteur → suspect');
+T(nonPoetReason({ description: 'journaliste et photographe' }) === 'journaliste, photographe', 'motif détaillé pour le journal');
+T(poetProof({ works: [], description: 'écrivain français' }, {}) === null, 'bio « écrivain » seul : plus de certification');
+T(poetProof({ works: [], description: 'poétesse et romancière' }, {}).status === 'certifie', 'bio « poétesse » : certification');
+T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'journaliste et écrivain français' }, {}).status === 'ecarte', 'statut persisté : écarté avec motif');
+T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'poète et romancier' }, {}).status === 'certifie', 'statut persisté : certifié');
 
 console.log(ok + ' tests OK');
