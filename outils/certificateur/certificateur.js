@@ -578,8 +578,8 @@ function nonPoetReason(a) {
   if (POET_STRONG_RE.test(txt)) return null;
   const hits = [];
   for (const re of [MUSIC_OCC_RE, CLERGY_RE, OTHER_NONPOET_RE, LITERARY_GENERIC_RE]) {
-    const m = txt.match(re);
-    if (m) hits.push(m[0].toLowerCase());
+    const m = txt.match(new RegExp(re.source, 'gi'));
+    if (m) for (const hit of m) hits.push(hit.toLowerCase());
   }
   const uniq = [];
   for (const h of hits) if (uniq.indexOf(h) < 0) uniq.push(h);
