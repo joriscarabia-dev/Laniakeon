@@ -54,6 +54,11 @@ function normWorkKey(s) {
 
 function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
 
+function normNameKey(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
+}
+
 /* ================= Réseau : Wikidata SPARQL ================= */
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -567,8 +572,8 @@ function nonPoetReason(a) {
   if (POET_STRONG_RE.test(txt)) return null;
   const hits = [];
   for (const re of [MUSIC_OCC_RE, CLERGY_RE, OTHER_NONPOET_RE, LITERARY_GENERIC_RE]) {
-    const m = txt.match(re);
-    if (m) hits.push(m[0].toLowerCase());
+    const m = txt.match(new RegExp(re.source, 'gi'));
+    if (m) for (const hit of m) hits.push(hit.toLowerCase());
   }
   const uniq = [];
   for (const h of hits) if (uniq.indexOf(h) < 0) uniq.push(h);
@@ -679,8 +684,13 @@ async function ghDownloadRemovals(repo) {
     const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
     if (!res.ok) return { ecartes: [], oeuvres: [] };
     const d = JSON.parse(await res.text());
-    return { ecartes: Array.isArray(d.ecartes) ? d.ecartes : [], oeuvres: Array.isArray(d.oeuvres) ? d.oeuvres : [] };
-  } catch (e) { return { ecartes: [], oeuvres: [] }; }
+    return {
+      ecartes: Array.isArray(d.ecartes) ? d.ecartes : [],
+      oeuvres: Array.isArray(d.oeuvres) ? d.oeuvres : [],
+      reprisesAuteurs: Array.isArray(d.reprisesAuteurs) ? d.reprisesAuteurs : [],
+      reprisesOeuvres: Array.isArray(d.reprisesOeuvres) ? d.reprisesOeuvres : []
+    };
+  } catch (e) { return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [] }; }
 }
 
 async function ghPushFile(repo, token, filePath, obj, message) {
@@ -705,6 +715,127 @@ async function ghPushBase(repo, token, base, message, removals) {
   return true;
 }
 
+/* ===== Mode reprise : réintégrer les auteurs écartés et les œuvres retirées à tort ===== */
+
+/* Sources de retrait d'œuvre qui se sont avérées faillibles (partitions BnF d'un vrai
+ * recueil) — celles-là seules sont réintégrées ; « filtre de titre » reste définitif. */
+function reintegrableWork(src) { return String(src || '').indexOf('BnF') === 0; }
+
+function planReprise(oldAuthors, curAuthors, removals) {
+  const curByName = new Map();
+  for (const a of (curAuthors || [])) { const k = normNameKey(authorName(a)); if (k && !curByName.has(k)) curByName.set(k, a); }
+  const oldByName = new Map();
+  for (const a of (oldAuthors || [])) { const k = normNameKey(authorName(a)); if (k && !oldByName.has(k)) oldByName.set(k, a); }
+  const dejaAuteurs = new Set((removals.reprisesAuteurs || []).map(n => normNameKey(n)));
+  const toAdd = [];
+  const seen = new Set();
+  const ecartes = [];
+  const nomsRepris = [];
+  for (const e of (removals.ecartes || [])) {
+    const k = normNameKey(e && e.nom);
+    if (!k || dejaAuteurs.has(k)) { ecartes.push(e); continue; }
+    if (curByName.has(k) || seen.has(k)) { continue; }
+    seen.add(k);
+    const old = oldByName.get(k);
+    if (old) {
+      const rec = JSON.parse(JSON.stringify(old));
+      if (rec.authorCert && rec.authorCert.status === 'ecarte') delete rec.authorCert;
+      toAdd.push(rec);
+    } else {
+      toAdd.push({ fullName: e.nom, works: [], manualWorks: [], owned: [], status: 'library', addedBy: 'reprise' });
+    }
+    nomsRepris.push(e.nom);
+  }
+  const dejaOeuvres = new Set((removals.reprisesOeuvres || []).map(o => (o && o.auteur) + '|' + (o && o.oeuvre)));
+  const oeuvres = [];
+  const oeuvresReprises = [];
+  let reintegreesOeuvres = 0;
+  for (const o of (removals.oeuvres || [])) {
+    if (!reintegrableWork(o && o.source)) { oeuvres.push(o); continue; }
+    const pair = (o && o.auteur) + '|' + (o && o.oeuvre);
+    if (dejaOeuvres.has(pair)) { oeuvres.push(o); continue; }
+    const ak = normNameKey((o && o.auteur) || '');
+    const wk = normWorkKey((o && o.oeuvre) || '');
+    const holder = ak ? (toAdd.find(x => normNameKey(authorName(x)) === ak) || curByName.get(ak)) : null;
+    if (!holder || !wk) { oeuvres.push(o); continue; }
+    const all = [].concat(holder.works || [], holder.manualWorks || [], holder.owned || []);
+    if (all.some(w => normWorkKey(w) === wk)) { reintegreesOeuvres++; oeuvresReprises.push({ auteur: o.auteur, oeuvre: o.oeuvre }); continue; }
+    holder.works = (holder.works || []).concat([o.oeuvre]);
+    if (holder.workCert) delete holder.workCert[wk];
+    reintegreesOeuvres++;
+    oeuvresReprises.push({ auteur: o.auteur, oeuvre: o.oeuvre });
+  }
+  return { toAdd, ecartes, oeuvres, reintegreesOeuvres, nomsRepris, oeuvresReprises };
+}
+
+async function ghListCommits(repo, token) {
+  const url = 'https://api.github.com/repos/' + repo + '/commits?path=' + encodeURIComponent('poesie-xxe/data/base.json') + '&per_page=30';
+  const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Accept: 'application/vnd.github+json', Authorization: token ? 'Bearer ' + token : undefined } });
+  if (!res.ok) throw new Error('Historique base.json : HTTP ' + res.status);
+  const arr = await res.json();
+  return (Array.isArray(arr) ? arr : []).map(c => ({
+    sha: c.sha,
+    parent: (c.parents && c.parents[0] && c.parents[0].sha) || null,
+    message: (c.commit && c.commit.message) || ''
+  }));
+}
+
+async function ghBaseAtSha(repo, sha) {
+  const url = 'https://raw.githubusercontent.com/' + repo + '/' + sha + '/poesie-xxe/data/base.json';
+  const res = await fetch(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return JSON.parse(await res.text());
+}
+
+async function runReprise(opts) {
+  process.stderr.write('Reprise : téléchargement de la base partagée et du journal des écartés…\n');
+  const base = await ghDownloadBase(opts.repo);
+  const rem = await ghDownloadRemovals(opts.repo);
+  if (!rem.ecartes.length && !rem.oeuvres.length) { console.log('Journal vide : rien à réintégrer.'); return; }
+  const commits = await ghListCommits(opts.repo, opts.token);
+  const idx = commits.findIndex(c => /certificateur/i.test(c.message));
+  const target = idx >= 0 ? commits[idx] : commits[0];
+  let oldAuthors = [];
+  if (target && target.parent) {
+    process.stderr.write('Reprise : récupération de la base d\u2019avant le dernier passage (commit ' + target.parent.slice(0, 7) + ')…\n');
+    try {
+      oldAuthors = ((await ghBaseAtSha(opts.repo, target.parent)).authors || []);
+    } catch (e) {
+      console.log('  historique illisible (' + e.message + ') — les fiches seront recréées minimales (nom seul).');
+    }
+  }
+  const plan = planReprise(oldAuthors, base.authors, rem);
+  const complets = plan.toAdd.filter(a => (a.works || []).length || a.bio || a.bnfArk || a.wikidataId).length;
+  console.log('--- Reprise ---');
+  console.log('auteurs réintégrés : ' + plan.toAdd.length + ' (' + complets + ' avec leur fiche complète d\u2019avant passage, ' + (plan.toAdd.length - complets) + ' recréé(s) minimal) ');
+  console.log('œuvres réintégrées : ' + plan.reintegreesOeuvres + ' (sources BnF — partitions d\u2019un vrai recueil)');
+  console.log('restent écartés/retirés : ' + plan.ecartes.length + ' auteur(s), ' + plan.oeuvres.length + ' œuvre(s)');
+  console.log('immunité : les ' + plan.nomsRepris.length + ' nom(s) réintégré(s) ne seront plus jamais réintégrés par une reprise ultérieure (une seule chance par nom).');
+  if (!plan.toAdd.length && !plan.reintegreesOeuvres) { console.log('Rien à réintégrer : la base est déjà à jour.'); return; }
+  base.authors = (base.authors || []).concat(plan.toAdd);
+  const removals = {
+    maj: new Date().toISOString(),
+    ecartes: plan.ecartes,
+    oeuvres: plan.oeuvres,
+    reprisesAuteurs: (rem.reprisesAuteurs || []).concat(plan.nomsRepris).slice(-2000),
+    reprisesOeuvres: (rem.reprisesOeuvres || []).concat(plan.oeuvresReprises).slice(-4000)
+  };
+  if (opts.out) {
+    fs.writeFileSync(opts.out, JSON.stringify(base));
+    fs.writeFileSync(opts.out.replace(/\.json$/, '') + '-removals.json', JSON.stringify(removals, null, 1));
+    console.log('Base écrite : ' + opts.out);
+  }
+  if (opts.push) {
+    if (opts.dryRun) { console.log('--dry-run : publication ignorée.'); return; }
+    if (!opts.token) { console.error('--push nécessite --token ghp_… ou GH_TOKEN.'); process.exit(1); }
+    process.stderr.write('Publication de la base et du journal allégé…\n');
+    await ghPushBase(opts.repo, opts.token, base, 'Certificateur de bureau — reprise : ' + plan.toAdd.length + ' auteur(s) réintégré(s), ' + plan.reintegreesOeuvres + ' œuvre(s) réintégrée(s)', removals);
+    console.log('Publié sur ' + opts.repo + ' — le prochain passage normal rejugera les réintégrés avec les règles à jour.');
+  } else if (!opts.out) {
+    console.log('Aperçu uniquement (ni --out ni --push) : aucune donnée écrite.');
+  }
+}
+
 /* ================= Main ================= */
 
 function parseArgs(argv) {
@@ -723,6 +854,7 @@ function parseArgs(argv) {
     else if (a === '--model') o.model = argv[++i];
     else if (a === '--report') o.report = argv[++i];
     else if (a === '--prune-authors') o.pruneAuthors = true;
+    else if (a === '--reprise') o.reprise = true;
     else if (a === '--push') o.push = true;
     else if (a === '--download') o.download = true;
     else if (a === '--dry-run') o.dryRun = true;
@@ -740,6 +872,8 @@ async function main() {
     process.exit(1);
   }
   const t0 = Date.now();
+
+  if (opts.reprise) { await runReprise(opts); return; }
 
   let base;
   if (opts.in) {
@@ -849,7 +983,9 @@ async function main() {
   const removals = {
     maj: nowIso,
     ecartes: dedupeKey(ecartesNow.concat(prior.ecartes || []), x => x.nom).slice(0, 2000),
-    oeuvres: dedupeKey(removedWorks.concat(prior.oeuvres || []), x => x.auteur + '|' + x.oeuvre).slice(0, 4000)
+    oeuvres: dedupeKey(removedWorks.concat(prior.oeuvres || []), x => x.auteur + '|' + x.oeuvre).slice(0, 4000),
+    reprisesAuteurs: prior.reprisesAuteurs || [],
+    reprisesOeuvres: prior.reprisesOeuvres || []
   };
   const removalsPath = opts.out ? opts.out.replace(/\.json$/, '') + '-removals.json' : path.join(__dirname, 'removals.json');
   fs.writeFileSync(removalsPath, JSON.stringify(removals, null, 1));
@@ -930,4 +1066,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork };

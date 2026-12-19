@@ -104,7 +104,34 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--report <fichier>` | écrit un JSON : auteurs validés / suspects / sans source officielle |
 | `--bio-cap N` | biographies complétées par passage (défaut 300) |
 | `--prune-authors` | retire les fiches d'auteurs non poétiques (hors musique) de la base |
+| `--reprise` | **une seule commande dédiée** (hors passage normal) : réintègre les auteurs écartés et les œuvres retirées à tort, puis nettoie le journal |
 | `--dry-run` | avec `--push` : calcule tout mais ne publie pas |
+
+## Reprise : réparer les écartements à tort (optionnel, jamais automatique)
+
+Le passage normal et le mode continu **n'appellent jamais** la reprise : elle ne tourne que si
+vous la lancez explicitement :
+
+```bash
+node outils/certificateur/certificateur.js --reprise --push
+```
+
+Ce qu'elle fait, en une commande :
+
+1. télécharge la base partagée et le journal des écartés (`removals.json`) ;
+2. récupère **la base d'avant le dernier passage** dans l'historique git — les fiches
+   restaurées repartent donc complètes (œuvres, bio, identifiants BnF/Wikidata/ISNI) ;
+3. réintègre les auteurs écartés (statut effacé pour être rejugé) et les œuvres retirées
+   dont la source de retrait est « BnF : partition/musique » — la classe où les faux positifs
+   sont prouvés. Les retraits « filtre de titre » restent définitifs ;
+4. nettoie le journal et **note chaque nom réintégré dans une liste d'immunité** : une reprise
+   ultérieure ne les réintégrera **plus jamais** (une seule chance par nom — pas de
+   rescan infini, pas de gaspillage). Si un auteur réintégré est re-écarté ensuite par les
+   règles normales, il le reste ;
+5. publie ; les passages normaux suivants rejugent les réintégrés comme n'importe quel
+   auteur, avec les règles à jour.
+
+Sans `--push`, la reprise fait un aperçu (`--out` pour écrire dans un fichier local).
 
 ## Enrichissement des biographies et des drapeaux (étape 1/4)
 

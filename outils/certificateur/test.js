@@ -149,4 +149,38 @@ T(idrefCountryQids('').length === 0, 'notice sans champ 102 → aucun drapeau');
 T(bnfIdrefArk('… <owl:sameAs rdf:resource="http://www.idref.fr/027178773/id"/> …') === '027178773', 'PPN IdRef 9 chiffres extrait du RDF BnF');
 T(bnfIdrefArk('rien ici') === null, 'RDF sans IdRef → null');
 
+/* Mode reprise : réintégration des écartés à tort et des œuvres retirées à tort */
+const { planReprise, reintegrableWork, normNameKey } = require('./certificateur.js');
+T(reintegrableWork('BnF : partition') === true, 'reprise : source BnF partition → réintégrable');
+T(reintegrableWork('filtre de titre') === false, 'reprise : filtre de titre → définitif, pas réintégrée');
+const oldBase = [
+  { first: 'Albert', last: 'Samain', status: 'library', works: ['Soirs', 'Enciclopedia italiana'], bio: 'poète', wikidataId: 'Q123' },
+  { first: 'Louis', last: 'de Courmont', status: 'library', works: ['Lucioles'], authorCert: { status: 'ecarte', src: 'x', at: 'y' } },
+  { fullName: 'Auteur Perdu', status: 'library', works: [] }
+];
+const curBase = [{ first: 'Autre', last: 'Auteur', status: 'library', works: ['X'] }];
+const removals = {
+  ecartes: [
+    { nom: 'Albert Samain', raison: 'suspect' },
+    { nom: 'Louis de Courmont', raison: 'suspect' },
+    { nom: 'Autre Auteur', raison: 'suspect' },
+    { nom: 'Auteur Perdu', raison: 'sans info' }
+  ],
+  oeuvres: [
+    { auteur: 'Albert Samain', oeuvre: 'Soirs', source: 'BnF : partition' },
+    { auteur: 'Albert Samain', oeuvre: 'Enciclopedia italiana', source: 'filtre de titre' },
+    { auteur: 'Inconnu Total', oeuvre: 'Truc', source: 'BnF : partition' }
+  ]
+};
+const plan = planReprise(oldBase, curBase, removals);
+T(plan.toAdd.length === 3, 'reprise : 3 auteurs réintégrés (le présent exclu)');
+T(normNameKey(authorNameOf(plan.toAdd[0])) === normNameKey('Albert Samain') && plan.toAdd[0].wikidataId === 'Q123', 'reprise : fiche complète restaurée depuis l\u2019avant-passage');
+T(!plan.toAdd[0].authorCert, 'reprise : statut écarté effacé pour rejuger');
+T(plan.toAdd.some(a => a.fullName === 'Auteur Perdu'), 'reprise : écarté absent de l\u2019avant-passage recréé minimal');
+T(plan.toAdd[0].works.length === 2, 'reprise : les œuvres d\u2019avant-passage reviennent avec la fiche');
+T(plan.reintegreesOeuvres === 1, 'reprise : œuvre BnF réintégrée, comptée une fois (déjà dans la fiche restaurée)');
+T(plan.oeuvres.length === 2, 'reprise : filtre de titre et auteur absent restent au journal');
+T(plan.ecartes.length === 0, 'reprise : journal des écartés vidé des réintégrés');
+function authorNameOf(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
+
 console.log(ok + ' tests OK');
