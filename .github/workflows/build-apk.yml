@@ -83,7 +83,13 @@ jobs:
         run: |
           cd apkbuild/android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          for i in 1 2 3 4; do
+            echo "=== Tentative $i/4 ==="
+            if ./gradlew assembleDebug --no-daemon; then exit 0; fi
+            if [ "$i" = "4" ]; then exit 1; fi
+            echo "Échec (souvent Maven Central : 429 Too Many Requests) — nouvel essai dans 90 s…"
+            sleep 90
+          done
 
       - name: Récupérer la version de l'app
         id: ver
