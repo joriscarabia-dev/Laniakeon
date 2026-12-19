@@ -363,6 +363,13 @@
       <button class="btn secondary" style="width:100%;margin-top:10px" id="btn-name-search">Chercher sur Wikipédia</button>
     </div>
 
+    <h2 class="sub">Journal des écartés — base certifiée sur PC</h2>
+    <div class="card">
+      <p style="font-size:13.5px;color:var(--ink-dim);margin:0 0 10px">Auteurs écartés et œuvres retirées par le certificateur sur votre ordinateur, publiés en même temps que la base.</p>
+      <button class="btn secondary" style="width:100%" id="btn-removals">Afficher le journal des écartés</button>
+      <div id="removals-list" style="margin-top:10px"></div>
+    </div>
+
     <h2 class="sub">Suggestions à valider <span id="pending-count" style="font-family:sans-serif;font-size:12px"></span></h2>
     <div class="btn-col hidden" id="btn-clear-pending-wrap">
       <button class="btn" id="btn-accept-all">✓ Tout valider (+ bio &amp; œuvres)</button>
@@ -431,7 +438,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v53';
+const APP_VERSION = 'v54';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try { const av = document.getElementById('app-version'); av.textContent = APP_VERSION; av.style.cursor = 'pointer'; av.addEventListener('click', () => switchTab('credit')); } catch (e) { /* badge absent */ }
@@ -4355,6 +4362,33 @@ function renderUserBadge() {
     if (disc) disc.style.display = '';
   }
 }
+
+function remEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+
+$('btn-removals').addEventListener('click', async () => {
+  const btn = $('btn-removals');
+  btn.disabled = true;
+  btn.textContent = 'Chargement…';
+  const box = $('removals-list');
+  try {
+    const d = JSON.parse(await ghRawFile('poesie-xxe/data/removals.json'));
+    const ec = Array.isArray(d.ecartes) ? d.ecartes : [];
+    const oe = Array.isArray(d.oeuvres) ? d.oeuvres : [];
+    let html = '<p style="font-size:13px;color:var(--ink-dim);margin:0 0 8px">' + ec.length + ' auteur(s) écarté(s), ' + oe.length + ' œuvre(s) retirée(s)' + (d.maj ? ' — mise à jour ' + remEsc(String(d.maj)).slice(0, 10) : '') + '</p>';
+    html += ec.slice(0, 120).map(e =>
+      '<div style="padding:6px 0;border-bottom:1px solid rgba(0,0,0,.08)"><b>' + remEsc(e.nom) + '</b>' +
+      '<div style="font-size:13px;color:var(--ink-dim)">' + remEsc(e.raison || '') + (e.date ? ' · ' + remEsc(String(e.date)).slice(0, 10) : '') + '</div></div>').join('');
+    html += oe.slice(0, 120).map(o =>
+      '<div style="padding:6px 0;border-bottom:1px solid rgba(0,0,0,.08)">« ' + remEsc(o.oeuvre) + ' »' +
+      '<div style="font-size:13px;color:var(--ink-dim)">' + remEsc(o.auteur || '') + (o.source ? ' · ' + remEsc(o.source) : '') + (o.date ? ' · ' + remEsc(String(o.date)).slice(0, 10) : '') + '</div></div>').join('');
+    box.innerHTML = html;
+    btn.textContent = 'Actualiser le journal';
+  } catch (e) {
+    box.innerHTML = '<p style="font-size:13.5px;color:var(--ink-dim)">Journal pas encore publié : aucun passage avec élagage terminé, ou base non mise à jour depuis.</p>';
+    btn.textContent = 'Réessayer';
+  }
+  btn.disabled = false;
+});
 
 async function ghRawFile(path) {
   const c = ghCfg();
