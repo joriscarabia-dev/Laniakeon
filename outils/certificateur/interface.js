@@ -175,7 +175,13 @@ function broadcast(obj) {
 
 function startJob(opts) {
   if (state.running) return { error: 'Un passage est déjà en cours.' };
-  const args = ['certificateur.js', '--download'];
+  let args;
+  if (opts.reprise) {
+    if (!process.env.GH_TOKEN) return { error: 'Publication impossible : jeton GH_TOKEN absent. Lancez « set GH_TOKEN=ghp_... » dans le CMD avant de démarrer l\'interface.' };
+    args = ['certificateur.js', '--reprise', '--push'];
+  } else {
+    args = ['certificateur.js', '--download'];
+  }
   if (opts.limit) args.push('--limit', String(+opts.limit || 200));
   if (opts.workers) args.push('--workers', String(+opts.workers || 3));
   if (opts.ollama) {
@@ -195,7 +201,7 @@ function startJob(opts) {
   Object.assign(state, {
     running: true, done: 0, total: 0, certified: 0, removed: 0, unverified: 0,
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
-    log: []
+    log: [], job: opts.reprise ? 'reprise' : 'passage'
   });
   child = spawn(process.execPath, args, { cwd: DIR, env: process.env, windowsHide: true });
   let buf = '';
@@ -209,7 +215,7 @@ function startJob(opts) {
   child.stderr.on('data', onData);
   child.on('exit', (code) => {
     if (buf.trim()) pushLog(buf);
-    pushLog(code === 0 ? '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour. Vous pouvez relancer ou fermer.'
+    pushLog(code === 0 ? (state.job === 'reprise' ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s. Lancez maintenant un passage normal pour les rejuger avec les r\u00e8gles \u00e0 jour.' : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour. Vous pouvez relancer ou fermer.')
                        : '\u26a0  Passage arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
     state.running = false;
     state.exitCode = code;
@@ -295,6 +301,7 @@ const PAGE = `<!doctype html>
     </div>
     <div style="margin-top:14px">
       <button id="go">Démarrer</button>
+      <button id="reprise" style="background:#fff;color:var(--acc)">Reprise…</button>
       <button id="stop" class="stop" style="display:none">Arrêter</button>
     </div>
     <div class="bar"><i id="barfill"></i></div>
@@ -387,7 +394,7 @@ function render(s) {
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
   $('etat').textContent = s.running ? 'passage en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
   $('etat').className = 'badge ' + (s.running ? 'warn' : 'ok');
-  $('go').disabled = s.running; $('stop').style.display = s.running ? '' : 'none';
+  $('go').disabled = s.running; $('stop').style.display = s.running ? '' : 'none'; $('reprise').disabled = s.running;
   $('barfill').style.width = s.progress + '%';
   $('pct').textContent = s.total ? s.done + ' / ' + s.total + ' auteurs (' + s.progress + ' %)' : '';
   $('s-cert').textContent = s.certified || '—';
@@ -433,6 +440,10 @@ $('go').addEventListener('click', () => {
     ollama: $('ollama').checked, ollamaUrl: 'http://localhost:11434', model: $('model').value,
     pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
+});
+$('reprise').addEventListener('click', () => {
+  if (!confirm('Reprise : réintégrer les auteurs écartés et les œuvres retirées à tort, puis publier ?\n\nChaque nom n\'est réintégré qu\'une seule fois (immunité définitive). À utiliser uniquement après un changement de règles, jamais en routine.')) return;
+  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reprise: true }) }).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
 const es = new EventSource('/events');
