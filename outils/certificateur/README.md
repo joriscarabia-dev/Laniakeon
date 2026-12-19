@@ -113,9 +113,13 @@ Avant la certification, chaque passage **complète les fiches d'auteurs** :
   (français, puis anglais si absent) pour les auteurs qui n'en ont pas.
   Les biographies existantes ne sont **jamais** remplacées. Réglable avec
   `--bio-cap N` (défaut 300 auteurs par passage).
-- **Drapeaux / origines** : nationalités manquantes récupérées sur Wikidata
-  (propriété P27, pays de citoyenneté), par lots de 50. L'APK affiche ensuite
-  le drapeau sur la fiche. Les drapeaux existants ne sont pas touchés.
+- **Drapeaux / origines** : nationalités manquantes récupérées en cascade —
+  d'abord **Wikidata** (propriété P27, pays de citoyenneté, par lots de 50),
+  puis la **BnF** (data.bnf.fr, « pays associé à la personne » de la notice
+  d'autorité) pour les auteurs sans identifiant Wikidata. Dès qu'une
+  nationalité est trouvée, c'est le drapeau associé. Un code pays inconnu est
+  ignoré (jamais deviné). L'APK affiche ensuite le drapeau sur la fiche. Les
+  drapeaux existants ne sont pas touchés.
 
 Cela prépare aussi la recherche : pays et siècles sont ainsi connus pour
 presque tous les auteurs.

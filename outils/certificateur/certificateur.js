@@ -381,6 +381,30 @@ const NAT_MAP = {
 
 /* ================= Enrichissement : drapeaux (P27) et biographies ================= */
 
+/* Codes pays MARC (id.loc.gov/vocabulary/countries) utilisés par data.bnf.fr → QID.
+   Seuls les codes vérifiés figurent ici : un code inconnu est ignoré (pas de drapeau), jamais deviné. */
+const MARC_CODE_TO_QID = {
+  fr: 'Q142', be: 'Q31', sz: 'Q39', xxc: 'Q16', xxk: 'Q145', gw: 'Q183', xxu: 'Q30', ne: 'Q55',
+  au: 'Q40', hu: 'Q28', pl: 'Q36', po: 'Q45', gr: 'Q41', ru: 'Q159', xr: 'Q214', bu: 'Q219',
+  ro: 'Q218', fi: 'Q33', dk: 'Q35', no: 'Q20', sw: 'Q34', ic: 'Q189', ie: 'Q27', it: 'Q38',
+  sp: 'Q29', tu: 'Q43', ir: 'Q794', iq: 'Q796', is: 'Q801', sy: 'Q858', le: 'Q822', ua: 'Q79',
+  ah: 'Q262', mr: 'Q1028', ti: 'Q948', ii: 'Q668', vm: 'Q881', cc: 'Q148', ja: 'Q17',
+  bl: 'Q155', mx: 'Q96', ag: 'Q414', cl: 'Q298', pe: 'Q419', ec: 'Q736', ck: 'Q739',
+  uy: 'Q77', ve: 'Q717', py: 'Q733', bo: 'Q750', ht: 'Q790', md: 'Q1019', sg: 'Q1041',
+  ai: 'Q399', gs: 'Q230'
+};
+
+function parseBnfCountry(rdf) {
+  const m = String(rdf || '').match(/(?:countryAssociatedWithThePerson|rdaa:P50097)[^>]*countries\/([a-z]{2,3})/i);
+  return m ? m[1] : null;
+}
+
+async function bnfAuthorCountry(ark) {
+  const rdf = await httpText('https://data.bnf.fr/ark:/12148/' + ark + '.rdf', 'bnf');
+  const c = parseBnfCountry(rdf);
+  return c && MARC_CODE_TO_QID[c] ? MARC_CODE_TO_QID[c] : null;
+}
+
 function bioTrim(txt) {
   const t = String(txt || '').replace(/\s+/g, ' ').trim();
   if (t.length <= 420) return t;
@@ -409,6 +433,19 @@ async function enrichAuthors(authors, opts) {
         natAuthors++; natFlags += qids.length;
       }
     } catch (e) { process.stderr.write('  drapeaux : service Wikidata indisponible (' + e.message + ') — conserv\u00e9 sans drapeau\n'); break; }
+  }
+  const needNatBnf = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.bnfArk).slice(0, opts.bioCap || 300);
+  let natBnf = 0, failBnf = 0;
+  for (const a of needNatBnf) {
+    try {
+      const qid = await bnfAuthorCountry(String(a.bnfArk).replace(/[\s-]/g, ''));
+      failBnf = 0;
+      if (qid) { a.natQid = qid; a.natSrc = 'bnf'; natBnf++; natFlags++; }
+    } catch (e) {
+      if (/^HTTP 404\b/.test(e.message)) continue;
+      failBnf++;
+      if (failBnf >= 4) { process.stderr.write('  drapeaux BnF : data.bnf.fr injoignable — abandon de ce sous-passage (reprise au prochain passage)\n'); break; }
+    }
   }
   const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, opts.bioCap || 300);
   let nBio = 0, failStreak = 0, bioAborted = false;
@@ -441,8 +478,8 @@ async function enrichAuthors(authors, opts) {
   if (bioAborted) {
     process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement des bios abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n');
   }
-  if (natAuthors || nBio) {
-    process.stderr.write('  enrichissement : +' + natAuthors + ' auteur(s) avec drapeau(s) (' + natFlags + ' nationalit\u00e9(s)), +' + nBio + ' biographie(s)\n');
+  if (natAuthors || natBnf || nBio) {
+    process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
   } else {
     process.stderr.write('  enrichissement : fiches d\u00e9j\u00e0 \u00e0 jour\n');
   }
@@ -737,4 +774,4 @@ function csvCell(s) {
   return /[;"\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID };

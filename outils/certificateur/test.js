@@ -1,7 +1,7 @@
 /* Tests du certificateur — node outils/certificateur/test.js */
 'use strict';
 const assert = require('assert');
-const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches } = require('./certificateur.js');
+const { isPoetryWork, normWorkKey, editionKey, workVerdict, applyCertification, auditAuthors, authorVerdict, authorCertStatus, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID } = require('./certificateur.js');
 
 let ok = 0;
 function T(c, m) { if (!c) { console.error('FAIL: ' + m); process.exitCode = 1; } else { ok++; console.log('ok: ' + m); } }
@@ -23,6 +23,13 @@ T(editionKey('Le Cœur de la forêt (2e édition)') === editionKey('le coeur de 
 T(workVerdict(['recueil de poèmes']) === 'poetic', 'verdict poetic');
 T(workVerdict(['roman', 'écrivain']) === 'prose', 'verdict prose');
 T(workVerdict(['personne']) === 'neutral', 'verdict neutral');
+
+/* parseBnfCountry : pays associé à la personne dans le RDF data.bnf.fr (codes MARC) */
+T(parseBnfCountry('<rdagroup2elements:countryAssociatedWithThePerson rdf:resource="http://id.loc.gov/vocabulary/countries/fr"/>') === 'fr', 'code pays MARC extrait (fr)');
+T(parseBnfCountry('<rdaa:P50097 rdf:resource="http://id.loc.gov/vocabulary/countries/xxk"/>') === 'xxk', 'code pays MARC extrait (P50097, xxk)');
+T(parseBnfCountry('aucun pays ici') === null, 'sans pays → null');
+T(MARC_CODE_TO_QID.fr === 'Q142' && MARC_CODE_TO_QID.xxk === 'Q145' && MARC_CODE_TO_QID.ua === 'Q79', 'codes MARC → QID vérifiés (fr, xxk, ua)');
+T(MARC_CODE_TO_QID.inexistant === undefined, 'code inconnu → pas de drapeau (jamais deviné)');
 
 /* authorCertStatus : statuts d'auteurs */
 T(authorCertStatus({ works: ['X'], workCert: { x: 'wd' } }, { x: 'wd' }).status === 'certifie', 'œuvre poésie certifiée → auteur certifié');
