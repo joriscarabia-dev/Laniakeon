@@ -266,4 +266,15 @@ T(!baseReset.authors[2].authorCert && baseReset.authors[2].works.length === 0, '
 T(baseReset.authors[3].addedBy === 'u001' && baseReset.authors[3].status === 'user', 'reset : ajouts utilisateurs jamais touchés');
 T(resetBase({ authors: [{ first: 'Neuf', last: 'Fiche', status: 'library', works: [] }] }) === 0, 'reset : base déjà saine — 0 fiche effacée');
 
+/* Correction : les certifications d'œuvres retirées ne comptent plus (clés orphelines supprimées) */
+const aStale = { first: 'Camille', last: 'Compositeur', status: 'library', works: ['Sonate n°1'], workCert: { 'sonate n 1': 'bnf', 'recueil effacé': 'bnf' }, addedBy: 'admin', description: 'compositeur' };
+const rStale = applyCertification(aStale, [{ title: 'Sonate n°1', verdict: 'prose', src: 'BnF : partition' }], null, {});
+T(rStale.works.length === 0, 'orphelines : œuvre prose retirée');
+T(Object.keys(rStale.cert).length === 0, 'orphelines : certifications d\u2019œuvres absentes/retirées effacées');
+T(authorCertStatus(aStale, rStale.cert).status !== 'certifie', 'orphelines : auteur sans œuvre certifiée réelle n\u2019est plus « certifié »');
+const aGarde = { first: 'Poète', last: 'Fragile', status: 'library', works: ['Fleurs'], workCert: { fleurs: 'bnf', 'sonate perdue': 'bnf' } };
+const rGarde = applyCertification(aGarde, [{ title: 'Fleurs', verdict: 'neutral' }], null, {});
+T(rGarde.cert['fleurs'] === 'bnf', 'orphelines : le verdict d\u2019une œuvre toujours présente est conservé');
+T(rGarde.cert['sonate perdue'] === undefined, 'orphelines : seul le verdict orphelin est effacé');
+
 console.log(ok + ' tests OK');

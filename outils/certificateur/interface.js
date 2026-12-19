@@ -142,6 +142,8 @@ function pushLog(line) {
   if (state.log.length > 20000) state.log.splice(0, state.log.length - 20000);
   const m = line.match(/(\d+)\s*\/\s*(\d+)\s+auteurs/);
   if (m) { state.done = +m[1]; state.total = +m[2]; }
+  const p = line.match(/^\[(\d+)\/(\d+)\]/);
+  if (p) { state.done = +p[1]; state.total = +p[2]; }
   const c = line.match(/certifiées\s*:\s*\+?(\d+)/);
   if (c) state.certified = +c[1];
   const r = line.match(/retirées\s*:\s*-?(\d+)/);
@@ -184,6 +186,7 @@ function startJob(opts) {
   }
   if (opts.pruneAuthors) args.push('--prune-authors');
   if (opts.reset) args.push('--reset');
+  if (opts.auditComplet) args.push('--audit-complet');
   if (opts.continu) {
     if (!opts.push) return { error: 'Le mode continu encha\u00eene les passages en publiant \u00e0 chaque fois : cochez aussi \u00ab Publier la base \u00bb.' };
     args.push('--continu');
@@ -293,6 +296,7 @@ const PAGE = `<!doctype html>
       <label><input type="checkbox" id="pruneAuthors"> Retirer aussi les auteurs suspects non poétiques (œuvres possédées ou manuelles toujours protégées)</label>
       <label><input type="checkbox" id="continu"> <b>Mode continu</b> : enchaîner les passages tout seul jusqu'à traiter toute la base (nécessite « Publier »)</label>
       <label><input type="checkbox" id="reset"> <b>Re-audit complet depuis zéro</b> : effacer tous les verdicts puis rejuger toute la base avec les règles actuelles (long ; œuvres possédées/manuelles et ajouts admin/utilisateurs protégés)</label>
+      <label><input type="checkbox" id="auditComplet"> Audit complet : écrire le CSV Excel d'une ligne par fiche de toute la base (rapport-auteurs-complet.csv)</label>
     </div>
     <div style="margin-top:14px">
       <button id="go">Démarrer</button>
@@ -412,7 +416,7 @@ function saveOpts() {
   try { localStorage.setItem(OPTKEY, JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked,
-    continu: $('continu').checked, reset: $('reset').checked
+    continu: $('continu').checked, reset: $('reset').checked, auditComplet: $('auditComplet').checked
   })); } catch (e) {}
 }
 function loadOpts() {
@@ -427,17 +431,18 @@ function loadOpts() {
     $('pruneAuthors').checked = !!o.pruneAuthors;
     $('continu').checked = !!o.continu;
     $('reset').checked = !!o.reset;
+    $('auditComplet').checked = !!o.auditComplet;
     $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
   } catch (e) {}
 }
 loadOpts();
-['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset'].forEach((id) => $(id).addEventListener('change', saveOpts));
+['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset', 'auditComplet'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
   if ($('reset').checked && !confirm('Re-audit complet depuis z\u00e9ro : tous les verdicts actuels (certifi\u00e9s, \u00e9cart\u00e9s, \u00e0 v\u00e9rifier) seront effac\u00e9s et toute la base rejug\u00e9e. Continuer ?')) return;
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, ollamaUrl: 'http://localhost:11434', model: $('model').value,
-    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked
+    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked, auditComplet: $('auditComplet').checked
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
@@ -550,6 +555,14 @@ function openAppWindow(url) {
   open.unref();
   return false;
 }
+
+server.on('error', (e) => {
+  if (e && e.code === 'EADDRINUSE') {
+    console.error("L'interface est déjà ouverte (port 8477 occupé) : utilisez la fenêtre existante, ou fermez l'ancien CMD qui la fait tourner, puis relancez.");
+    process.exit(1);
+  }
+  throw e;
+});
 
 server.listen(PORT, '127.0.0.1', () => {
   const url = 'http://localhost:' + PORT;
