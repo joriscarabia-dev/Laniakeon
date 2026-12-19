@@ -1,0 +1,44 @@
+# Configuration de l'AI Agent
+
+# Provider LLM: mistral, openai, local
+llm:
+  provider: mistral
+  model: mistral-large-latest
+  api_key: ${MISTRAL_API_KEY}
+  # Pour modele local (Ollama):
+  # provider: local
+  # model: qwen2.5:72b
+  # local_url: http://localhost:11434
+
+# Repertoire de travail
+workspace: ./workspace
+
+# Securite
+security:
+  auto_confirm_safe: true
+  max_execution_time: 300
+  require_confirmation:
+    - file_delete
+    - shell_exec_dangerous
+    - code_exec
+    - system_modify
+
+# Logs
+logging:
+  level: INFO
+  dir: ./logs
+  max_size_mb: 10
+  backup_count: 5
+
+# Permissions par defaut
+permissions:
+  file_read: read_only
+  file_write: safe
+  file_delete: critical
+  shell_exec: moderate
+  code_exec: moderate
+  web_fetch: safe
+  web_search: safe
+  media_play: safe
+  app_launch: moderate
+  system_modify: critical
