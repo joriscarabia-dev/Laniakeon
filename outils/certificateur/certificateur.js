@@ -199,7 +199,14 @@ function parseBnfTypes(xml) {
   while ((m = recRe.exec(xml))) {
     const rec = m[1];
     const f245 = /tag="245"[^>]*>([\s\S]*?)<\/mxc:datafield>/.exec(rec);
-    const title = f245 ? ((/code="a">([^<]*)</.exec(f245[1]) || [])[1] || '') : '';
+    let title = '';
+    if (f245) {
+      const parts = [];
+      const subRe = /code="([abeg])">([^<]*)</g;
+      let s;
+      while ((s = subRe.exec(f245[1]))) parts.push(s[2]);
+      title = parts.join(' ').trim();
+    }
     const types = [];
     const f051re = /tag="051"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
     let f;
@@ -207,7 +214,13 @@ function parseBnfTypes(xml) {
       const c = /code="a">([^<]*)</.exec(f[1]);
       if (c) types.push(c[1]);
     }
-    if (title) out.push({ title, types });
+    const subjects = [];
+    const subjRe = /tag="(?:606|608)"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
+    while ((f = subjRe.exec(rec))) {
+      const c = /code="a">([^<]*)</.exec(f[1]);
+      if (c) subjects.push(c[1]);
+    }
+    if (title) out.push({ title, types, subjects });
   }
   return out;
 }
@@ -215,12 +228,17 @@ function parseBnfTypes(xml) {
 /* Verdict d'une œuvre d'après les notices du catalogue BnF : null si aucune notice
  * ne correspond au titre ; 'texte' si BnF connaît un imprimé (genre non précisé) ;
  * 'prose' si le document est une partition, un son, une image, une carte… */
+const BNF_POETRY_SUBJECT_RE = /(po[e\u00e9\u00e8]si|poetry|poem)/i;
 function bnfWorkVerdict(records, workTitle) {
-  const rec = (records || []).find(r => titleMatches(r.title, workTitle));
-  if (!rec) return null;
-  const special = (rec.types || []).find(t => BNF_MEDIA[t]);
-  if (special) return { verdict: 'prose', src: 'BnF : ' + BNF_MEDIA[special] };
-  if (rec.types.indexOf('txt') >= 0) return { verdict: 'texte', src: 'BnF : texte imprimé' };
+  const matched = (records || []).filter(r => titleMatches(r.title, workTitle));
+  if (!matched.length) return null;
+  const allTypes = [];
+  for (const r of matched) for (const t of (r.types || [])) if (allTypes.indexOf(t) < 0) allTypes.push(t);
+  if (matched.some(r => (r.subjects || []).some(su => BNF_POETRY_SUBJECT_RE.test(su)))) return { verdict: 'poetic', src: 'BnF : sujet (606/608) po\u00e9sie' };
+  if (matched.some(r => BNF_POETRY_SUBJECT_RE.test(r.title || ''))) return { verdict: 'poetic', src: 'BnF : partition d\u2019un texte signal\u00e9 \u00ab po\u00e9sie \u00bb' };
+  const media = allTypes.filter(t => BNF_MEDIA[t]);
+  if (media.length && allTypes.indexOf('txt') < 0) return { verdict: 'prose', src: 'BnF : ' + BNF_MEDIA[media[0]] };
+  if (allTypes.indexOf('txt') >= 0) return { verdict: 'texte', src: 'BnF : texte imprim\u00e9' };
   return null;
 }
 
@@ -338,6 +356,11 @@ async function certifyAuthor(a, opts) {
     try {
       const recs = await bnfWorkLookup(w, authorName(a));
       const bv = bnfWorkVerdict(recs, w);
+      if (bv && bv.verdict === 'poetic') {
+        extra.push({ title: w, verdict: 'poetic', src: bv.src });
+        process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = sujet po\u00e9sie \u2014 certifi\u00e9e\n');
+        continue;
+      }
       if (bv && bv.verdict === 'prose') {
         extra.push({ title: w, verdict: 'prose', src: bv.src });
         process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = ' + bv.src.replace('BnF : ', '') + ' \u2014 hors po\u00e9sie\n');
@@ -531,8 +554,8 @@ function nonPoetReason(a) {
   if (POET_STRONG_RE.test(txt)) return null;
   const hits = [];
   for (const re of [MUSIC_OCC_RE, CLERGY_RE, OTHER_NONPOET_RE, LITERARY_GENERIC_RE]) {
-    const m = txt.match(re);
-    if (m) hits.push(m[0].toLowerCase());
+    const m = txt.match(new RegExp(re.source, 'gi'));
+    if (m) for (const hit of m) hits.push(hit.toLowerCase());
   }
   const uniq = [];
   for (const h of hits) if (uniq.indexOf(h) < 0) uniq.push(h);

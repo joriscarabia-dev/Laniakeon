@@ -140,4 +140,39 @@ T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'poète 
 T(parseArgs(['node', 'x', '--continu']).continu === true, '--continu reconnu');
 T(parseArgs(['node', 'x']).continu === undefined, 'sans --continu : désactivé');
 
+/* BnF : plusieurs notices (recueil + mise en musique) — lecture de toutes, sujets 606 */
+const xmlSoirs = '<srw:records>' +
+  '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Soirs</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">ntm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
+  '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Soirs</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">txt</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
+  '</srw:records>';
+T(bnfWorkVerdict(parseBnfTypes(xmlSoirs), 'Soirs').verdict === 'texte', 'Samain « Soirs » : partition + imprimé → conservée (plus de retrait à tort)');
+const xmlSoirsPoemes = '<srw:records>' +
+  '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Soirs</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">ntm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
+  '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Soirs</mxc:subfield></mxc:datafield><mxc:datafield tag="606"><mxc:subfield code="a">Poésies</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
+  '</srw:records>';
+T(bnfWorkVerdict(parseBnfTypes(xmlSoirsPoemes), 'Soirs').verdict === 'poetic', 'sujet 606 « Poésies » → certifiée même si une partition existe');
+T(bnfWorkVerdict(parseBnfTypes(xmlSoirsPoemes), 'Soirs').src.indexOf('BnF') === 0, 'source BnF explicite');
+const xmlVagabondia = '<srw:records><srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Songs from Vagabondia</mxc:subfield></mxc:datafield><mxc:datafield tag="606"><mxc:subfield code="a">American poetry</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record></srw:records>';
+T(bnfWorkVerdict(parseBnfTypes(xmlVagabondia), 'Songs from Vagabondia').verdict === 'poetic', 'sujet anglais « poetry » → certifiée');
+T(bnfWorkVerdict(parseBnfTypes(xmlSoirs), 'Autre titre') === null, 'titre non apparié → aucun verdict');
+
+/* Cas réels : partitions seules — le titre 245 complet ($a+$e+$g) tranche */
+const xmlSoirsReel = '<srw:records>' +
+  '<srw:record><srw:recordData><mxc:record>' +
+  '<mxc:datafield tag="245"><mxc:subfield code="a">Il est d\u2019\u00e9tranges soirs. </mxc:subfield><mxc:subfield code="e">[m\u00e9lodie pour voix et piano]</mxc:subfield><mxc:subfield code="g">po\u00e9sie de Albert Samain</mxc:subfield></mxc:datafield>' +
+  '<mxc:datafield tag="051"><mxc:subfield code="a">ntm</mxc:subfield></mxc:datafield>' +
+  '<mxc:datafield tag="608"><mxc:subfield code="a">M\u00e9lodies acc. de piano</mxc:subfield></mxc:datafield>' +
+  '</mxc:record></srw:recordData></srw:record>' +
+  '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Soirs (I et II). </mxc:subfield><mxc:subfield code="g">Po\u00e9sie d\u2019 Albert Samain</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">ntm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
+  '</srw:records>';
+const recsSoirsReel = parseBnfTypes(xmlSoirsReel);
+T(recsSoirsReel.length === 2 && /po\u00e9sie/.test(recsSoirsReel[0].title), 'titre 245 complet : $e et $g inclus dans le titre');
+T(bnfWorkVerdict(recsSoirsReel, 'Soirs').verdict === 'poetic', '« Soirs » réel : partitions dont le titre dit « poésie » → certifiée (fini le faux positif)');
+T(bnfWorkVerdict(recsSoirsReel, 'Soirs').src.indexOf('signal\u00e9') > 0, 'source : partition d\u2019un texte signalé « poésie »');
+const xmlGuillaumeTell = '<srw:records>' +
+  '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Guillaume Tell</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">ntm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
+  '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Th\u00e9\u00e2tre de la monnaie</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">prm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
+  '</srw:records>';
+T(bnfWorkVerdict(parseBnfTypes(xmlGuillaumeTell), 'Guillaume Tell').verdict === 'prose', '« Guillaume Tell » : partitions sans mention de poésie → retirée');
+
 console.log(ok + ' tests OK');
