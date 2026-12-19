@@ -579,31 +579,60 @@ async function enrichAuthors(authors, opts) {
       return { ok: 1, flags: qs.length };
     });
   const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, cap);
-  let nBio = 0, bioFails = 0, bioDown = false, bioDone = 0;
-  if (needBio.length) process.stderr.write('  biographies Wikip\u00e9dia : ' + needBio.length + ' fiche(s) (3 en parall\u00e8le)\u2026\n');
-  await pool(needBio, 3, async a => {
-    if (bioDown) return;
-    const title = (a.wikiTitle || a.fullName || '').trim();
-    if (!title) return;
-    bioDone++;
-    if (bioDone % 25 === 0) process.stderr.write('  enrichissement : biographies ' + bioDone + '/' + needBio.length + ' (+' + nBio + ')\u2026\n');
-    for (const lang of ['fr', 'en']) {
-      try {
-        const sum = await apiJSON('https://' + lang + '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_')));
-        if (sum && sum.extract && (!sum.type || sum.type === 'standard')) {
-          a.bio = bioTrim(sum.extract);
-          if (!a.wikiTitle) a.wikiTitle = sum.title;
-          if (!a.wikiUrl && sum.content_urls && sum.content_urls.desktop && sum.content_urls.desktop.page) a.wikiUrl = sum.content_urls.desktop.page;
-          nBio++; bioFails = 0;
+  let nBio = 0, bioFails = 0, bioDown = false;
+  if (needBio.length) process.stderr.write('  biographies Wikip\u00e9dia : ' + needBio.length + ' fiche(s) (lots de 20)\u2026\n');
+  const wikiKey = s => String(s || '').toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  for (const lang of ['fr', 'en']) {
+    const todo = needBio.filter(a => !a.bio);
+    if (!todo.length) break;
+    for (let i = 0; i < todo.length && !bioDown; i += 20) {
+      const group = todo.slice(i, i + 20);
+      const titles = group.map(a => (a.wikiTitle || a.fullName || '').trim().replace(/\s+/g, '_')).filter(Boolean);
+      let data = null;
+      for (let attempt = 0; attempt < 3 && !data && !bioDown; attempt++) {
+        try {
+          const url = 'https://' + lang + '.wikipedia.org/w/api.php?format=json&action=query&redirects=1' +
+            '&prop=extracts%7Cpageprops&exintro=1&explaintext=1&exlimit=max&ppprop=disambiguation' +
+            '&titles=' + encodeURIComponent(titles.join('|'));
+          data = await apiJSON(url);
+        } catch (e) {
+          bioFails++;
+          if (bioFails >= 3) {
+            bioDown = true;
+            process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n');
+          } else await sleep(5000 * (attempt + 1));
         }
-        return;
-      } catch (e) {
-        if (/^HTTP 404\b/.test(e.message)) return;
-        bioFails++;
-        if (bioFails >= 4) { bioDown = true; process.stderr.write('  biographies : Wikip\u00e9dia injoignable \u2014 enrichissement abandonn\u00e9 pour ce passage (reprise au prochain passage, rien n\'est perdu)\n'); return; }
       }
+      if (!data) continue;
+      const q = (data.query || {});
+      const steps = (q.normalized || []).concat(q.redirects || []);
+      const resolve = t => {
+        let cur = t, nxt, guard = 0;
+        while (guard++ < 5 && (nxt = steps.find(s => s.from === cur))) cur = nxt.to;
+        return cur;
+      };
+      const byTitle = {};
+      for (const pid in (q.pages || {})) {
+        const p = q.pages[pid];
+        if (p.missing !== undefined) continue;
+        if (p.pageprops && p.pageprops.disambiguation !== undefined) continue;
+        if (p.extract) byTitle[wikiKey(p.title)] = p;
+      }
+      for (const a of group) {
+        if (a.bio) continue;
+        const t = (a.wikiTitle || a.fullName || '').trim();
+        if (!t) continue;
+        const p = byTitle[wikiKey(resolve(t))];
+        if (!p || !p.extract) continue;
+        a.bio = bioTrim(p.extract);
+        if (!a.wikiTitle) a.wikiTitle = p.title;
+        if (!a.wikiUrl) a.wikiUrl = 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_'));
+        nBio++;
+      }
+      process.stderr.write('  enrichissement : biographies ' + Math.min(i + 20, todo.length) + '/' + todo.length + ' (+' + nBio + ')\u2026\n');
+      await sleep(1200);
     }
-  });
+  }
   if (natAuthors || natBnf || natIdref || nBio) {
     process.stderr.write('  enrichissement : +' + natAuthors + ' drapeau(x) via Wikidata, +' + natBnf + ' via BnF, +' + natGnd + ' via GND, +' + natIdref + ' via IdRef (' + natFlags + ' nationalit\u00e9(s) au total), +' + nBio + ' biographie(s)\n');
   } else {
