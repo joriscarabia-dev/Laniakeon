@@ -273,6 +273,7 @@
         <option value="lastname">Nom de famille</option>
         <option value="alpha">Prénom (A → Z)</option>
         <option value="date">Par date</option>
+        <option value="nation">Nationalité (drapeau)</option>
         <option value="quality">Fiches complètes</option>
       </select>
       <select id="in-own" style="flex:0 0 auto;width:auto;font-size:14px">
@@ -486,7 +487,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v60';
+const APP_VERSION = 'v61';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -904,11 +905,22 @@ function familyKey(a) {
   return k;
 }
 function sortLetter(a, mode) {
+  if (mode === 'nation') {
+    const nat = natInfo(a);
+    const k = nat && nat.length ? normSearch(nat[0].name) : '';
+    if (/^[a-z]/.test(k)) return k[0].toUpperCase();
+    return '#';
+  }
   const k = mode === 'alpha' ? normSearch(displayName(a)) : familyKey(a);
   if (/^[a-z]/.test(k)) return k[0].toUpperCase();
   const lat = normSearch(a.nameLatin || displayName(a));
   if (/^[a-z]/.test(lat)) return lat[0].toUpperCase();
   return '#';
+}
+
+function natSortKey(a) {
+  const nat = natInfo(a);
+  return nat && nat.length ? normSearch(nat[0].name) : '\uffff';
 }
 
 function renderLibrary() {
@@ -935,6 +947,10 @@ function renderLibrary() {
       if (sortMode === 'quality') {
         const qa = authorCompleteness(a), qb = authorCompleteness(b);
         if (qa !== qb) return qb - qa;
+      }
+      if (sortMode === 'nation') {
+        const na = natSortKey(a), nb = natSortKey(b);
+        if (na !== nb) return na.localeCompare(nb, 'fr');
       }
       const ka = familyKey(a), kb = familyKey(b);
       return ka.localeCompare(kb, 'fr') || authorName(a).localeCompare(authorName(b), 'fr');
@@ -2907,6 +2923,47 @@ $('btn-detail-delete').addEventListener('click', () => {
   toast('Auteur supprimé.');
 });
 
+function startMergePicker(keepId) {
+  const keep = db.authors.find(x => x.id === keepId);
+  if (!keep) return;
+  const anchor = $('btn-merge');
+  if (!anchor) return;
+  const zone = document.createElement('div');
+  zone.id = 'merge-picker';
+  zone.style.cssText = 'border:1px solid var(--line,#ddd);border-radius:10px;padding:10px;margin-top:8px';
+  zone.innerHTML =
+    '<p style="font-size:12.5px;color:var(--ink-dim);margin:0 0 8px">Cherchez l\u2019autre fiche — ses œuvres, sa bio et ses photos seront réunies ici, et sa fiche sera supprimée.</p>' +
+    '<input type="text" id="in-merge-q" placeholder="Nom de l\u2019auteur à fusionner…" style="width:100%;box-sizing:border-box;font-size:15px;padding:10px 12px">' +
+    '<div id="merge-results" style="margin-top:8px"></div>';
+  anchor.parentElement.insertAdjacentElement('afterend', zone);
+  const q = $('in-merge-q'), res = $('merge-results');
+  q.focus();
+  const draw = () => {
+    const needle = normSearch(q.value.trim());
+    if (!needle) { res.innerHTML = ''; return; }
+    const hits = db.authors
+      .filter(x => x.id !== keepId && normSearch(authorName(x)).indexOf(needle) >= 0)
+      .slice(0, 8);
+    res.innerHTML = hits.length
+      ? hits.map(x =>
+          '<div class="card" data-mid="' + esc(x.id) + '" style="padding:8px 10px;margin-bottom:6px;cursor:pointer">' +
+            '<div style="font-size:14px">' + esc(displayName(x)) + '</div>' +
+            '<div style="font-size:12px;color:var(--ink-dim)">' + esc(datesLabel(x)) +
+              ' — ' + ((x.works || []).length) + ' œuvre(s)</div>' +
+          '</div>').join('')
+      : '<div style="font-size:12.5px;color:var(--ink-dim)">Aucun autre auteur ne correspond.</div>';
+    res.querySelectorAll('[data-mid]').forEach(el => el.addEventListener('click', () => {
+      const other = db.authors.find(x => x.id === el.getAttribute('data-mid'));
+      if (!other) return;
+      if (!confirm('Fusionner « ' + authorName(other) + ' » (' + ((other.works || []).length) + ' œuvre(s)) dans « ' + authorName(keep) + ' » ?\nLa fiche de ' + authorName(other) + ' sera supprimée, celle de ' + authorName(keep) + ' est conservée.')) return;
+      mergeAuthorsPair(keep, other);
+      renderDetail(keepId);
+    }));
+  };
+  q.addEventListener('input', draw);
+  draw();
+}
+
 function renderDetail(id) {
   const a = db.authors.find(x => x.id === id);
   if (!a) return;
@@ -2937,6 +2994,7 @@ function renderDetail(id) {
       '<button class="btn secondary" id="btn-poetry-toggle">' +
         (a.poetryFilter !== 'all' ? '✓ Recueils poétiques uniquement' : '☐ Toutes les œuvres (romans, théâtre… incluse)') +
       '</button>' +
+      '<button class="btn secondary" id="btn-merge"><span class="ic">⧉</span> Fusionner avec un autre auteur…</button>' +
     '</div>' +
     (a.occupations && a.occupations.length
       ? '<div style="margin:12px 0 4px">' + a.occupations.map(o => '<span class="tag purple">' + esc(o) + '</span>').join('') + '</div>'
@@ -2993,6 +3051,11 @@ function renderDetail(id) {
     btn.disabled = true;
     btn.innerHTML = '<span class="spinner"></span> Recalcul des œuvres…';
     enrichAuthor(id).finally(() => renderDetail(id));
+  });
+  $('btn-merge').addEventListener('click', () => {
+    const zone = $('merge-picker');
+    if (zone) { zone.remove(); return; }
+    startMergePicker(id);
   });
   body.querySelectorAll('.works-list li').forEach(li => li.addEventListener('click', () => {
     const a = db.authors.find(x => x.id === id);
