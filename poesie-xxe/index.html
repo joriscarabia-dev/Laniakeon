@@ -140,6 +140,8 @@
   }
   .tag.gold { background: rgba(212,169,78,.18); color: var(--accent); }
   .tag.purple { background: rgba(143,123,216,.18); color: var(--accent2); }
+  .tag.cert { background: rgba(87,199,133,.14); color: var(--ok,#57c785); font-weight: 700; }
+  .wk-cert { color: var(--ok,#57c785); font-size: 11.5px; font-weight: 700; margin-left: 6px; white-space: nowrap; }
 
   .suggestion { border-left: 3px solid var(--accent2); }
   .suggestion .actions { display: flex; gap: 8px; margin-top: 10px; }
@@ -514,7 +516,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v72';
+const APP_VERSION = 'v73';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -959,6 +961,25 @@ function natSortKey(a) {
   return nat && nat.length ? normSearch(nat[0].name) : '\uffff';
 }
 
+function normWorkKey(s) {
+  return String(s || '').toLowerCase().replace(/\u0153/g, 'oe').replace(/\u0152/g, 'oe')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
+}
+const CERT_SRC_LABEL = { bnf: 'BnF', wd: 'Wikidata', ol: 'OpenLibrary', llm: 'IA', gnd: 'GND', idref: 'IdRef' };
+function workCertOf(a, w) {
+  const wc = a && a.workCert;
+  if (!wc) return null;
+  const k = normWorkKey(w);
+  if (wc[k]) return wc[k];
+  const raw = String(w || '').toLowerCase().trim();
+  if (wc[raw]) return wc[raw];
+  return null;
+}
+function authorCertified(a) {
+  return !!(a && a.authorCert && a.authorCert.status === 'certifie');
+}
+
 function renderLibrary() {
   const filter = normSearch($('in-filter').value.trim());
   const langSel = ($('in-lang') || {}).value || 'all';
@@ -1020,6 +1041,7 @@ function renderLibrary() {
           ((nat && nat.length) ? nat.map(n => '<span class="tag gold" title="Nationalit\u00e9 : ' + esc(n.name) + '">' + n.flag + '</span>').join('') : '') +
           (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
+          (authorCertified(a) ? '<span class="tag cert" title="Certifié par le certificateur — ' + esc((a.authorCert || {}).src || '') + '">\u2713 Certifié</span>' : '') +
           (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
         '</div>' +
       '</div>';
@@ -1352,6 +1374,8 @@ function mergeSharedAuthors(parsed) {
       if (!local.birth && raw.birth) local.birth = raw.birth;
       if (!local.death && raw.death) local.death = raw.death;
       if (!local.imageUrl && raw.imageUrl) local.imageUrl = raw.imageUrl;
+      if (raw.workCert && Object.keys(raw.workCert).length) local.workCert = raw.workCert;
+      if (raw.authorCert) local.authorCert = raw.authorCert;
       local.owned = local.owned || [];
       continue;
     }
@@ -3207,6 +3231,10 @@ function renderDetail(id) {
   });
   body.innerHTML =
     '<h3>' + esc(authorName(a)) + '</h3>' +
+    (authorCertified(a)
+      ? '<div style="margin:2px 0 4px"><span class="tag cert">\u2713 Auteur certifi\u00e9' +
+          ((a.authorCert || {}).src ? ' — ' + esc(a.authorCert.src) : '') + '</span></div>'
+      : '') +
     '<div class="dates">' + esc(datesLabel(a)) +
       (a.description ? ' — ' + esc(a.description) : '') + '</div>' +
     (a.imageUrl ? '<img class="detail-photo show" src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : '') +
@@ -3231,13 +3259,15 @@ function renderDetail(id) {
           '<option value="alpha">Tri : A → Z</option>' +
           '<option value="owned">Tri : poss\u00e9d\u00e9es d\u2019abord</option>' +
         '</select></div>' +
-        '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-bottom:8px">Touchez une œuvre pour la marquer « possédée » ✓, ou ✕ pour l\'écarter définitivement.</p>' +
-        '<ul class="works-list">' + works.map(w =>
-          '<li data-w="' + esc(w) + '"' + ((a.owned || []).indexOf(w) >= 0 ? ' class="owned"' : '') + '>' +
-            '<span class="wk-t">' + esc(w) + (years[w] ? ' <span style="color:var(--ink-dim);font-size:12px">· ' + esc(years[w]) + '</span>' : '') + '</span>' +
+        '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-bottom:8px">Touchez une œuvre pour la marquer « possédée » ✓, ou ✕ pour l\'écarter définitivement. <span class="wk-cert">✓ BnF / Wikidata / IA</span> = œuvre certifiée par le certificateur.</p>' +
+        '<ul class="works-list">' + works.map(w => {
+          const cv = workCertOf(a, w);
+          return '<li data-w="' + esc(w) + '"' + ((a.owned || []).indexOf(w) >= 0 ? ' class="owned"' : '') + '>' +
+            '<span class="wk-t">' + esc(w) + (years[w] ? ' <span style="color:var(--ink-dim);font-size:12px">· ' + esc(years[w]) + '</span>' : '') +
+            (cv ? '<span class="wk-cert" title="Certifiée par ' + esc(CERT_SRC_LABEL[cv] || cv) + '">\u2713 ' + esc(CERT_SRC_LABEL[cv] || cv) + '</span>' : '') + '</span>' +
             '<button class="wk-x" data-x="' + esc(w) + '" aria-label="Écarter">✕</button>' +
-          '</li>'
-        ).join('') + '</ul>'
+          '</li>';
+        }).join('') + '</ul>'
       : '<div class="empty">Aucune œuvre répertoriée pour l\'instant.</div>') +
     '<div class="row" style="margin-top:10px">' +
       '<input type="text" id="in-new-work" placeholder="Œuvre manquante ? « Titre, 1946 »" autocomplete="off">' +
