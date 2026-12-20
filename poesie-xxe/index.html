@@ -500,7 +500,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v68';
+const APP_VERSION = 'v69';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -1869,8 +1869,6 @@ function autoSyncEnabled() {
 }
 
 async function autoSyncFromGitHub(verbose) {
-  const su = currentUser();
-  if (su && su.id && su.id !== 'admin') return;
   const c = ghCfg();
   try {
     const headRes = await fetch('https://api.github.com/repos/' + c.repo + '/commits?path=' +
@@ -1969,8 +1967,6 @@ $('btn-refresh-base').addEventListener('click', async () => {
     const dy = e.touches[0].clientY - startY;
     if (dy < THRESHOLD) return;
     armed = false;
-    const su = currentUser();
-    if (su && su.id && su.id !== 'admin') { toast('Mise \u00e0 jour de la base r\u00e9serv\u00e9e au compte administrateur.'); return; }
     busy = true;
     showBar('Mise \u00e0 jour de la base depuis GitHub\u2026');
     autoSyncFromGitHub(true)
@@ -4718,9 +4714,9 @@ function renderUserBadge() {
     const dl = $('btn-download-shared');
     if (dl) dl.style.display = isUser ? '' : 'none';
     const sync = $('btn-sync-gh');
-    if (sync) sync.style.display = isUser ? 'none' : '';
+    if (sync) sync.style.display = '';
     const rb = $('btn-refresh-base');
-    if (rb) rb.style.display = isUser ? 'none' : '';
+    if (rb) rb.style.display = '';
     const disc = $('tab-discover');
     if (disc) {
       disc.style.display = isUser ? 'none' : '';
