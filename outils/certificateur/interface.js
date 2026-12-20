@@ -148,11 +148,19 @@ const state = {
   token: Boolean(process.env.GH_TOKEN),
 };
 
+let APP_VERSION = '1';
+try { APP_VERSION = (fs.readFileSync(path.join(DIR, 'VERSION'), 'utf8') || '').trim() || '1'; } catch (e) {}
+state.version = APP_VERSION;
+
 const MAJ_FILE = path.join(DIR, '.maj.json');
-try { const u = JSON.parse(fs.readFileSync(MAJ_FILE, 'utf8')); if (u && u.at) state.lastUpdate = u; } catch (e) {}
+try { const u = JSON.parse(fs.readFileSync(MAJ_FILE, 'utf8')); if (u && u.at && u.version) state.majInfo = u; } catch (e) {}
+if (!state.majInfo || state.majInfo.version !== APP_VERSION) {
+  state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
+  try { fs.writeFileSync(MAJ_FILE, JSON.stringify(state.majInfo)); } catch (e) {}
+}
 function saveMaj() {
-  if (!state.lastUpdate) return;
-  try { fs.writeFileSync(MAJ_FILE, JSON.stringify(state.lastUpdate)); } catch (e) {}
+  if (!state.majInfo) return;
+  try { fs.writeFileSync(MAJ_FILE, JSON.stringify(state.majInfo)); } catch (e) {}
 }
 
 const GIT_ROOT = path.join(DIR, '..', '..');
@@ -235,7 +243,7 @@ function gitUpdate(cb) {
   let isRepo = false;
   try { isRepo = fs.existsSync(path.join(root, '.git')); } catch (e) {}
   if (!isRepo) {
-    state.lastUpdate = { at: new Date().toISOString(), status: 'ignore' };
+    state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
     saveMaj();
     pushLog('ℹ️ Copie autonome (hors dépôt git) : mise à jour ignorée, lancement direct.');
     broadcast({ type: 'state', state: publicState() });
@@ -248,8 +256,6 @@ function gitUpdate(cb) {
   g.stdout.on('data', d => { out += d.toString(); });
   g.stderr.on('data', d => { out += d.toString(); });
   g.on('error', () => {
-    state.lastUpdate = { at: new Date().toISOString(), status: 'echec' };
-    saveMaj();
     pushLog('⚠️ Git indisponible : mise à jour ignorée, lancement direct.');
     broadcast({ type: 'state', state: publicState() });
     cb();
@@ -258,14 +264,12 @@ function gitUpdate(cb) {
     const lines = out.trim().split(/\r?\n/).filter(Boolean).slice(0, 8);
     for (const l of lines) pushLog('   ' + l);
     if (code === 0) {
-      state.lastUpdate = { at: new Date().toISOString(), status: 'ok', dejaJour: /already up to date|d[ée]j[àa] [àa] jour/i.test(out) };
+      state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
       saveMaj();
       pushLog('✅ Dépôt à jour — lancement du passage.');
       broadcast({ type: 'state', state: publicState() });
       cb();
     } else {
-      state.lastUpdate = { at: new Date().toISOString(), status: 'echec' };
-      saveMaj();
       pushLog('⛔ Mise à jour impossible (code ' + code + ') : conflit local ou réseau indisponible. Réglez le dépôt puis relancez.');
       broadcast({ type: 'state', state: publicState() });
       state.running = false;
@@ -514,19 +518,15 @@ let cur = null;
 let tokManage = false;
 function render(s) {
   cur = s;
-  if (s.lastUpdate) {
-    const u = s.lastUpdate;
-    const d = new Date(u.at);
-    const h = d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR');
-    const m = $('maj');
-    m.style.display = '';
-    if (u.status === 'ok') { m.textContent = (u.dejaJour ? '✅ Dépôt à jour : ' : '✅ Mise à jour : ') + h; m.className = 'badge ok'; }
-    else if (u.status === 'ignore') { m.textContent = 'ℹ️ Copie autonome (hors git) : ' + h; m.className = 'badge'; }
-    else { m.textContent = '⛔ Mise à jour impossible : ' + h; m.className = 'badge warn'; }
+  const m = $('maj');
+  m.style.display = '';
+  const mi = s.majInfo;
+  if (mi && mi.version) {
+    const d = new Date(mi.at);
+    m.textContent = 'V' + mi.version + ' · ' + d.toLocaleDateString('fr-FR');
+    m.className = 'badge ok';
   } else {
-    const m = $('maj');
-    m.style.display = '';
-    m.textContent = '⏳ Mise à jour : pas encore lancée (cliquez « Lancer Certificateur »)';
+    m.textContent = 'V' + (s.version || '?') + ' · —';
     m.className = 'badge';
   }
   $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
