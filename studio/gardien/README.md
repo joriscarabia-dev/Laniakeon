@@ -1,6 +1,6 @@
 # Gardien Laniakeon — worker Mistral Workflows
 
-Agent déployé sur Mistral Studio qui :
+Agent déployé sur Mistral Studio qui surveille le dépôt et publie le journal du certificateur :
 
 1. **Valide et fusionne les pull requests** de `joriscarabia-dev/Laniakeon` (vérifications mécaniques : secrets/jetons dans le diff, fichiers parasites, cohérence des versions `APP_VERSION`/`CACHE`, conflits avec main), publie un commentaire sur la PR, puis **fusionne automatiquement** les PR sans problème détecté. Les PR en brouillon et les PR avec problèmes sont laissées en attente.
 2. **Publie le journal du certificateur** (taille de la base, statuts des auteurs, œuvres certifiées, journal des écartés, date de dernière publication) sur l'issue GitHub **« 📒 Journal Laniakeon »** — le fil de liaison entre Vibe Code et le Gardien.
