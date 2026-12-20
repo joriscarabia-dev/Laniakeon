@@ -584,6 +584,17 @@ const BSTAT = {
 const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', llm: '🤖 LLM' };
 let bOffset = 0;
 let ficheId = null;
+function bindCards() {
+  document.querySelectorAll('.aut-card').forEach(el => el.addEventListener('click', () => doFiche(el.getAttribute('data-id'))));
+}
+function showListeCachee() {
+  if (!doBase.lastHtml) return false;
+  ficheId = null;
+  $('bres').innerHTML = doBase.lastHtml;
+  window.scrollTo(0, doBase.lastY || 0);
+  bindCards();
+  return true;
+}
 function photoHtml(src, cls) {
   if (src) return '<div class="' + cls + '" style="overflow:hidden;display:flex;align-items:center;justify-content:center">' +
     '<img src="' + escHtml(src) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()"></div>';
@@ -623,13 +634,15 @@ async function doBase(off) {
     }).join('');
     $('bres').innerHTML = html;
     window.scrollTo(0, y);
-    document.querySelectorAll('.aut-card').forEach(el => el.addEventListener('click', () => doFiche(el.getAttribute('data-id'))));
+    doBase.lastHtml = html;
+    bindCards();
   } catch (e) {
     $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
   }
 }
 async function doFiche(id) {
   ficheId = id;
+  doBase.lastY = window.scrollY;
   $('bres').innerHTML = '<p style="color:var(--mut)">Fiche…</p>';
   try {
     const d = await (await fetch('/api/author?id=' + encodeURIComponent(id))).json();
@@ -660,7 +673,7 @@ async function doFiche(id) {
         '</ul></div></div>';
     }
     $('bres').innerHTML = h;
-    $('bback').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset); });
+    $('bback').addEventListener('click', () => { if (!showListeCachee()) { doBase.lastSig = null; doBase(bOffset); } });
   } catch (e) {
     $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
     ficheId = null;
