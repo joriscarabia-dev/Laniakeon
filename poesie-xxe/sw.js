@@ -1,7 +1,7 @@
 /* Service worker de l'app « Poètes du XXe siècle ».
    Cache l'interface (app shell) ; les appels Wikipédia/Wikidata passent toujours par le réseau. */
 
-const CACHE = 'poetes-xxe-v70'
+const CACHE = 'poetes-xxe-v71'
 const SHELL = [
   './',
   './index.html',
@@ -12,8 +12,12 @@ const SHELL = [
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE).then(c => c.addAll(SHELL))
   );
+});
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', event => {

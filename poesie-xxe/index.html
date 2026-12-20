@@ -193,6 +193,15 @@
     opacity: 0; pointer-events: none; transition: opacity .25s;
   }
   .toast.show { opacity: 1; }
+  .upd-banner {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 130px); z-index: 201;
+    display: flex; align-items: center; gap: 14px;
+    background: var(--card2); border: 1px solid var(--accent);
+    color: var(--ink); padding: 11px 16px; border-radius: 14px;
+    font-size: 14px; box-shadow: 0 6px 18px rgba(0,0,0,.4);
+    max-width: 92%;
+  }
   .spinner {
     display: inline-block; width: 15px; height: 15px; vertical-align: -2px;
     border: 2px solid rgba(212,169,78,.3); border-top-color: var(--accent);
@@ -488,6 +497,11 @@
 
 <div class="toast" id="toast"></div>
 
+<div class="upd-banner hidden" id="upd-banner">
+  <span>Nouvelle version disponible</span>
+  <button class="btn small" id="upd-install">Installer</button>
+</div>
+
 <nav class="tabs">
   <button class="active" data-tab="library"><span class="ic">✒︎</span>Bibliothèque</button>
   <button data-tab="discover" id="tab-discover"><span class="ic">✦</span>Découvrir<span class="badge hidden" id="tab-badge">0</span></button>
@@ -499,7 +513,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v70';
+const APP_VERSION = 'v71';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -4665,10 +4679,39 @@ function esc(s) {
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   let hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  let updRequested = false;
+  let updSw = null;
+  function showUpdBanner(sw) {
+    updSw = sw || updSw;
+    const b = $('upd-banner');
+    if (b) b.classList.remove('hidden');
+  }
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const check = () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); };
+    check();
+    setInterval(check, 5 * 60 * 1000);
+    reg.addEventListener('updatefound', () => {
+      const sw = reg.installing;
+      if (!sw) return;
+      sw.addEventListener('statechange', () => {
+        if (sw.state === 'installed' && navigator.serviceWorker.controller) showUpdBanner(sw);
+      });
+    });
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdBanner(reg.waiting);
+  }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadController) toast('Nouvelle version installée — fermez puis rouvrez l’app pour l’appliquer.');
+    if (hadController) {
+      if (updRequested) location.reload();
+      else toast('Nouvelle version installée — fermez puis rouvrez l’app pour l’appliquer.');
+    }
     hadController = true;
+  });
+  const b = $('upd-install');
+  if (b) b.addEventListener('click', () => {
+    updRequested = true;
+    $('upd-banner').classList.add('hidden');
+    toast('Installation de la nouvelle version…');
+    if (updSw) updSw.postMessage({ type: 'SKIP_WAITING' });
   });
 }
 
