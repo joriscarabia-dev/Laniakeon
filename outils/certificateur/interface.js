@@ -523,7 +523,7 @@ function render(s) {
   const mi = s.majInfo;
   if (mi && mi.version) {
     const d = new Date(mi.at);
-    m.textContent = 'V' + mi.version + ' · ' + d.toLocaleDateString('fr-FR');
+    m.textContent = 'V' + mi.version + ' · ' + d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     m.className = 'badge ok';
   } else {
     m.textContent = 'V' + (s.version || '?') + ' · —';
