@@ -164,6 +164,112 @@ async function ollamaClassify(base, model, author, titles) {
   return j && j.titres ? j.titres : {};
 }
 
+/* ================= Enrichissement des fiches : photo (P18), dates (P569/P570), description (Wikidata) ================= */
+
+function normalizeImageUrl(u) {
+  let s = String(u || '').trim();
+  if (!s) return null;
+  s = s.replace(/^http:\/\//, 'https://');
+  if (s.indexOf('commons.wikimedia.org/wiki/Special:FilePath/') < 0) return null;
+  if (s.indexOf('?width=') < 0) s += '?width=500';
+  return s;
+}
+
+function yearOf(v) { const m = /(\d{4})/.exec(String(v || '')); return m ? m[1] : null; }
+function rowVal(b, k) { return b[k] ? b[k].value : null; }
+
+async function sparqlRows(query) {
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  return ((data.results || {}).bindings) || [];
+}
+
+function enrichApply(a, row) {
+  const add = { q: 0, p: 0, d: 0, s: 0 };
+  const qid = rowVal(row, 'qid');
+  if (qid && !a.wikidataId) { a.wikidataId = qid; add.q++; }
+  if (!a.imageUrl) {
+    const img = normalizeImageUrl(rowVal(row, 'image'));
+    if (img) { a.imageUrl = img; add.p++; }
+  }
+  if (!a.birth) { const y = yearOf(rowVal(row, 'birth')); if (y) { a.birth = y; add.d++; } }
+  if (!a.death) { const y = yearOf(rowVal(row, 'death')); if (y) { a.death = y; add.d++; } }
+  if (!a.description) { const d = rowVal(row, 'desc'); if (d) { a.description = String(d).slice(0, 300); add.s++; } }
+  return add;
+}
+
+function needsEnrich(a) { return !a.imageUrl || !a.birth || !a.death || !a.description; }
+
+async function enrichAuthors(base, opts) {
+  const authors = base.authors || [];
+  const BATCH = 150;
+  const qidTargets = [], arkTargets = [];
+  const byQid = new Map(), byArk = new Map();
+  for (const a of authors) {
+    if (!needsEnrich(a)) continue;
+    if (a.wikidataId) {
+      const q = String(a.wikidataId).replace(/^.*\b(Q\d+)$/, '$1');
+      if (!byQid.has(q)) byQid.set(q, []);
+      byQid.get(q).push(a);
+      qidTargets.push(q);
+    } else if (a.bnfArk) {
+      const ark = String(a.bnfArk).replace(/[\s-]/g, '').replace(/^cb/i, '');
+      if (!ark) continue;
+      if (!byArk.has(ark)) byArk.set(ark, []);
+      byArk.get(ark).push(a);
+      arkTargets.push(ark);
+    }
+  }
+  const stats = { photos: 0, dates: 0, qids: 0, descs: 0 };
+  const total = qidTargets.length + arkTargets.length;
+  if (!total) { process.stderr.write('Enrichissement : toutes les fiches sont d\u00e9j\u00e0 compl\u00e8tes.\n'); return stats; }
+  process.stderr.write('Enrichissement Wikidata : ' + total + ' fiche(s) \u00e0 compl\u00e9ter (' + qidTargets.length + ' par QID, ' + arkTargets.length + ' par notice BnF)\u2026\n');
+
+  async function applyRows(rows, getAuthors) {
+    for (const row of rows) {
+      for (const a of getAuthors(row)) {
+        const add = enrichApply(a, row);
+        if (add.p) stats.photos++;
+        if (add.d) stats.dates += add.d;
+        if (add.q) stats.qids += add.q;
+        if (add.s) stats.descs += add.s;
+      }
+    }
+  }
+
+  function chunks(arr, n) { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; }
+  let done = 0;
+  for (const ch of chunks(qidTargets, BATCH)) {
+    const q = 'SELECT ?item ?qid ?image ?birth ?death ?desc WHERE { VALUES ?item { ' + ch.map(x => 'wd:' + x).join(' ') +
+      ' } OPTIONAL { ?item wdt:P18 ?image. } OPTIONAL { ?item wdt:P569 ?b. } OPTIONAL { ?item wdt:P570 ?d. }' +
+      ' OPTIONAL { ?item schema:description ?desc. FILTER(LANG(?desc) = "fr") }' +
+      ' BIND(REPLACE(STR(?item), "http://www.wikidata.org/entity/", "") AS ?qid) }';
+    try {
+      await applyRows(await sparqlRows(q), row => {
+        const qq = rowVal(row, 'qid');
+        return (byQid.get(qq) || []);
+      });
+    } catch (e) { process.stderr.write('  Enrichissement : lot QID ignor\u00e9 (' + e.message + ')\n'); }
+    done += ch.length;
+    if (done % (BATCH * 5) === 0) process.stderr.write('  Enrichissement : ' + done + '/' + total + '\u2026\n');
+  }
+  for (const ch of chunks(arkTargets, BATCH)) {
+    const q = 'SELECT ?item ?ark ?qid ?image ?birth ?death ?desc WHERE { VALUES ?ark { ' + ch.map(x => JSON.stringify(x)).join(' ') +
+      ' } ?item wdt:P268 ?ark. OPTIONAL { ?item wdt:P18 ?image. } OPTIONAL { ?item wdt:P569 ?b. } OPTIONAL { ?item wdt:P570 ?d. }' +
+      ' OPTIONAL { ?item schema:description ?desc. FILTER(LANG(?desc) = "fr") }' +
+      ' BIND(REPLACE(STR(?item), "http://www.wikidata.org/entity/", "") AS ?qid) }';
+    try {
+      await applyRows(await sparqlRows(q), row => {
+        const ark = String(rowVal(row, 'ark') || '').replace(/^.*\//, '');
+        return (byArk.get(ark) || []);
+      });
+    } catch (e) { process.stderr.write('  Enrichissement : lot BnF ignor\u00e9 (' + e.message + ')\n'); }
+    done += ch.length;
+    if (done % (BATCH * 5) === 0) process.stderr.write('  Enrichissement : ' + done + '/' + total + '\u2026\n');
+  }
+  process.stderr.write('Enrichissement termin\u00e9 : +' + stats.photos + ' photo(s), +' + stats.dates + ' date(s), +' + stats.qids + ' identifiant(s) Wikidata, +' + stats.descs + ' description(s)\n');
+  return stats;
+}
+
 /* ================= Certification : pur (testable) ================= */
 
 /*
@@ -1249,6 +1355,7 @@ function parseArgs(argv) {
     else if (a === '--dry-run') o.dryRun = true;
     else if (a === '--continu') o.continu = true;
     else if (a === '--decouvrir') o.decouvrir = true;
+    else if (a === '--enrichir') o.enrichir = true;
     else if (a === '--decouvrir-annees') o.decouvrirAnnees = parseInt(argv[++i], 10) || 3;
     else if (a === '--decouvrir-annee') o.decouvrirAnnee = parseInt(argv[++i], 10) || 0;
   }
@@ -1293,6 +1400,10 @@ async function main() {
   } else {
     console.error('Précisez --in <fichier> ou --download. Exemples dans README.md.');
     process.exit(1);
+  }
+  if (opts.enrichir) {
+    const en = await enrichAuthors(base, opts);
+    console.log('Enrichissement : +' + en.photos + ' photo(s), +' + en.dates + ' date(s), +' + en.qids + ' identifiant(s) Wikidata, +' + en.descs + ' description(s)');
   }
   if (opts.reset) {
     const n = resetBase(base);
@@ -1470,4 +1581,4 @@ function editionKey(s) {
 }
 
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich };

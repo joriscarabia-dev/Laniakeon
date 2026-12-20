@@ -327,6 +327,7 @@ function startJob(opts) {
   if (opts.pruneAuthors) args.push('--prune-authors');
   if (opts.reset) args.push('--reset');
   if (opts.decouvrir) args.push('--decouvrir');
+  if (opts.enrichir) args.push('--enrichir');
   if (opts.continu) {
     if (!opts.push) return { error: 'Le mode continu encha\u00eene les passages en publiant \u00e0 chaque fois : cochez aussi \u00ab Publier la base \u00bb.' };
     args.push('--continu');
@@ -349,6 +350,7 @@ function startJob(opts) {
   if (opts.pruneAuthors) optBits.push('auteurs suspects');
   if (opts.reset) optBits.push('re-audit complet');
   if (opts.decouvrir) optBits.push('découverte');
+  if (opts.enrichir) optBits.push('enrichissement');
   if (opts.continu) optBits.push('mode continu');
   if (opts.push) optBits.push('publication');
   jobMeta = { startedAt: Date.now(), opts: optBits.join(', ') };
@@ -509,6 +511,7 @@ const PAGE = `<!doctype html>
       <label><input type="checkbox" id="continu"> <b>Mode continu</b> : enchaîner les passages tout seul jusqu'à traiter toute la base (nécessite « Publier »)</label>
       <label><input type="checkbox" id="reset"> <b>Re-audit complet depuis zéro</b> : effacer tous les verdicts puis rejuger toute la base avec les règles actuelles (long ; œuvres possédées/manuelles et ajouts admin/utilisateurs protégés)</label>
       <label><input type="checkbox" id="decouvrir"> <b>Découvrir de nouveaux auteurs</b> avant le passage (Wikidata, 6 pistes comme l'application ; avance d'un à trois ans par passage, reprise automatique où elle s'est arrêtée)</label>
+      <label><input type="checkbox" id="enrichir"> <b>Compléter les fiches</b> avant le passage : photos, dates, descriptions manquantes via Wikidata (première utilisation : quelques minutes, ensuite quasi instantané)</label>
     </div>
     <div style="margin-top:14px">
       <button id="go">Démarrer</button>
@@ -798,7 +801,7 @@ function saveOpts() {
   try { localStorage.setItem(OPTKEY, JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked,
-    continu: $('continu').checked, reset: $('reset').checked, decouvrir: $('decouvrir').checked
+    continu: $('continu').checked, reset: $('reset').checked, decouvrir: $('decouvrir').checked, enrichir: $('enrichir').checked
   })); } catch (e) {}
 }
 function loadOpts() {
@@ -814,11 +817,12 @@ function loadOpts() {
     $('continu').checked = !!o.continu;
     $('reset').checked = !!o.reset;
     $('decouvrir').checked = !!o.decouvrir;
+    $('enrichir').checked = !!o.enrichir;
     $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
   } catch (e) {}
 }
 loadOpts();
-['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset', 'decouvrir'].forEach((id) => $(id).addEventListener('change', saveOpts));
+['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset', 'decouvrir', 'enrichir'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
   if ($('reset').checked && $('continu').checked) {
     alert('Options incompatibles : « Re-audit complet depuis zéro » effacerait les verdicts au début de CHAQUE passage, et la boucle continue rejugerait indéfiniment les mêmes premiers auteurs.\\n\\nPour un re-audit complet : cochez « Re-audit complet » sans « Mode continu », en un seul passage (videz aussi le nombre max).');
