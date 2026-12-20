@@ -433,6 +433,17 @@
     </div>
 
     <div class="card" style="margin-top:12px">
+      <h2 class="sub" style="margin:0 0 8px">📚 Listes</h2>
+      <div style="font-size:12px;color:var(--ink-dim);font-style:italic;margin-bottom:4px">Choisissez les listes d'auteurs que vous suivez : la synchronisation n'ajoute que les listes cochées. Se désabonner retire les fiches de la liste (vos œuvres possédées et ajouts manuels sont toujours conservés) ; se réabonner les restaure à la prochaine synchronisation.</div>
+      <div style="font-weight:bold;font-size:13.5px;margin:10px 0 4px">Poètes</div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:14.5px;margin:6px 0 4px;user-select:none">
+        <input type="checkbox" id="in-list-pinetes-xxe" style="width:18px;height:18px">
+        XXe siècle
+      </label>
+      <div id="lists-sync-status" style="font-size:12px;color:var(--ink-dim);margin-top:10px"></div>
+    </div>
+
+    <div class="card" style="margin-top:12px">
       <h2 class="sub" style="margin:0 0 8px">🛠 Outils</h2>
       <div class="btn-col" style="margin-top:0">
         <button class="btn secondary" id="btn-sync-gh">⇩ Mettre à jour la base de données (GitHub)</button>
@@ -489,7 +500,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v65';
+const APP_VERSION = 'v66';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -1222,10 +1233,65 @@ $('btn-download-shared').addEventListener('click', async () => {
   }
 });
 
+/* ================= Listes (abonnements) ================= */
+
+const LISTS_CATALOG = [
+  { id: 'poetes-xxe', group: 'Poètes', label: 'XXe siècle', checkbox: 'in-list-pinetes-xxe' }
+];
+const DEFAULT_LISTS = ['poetes-xxe'];
+
+function getSubscriptions() {
+  try {
+    const v = JSON.parse(localStorage.getItem('poesie_xxe_lists') || 'null');
+    if (Array.isArray(v)) return v;
+  } catch (e) { /* stockage indisponible */ }
+  return DEFAULT_LISTS.slice();
+}
+function setSubscriptions(arr) {
+  try { localStorage.setItem('poesie_xxe_lists', JSON.stringify(arr)); } catch (e) { /* stockage plein */ }
+}
+function authorLists(a) {
+  return (Array.isArray(a && a.lists) && a.lists.length) ? a.lists : DEFAULT_LISTS.slice();
+}
+function inSubscribedList(a) {
+  const s = getSubscriptions();
+  return authorLists(a).some(l => s.indexOf(l) >= 0);
+}
+
+/* Retire localement les fiches des listes désabonnées, avec les mêmes protections
+ * que les écartés du certificateur : œuvres possédées, œuvres manuelles, admin, utilisateurs. */
+function applyUnsubscribeRemovals() {
+  const before = db.authors.length;
+  db.authors = db.authors.filter(a => {
+    if (inSubscribedList(a)) return true;
+    if (a.status !== 'library' || (a.owned || []).length || (a.manualWorks || []).length) return true;
+    const ab = String(a.addedBy || '');
+    if (ab === 'admin' || /^u\d+/.test(ab)) return true;
+    return false;
+  });
+  return before - db.authors.length;
+}
+
+function updateListsSyncStatus() {
+  const el = $('lists-sync-status');
+  if (!el) return;
+  let txt = 'Jamais synchronisée avec le dépôt.';
+  try {
+    const upd = localStorage.getItem('poesie_xxe_base_updated');
+    const chk = localStorage.getItem('poesie_xxe_last_check');
+    const parts = [];
+    if (upd) parts.push('base du dépôt du ' + new Date(upd).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }));
+    if (chk) parts.push('dernière vérification ' + new Date(+chk).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }));
+    if (parts.length) txt = parts.join(' · ').replace(/^./, c => c.toUpperCase());
+  } catch (e) { /* dates invalides */ }
+  el.textContent = '⟳ ' + txt;
+}
+
 function mergeSharedAuthors(parsed) {
   const byKey = new Map(db.authors.map(a => [normNameKey(authorName(a)), a]));
   let added = 0, filled = 0;
   for (const raw of parsed.authors) {
+    if (!inSubscribedList(raw)) continue;
     const k = normNameKey(authorName(raw));
     if (!k || tombstones.has(k)) continue;
     const local = byKey.get(k);
@@ -1807,6 +1873,7 @@ async function autoSyncFromGitHub(verbose) {
     if (commitDate) { try { localStorage.setItem('poesie_xxe_base_updated', commitDate); } catch (e) { /* stockage plein */ } }
     if (remoteSha && remoteSha === localStorage.getItem('poesie_xxe_gh_sync_commit')) {
       try { localStorage.setItem('poesie_xxe_last_check', String(Date.now())); } catch (e) { /* stockage plein */ }
+      updateListsSyncStatus();
       if (verbose) toast('La base est déjà à jour.');
       return;
     }
@@ -1821,6 +1888,7 @@ async function autoSyncFromGitHub(verbose) {
     const removed = await applyRemovalsJournal(remoteNames);
     if (remoteSha) localStorage.setItem('poesie_xxe_gh_sync_commit', remoteSha);
     try { localStorage.setItem('poesie_xxe_last_check', String(Date.now())); } catch (e) { /* stockage plein */ }
+    updateListsSyncStatus();
     try { localStorage.removeItem('poesie_xxe_removals_cache'); } catch (e) { /* rien */ }
     if (added > 0 || filled > 0 || removed > 0) {
       save();
@@ -5019,6 +5087,29 @@ async function autoRepairWorks() {
       toast(ka.checked ? 'Écran maintenu allumé pendant les recherches.' : 'Écran laissé libre : il pourra s\u2019éteindre pendant les recherches.', 4000);
     });
   }
+  for (const li of LISTS_CATALOG) {
+    const cb = $(li.checkbox);
+    if (!cb) continue;
+    cb.checked = getSubscriptions().indexOf(li.id) >= 0;
+    cb.addEventListener('change', () => {
+      let subs = getSubscriptions();
+      if (cb.checked) {
+        if (subs.indexOf(li.id) < 0) subs = subs.concat([li.id]);
+        setSubscriptions(subs);
+        toast('Liste « ' + li.label + ' » (' + li.group + ') activée — les fiches reviendront à la prochaine synchronisation.', 4500);
+      } else {
+        subs = subs.filter(l => l !== li.id);
+        setSubscriptions(subs);
+        const removed = applyUnsubscribeRemovals();
+        save();
+        renderLibrary();
+        renderSuggestions();
+        updatePendingBadge();
+        toast(removed ? ('Liste « ' + li.label + ' » désactivée — ' + removed + ' fiche(s) retirée(s) (œuvres possédées et ajouts manuels conservés).') : ('Liste « ' + li.label + ' » désactivée.'), 5000);
+      }
+    });
+  }
+  updateListsSyncStatus();
 })();
 
 /* ================= Explications cachées — appui long sur une carte ================= */
