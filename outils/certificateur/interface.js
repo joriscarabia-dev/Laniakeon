@@ -78,6 +78,11 @@ function normTxt(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+function normWorkKey(s) {
+  return String(s || '').toLowerCase().replace(/\u0153/g, 'oe').replace(/\u0152/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
+}
+
 function authorCountries(a) {
   const qids = ((a.natQids || []).concat(a.natQid ? [a.natQid] : []));
   const out = [];
@@ -993,7 +998,7 @@ const server = http.createServer((req, res) => {
         sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]),
         oeuvres: (a.works || []).length,
         certifiees: Object.keys(cert).length,
-        oeuvresListe: (a.works || []).map(t => ({ t, c: cert[normTxt(t)] || null }))
+        oeuvresListe: (a.works || []).map(t => ({ t, c: cert[normWorkKey(t)] || cert[normTxt(t)] || null }))
       };
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(fiche));
