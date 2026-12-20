@@ -883,7 +883,9 @@ function auditAuthors(authors) {
 
 /*
  * Statut persisté par auteur (a.authorCert), qui fait avancer les passages :
- *  - 'certifie'   : au moins une œuvre certifiée poésie, ou biographie « poète » — validé ;
+ *  - 'certifie'   : au moins une œuvre certifiée poésie — validé ;
+ *  - 'poete'      : poète confirmé par sa biographie/occupations, mais aucune œuvre
+ *                   certifiée — conservé, en attente de certification des œuvres ;
  *  - 'a-verifier' : ajouté par un utilisateur sans preuve — relecture admin, jamais écarté automatiquement ;
  *  - 'ecarte'     : identité non poétique claire (journaliste, musicien, politique…) ET aucune œuvre
  *                   poétique certifiée — retiré seulement avec --prune-authors ;
@@ -893,7 +895,7 @@ function poetProof(a, cert) {
   const nCert = Object.keys(cert || {}).length;
   if (nCert) return { status: 'certifie', src: nCert + ' \u0153uvre(s) certifi\u00e9e(s)' };
   const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
-  if (POET_STRONG_RE.test(txt)) return { status: 'certifie', src: 'biographie po\u00e9tique' };
+  if (POET_STRONG_RE.test(txt)) return { status: 'poete', src: 'po\u00e8te confirm\u00e9 par sa biographie (aucune \u0153uvre certifi\u00e9e)' };
   return null;
 }
 
@@ -1434,6 +1436,17 @@ async function main() {
     const nBadWiki = sanitizeWikiLinks(base);
     if (nBadWiki) process.stderr.write('Nettoyage : ' + nBadWiki + ' lien(s) Wikipédia de liste/portail retiré(s) (bio fausse effacée si besoin — ré-enrichissement au prochain passage).\n');
   }
+  {
+    let mig = 0;
+    for (const a of (base.authors || [])) {
+      if (a.authorCert && a.authorCert.status === 'certifie' && /biographie po\u00e9tique/.test(a.authorCert.src || '')) {
+        a.authorCert.status = 'poete';
+        a.authorCert.src = 'po\u00e8te confirm\u00e9 par sa biographie (aucune \u0153uvre certifi\u00e9e)';
+        mig++;
+      }
+    }
+    if (mig) process.stderr.write('Statuts : ' + mig + ' auteur(s) reclassé(s) « poète (biographie) » — « certifié » signifie désormais au moins une œuvre certifiée.\n');
+  }
   if (opts.enrichir) {
     const en = await enrichAuthors(base, opts);
     console.log('Enrichissement : +' + en.photos + ' photo(s), +' + en.dates + ' date(s), +' + en.qids + ' identifiant(s) Wikidata, +' + en.descs + ' description(s)');
@@ -1540,10 +1553,10 @@ async function main() {
   const removalsPath = opts.out ? opts.out.replace(/\.json$/, '') + '-removals.json' : path.join(__dirname, 'removals.json');
   fs.writeFileSync(removalsPath, JSON.stringify(removals, null, 1));
   console.log('Journal des \u00e9cart\u00e9s : ' + removals.ecartes.length + ' auteur(s) \u00e9cart\u00e9(s), ' + removals.oeuvres.length + ' \u0153uvre(s) retir\u00e9e(s) \u2014 ' + removalsPath);
-  const stCount = { certifie: 0, 'a-verifier': 0, inconnu: 0, ecarte: 0 };
+  const stCount = { certifie: 0, poete: 0, 'a-verifier': 0, inconnu: 0, ecarte: 0 };
   for (const a of (base.authors || [])) { if (a.authorCert && stCount[a.authorCert.status] != null) stCount[a.authorCert.status]++; }
   const summary = 'Auteurs trait\u00e9s ce passage : ' + done + ' — \u0153uvres certifi\u00e9es : +' + totalCertified + ' — retir\u00e9es : -' + totalRemoved + ' — sans verdict (conserv\u00e9es) : ' + totalFlagged + ' — dur\u00e9e : ' + Math.round((Date.now() - t0) / 1000) + ' s';
-  const statusLine = 'Statuts auteurs : ' + stCount.certifie + ' certifi\u00e9(s), ' + stCount['a-verifier'] + ' \u00e0 v\u00e9rifier (ajouts users), ' + stCount.inconnu + ' sans information (conserv\u00e9(s)), ' + stCount.ecarte + ' \u00e9cart\u00e9(s)';
+  const statusLine = 'Statuts auteurs : ' + stCount.certifie + ' certifi\u00e9(s) par leurs \u0153uvres, ' + stCount.poete + ' po\u00e8te(s) confirm\u00e9(s) par biographie (en attente d\u2019\u0153uvres), ' + stCount['a-verifier'] + ' \u00e0 v\u00e9rifier (ajouts users), ' + stCount.inconnu + ' sans information (conserv\u00e9(s)), ' + stCount.ecarte + ' \u00e9cart\u00e9(s)';
   const endLine = '='.repeat(64);
   console.log('\n' + endLine);
   console.log('✔  PASSAGE TERMINÉ');

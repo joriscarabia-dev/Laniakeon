@@ -500,7 +500,8 @@ const PAGE = `<!doctype html>
     <h2>État de la base partagée</h2>
     <div class="stats">
       <div class="stat"><b id="e-rest">—</b><span>auteurs à traiter</span></div>
-      <div class="stat"><b id="e-cert">—</b><span>auteurs certifiés</span></div>
+      <div class="stat"><b id="e-cert">—</b><span>certifiés (œuvres)</span></div>
+      <div class="stat"><b id="e-poe">—</b><span>poètes (biographie)</span></div>
       <div class="stat"><b id="e-eca">—</b><span>auteurs écartés</span></div>
       <div class="stat"><b id="e-inc">—</b><span>sans information</span></div>
       <div class="stat"><b id="e-oev">—</b><span>œuvres sans verdict</span></div>
@@ -572,7 +573,8 @@ const PAGE = `<!doctype html>
         <div style="flex:2"><label>Nom, description…</label><input type="text" id="bq" placeholder="ex. Samain, poétesse, Madagascar…"></div>
         <div><label>Statut</label><select id="bstatut">
           <option value="">Tous</option>
-          <option value="certifie">✅ Certifiés</option>
+          <option value="certifie">✅ Certifiés (œuvres)</option>
+          <option value="poete">✒️ Poètes (biographie)</option>
           <option value="inconnu">❔ Inconnus</option>
           <option value="a-verifier">⚠️ À vérifier</option>
           <option value="sans-info">— Sans information</option>
@@ -633,6 +635,7 @@ async function refreshEtat() {
     if (d.error) return;
     $('e-rest').textContent = d.aTraiter;
     $('e-cert').textContent = d.certifies;
+    $('e-poe').textContent = d.poetes;
     $('e-eca').textContent = d.ecartes;
     $('e-inc').textContent = d.inconnus;
     $('e-oev').textContent = d.sansVerdict;
@@ -655,7 +658,8 @@ function showTab(which) {
 $('tabbtn-main').addEventListener('click', () => showTab('main'));
 $('tabbtn-base').addEventListener('click', () => showTab('base'));
 const BSTAT = {
-  'certifie': ['✅ Certifié', 'ok'],
+  'certifie': ['✅ Certifié (œuvres)', 'ok'],
+  'poete': ['✒️ Poète (biographie)', 'ok'],
   'inconnu': ['❔ Inconnu', ''],
   'a-verifier': ['⚠️ À vérifier', 'warn'],
   'sans-info': ['— Sans information', ''],
@@ -1015,12 +1019,13 @@ const server = http.createServer((req, res) => {
     });
   } else if (u.pathname === '/api/etat') {
     loadBase().then((base) => {
-      let aTraiter = 0, certifies = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0;
+      let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0;
       for (const a of (base.authors || [])) {
         if (a.status !== 'library' || !(a.works || []).length) continue;
         const st = a.authorCert && a.authorCert.status;
         if (!st) aTraiter++;
         else if (st === 'certifie') certifies++;
+        else if (st === 'poete') poetes++;
         else if (st === 'ecarte') ecartes++;
         else if (st === 'inconnu') inconnus++;
         else if (st === 'a-verifier') aVerif++;
@@ -1028,7 +1033,7 @@ const server = http.createServer((req, res) => {
         sansVerdict += Math.max(0, nW - Object.keys(a.workCert || {}).length);
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ aTraiter, certifies, ecartes, inconnus, aVerif, sansVerdict }));
+      res.end(JSON.stringify({ aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
     }).catch((e) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
