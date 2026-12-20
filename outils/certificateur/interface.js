@@ -385,6 +385,7 @@ function startJob(opts) {
         reason: manualStop ? 'manuel' : 'auto',
         code, signal,
         startedAt: meta.startedAt,
+        durationMs: Date.now() - meta.startedAt,
         endedAt: Date.now(),
         opts: meta.opts,
         stats: {
