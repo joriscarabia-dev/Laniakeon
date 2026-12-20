@@ -24,11 +24,15 @@ if errorlevel 1 (
 
 cd /d "%REPO%"
 echo.
-echo  Mise a jour de Laniakeon depuis GitHub...
+echo  1/3  Mise a jour depuis GitHub...
 git fetch origin >nul 2>&1
 git reset --hard origin/main >nul 2>&1
-echo  Mise a jour terminee. Lancement du Certificateur...
-echo  (la fenetre du logiciel va s'ouvrir ; cette console se ferme seule)
 
+echo  2/3  Fermeture de l'instance precedente (si presente)...
+taskkill /IM node.exe /F >nul 2>&1
+timeout /t 1 /nobreak >nul
+
+echo  3/3  Lancement du Certificateur...
+echo  (la fenetre du logiciel va s'ouvrir ; cette console se ferme seule)
 powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList 'outils\certificateur\interface.js' -WorkingDirectory '%REPO%' -WindowStyle Hidden"
 exit
