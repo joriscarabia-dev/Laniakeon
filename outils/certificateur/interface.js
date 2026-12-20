@@ -173,6 +173,17 @@ try { state.codeVersion = null; } catch (e) {}
 
 let child = null;
 const clients = new Set();
+let shutTimer = null;
+
+function maybeShutdown() {
+  if (clients.size > 0 || shutTimer) return;
+  shutTimer = setTimeout(() => {
+    shutTimer = null;
+    if (clients.size > 0) return;
+    if (state.running && child) { try { child.kill(); } catch (e) {} }
+    setTimeout(() => process.exit(0), 800);
+  }, 30000);
+}
 
 function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -362,7 +373,6 @@ const PAGE = `<!doctype html>
     </div>
     <div style="flex:0 0 auto;text-align:right;font-size:13px;color:var(--mut)">
       <span id="maj" class="badge" style="display:none"></span>
-      <div id="codev" style="margin-top:4px"></div>
     </div>
   </div>
 
@@ -519,7 +529,6 @@ function render(s) {
     m.textContent = '⏳ Mise à jour : pas encore lancée (cliquez « Lancer Certificateur »)';
     m.className = 'badge';
   }
-  $('codev').textContent = s.codeVersion ? 'Code : ' + s.codeVersion : '';
   $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
   $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
@@ -617,7 +626,8 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.write('data: ' + JSON.stringify({ type: 'state', state: publicState() }) + '\n\n');
     clients.add(res);
-    req.on('close', () => clients.delete(res));
+    if (shutTimer) { clearTimeout(shutTimer); shutTimer = null; }
+    req.on('close', () => { clients.delete(res); maybeShutdown(); });
   } else if (u.pathname === '/start' && req.method === 'POST') {
     let body = '';
     req.on('data', (d) => { body += d; if (body.length > 1e5) req.destroy(); });
@@ -724,8 +734,8 @@ function openAppWindow(url) {
 
 server.on('error', (e) => {
   if (e && e.code === 'EADDRINUSE') {
-    console.error("L'interface est déjà ouverte (port 8477 occupé) : utilisez la fenêtre existante, ou fermez l'ancien CMD qui la fait tourner, puis relancez.");
-    process.exit(1);
+    try { openAppWindow('http://localhost:' + PORT); } catch (e2) {}
+    process.exit(0);
   }
   throw e;
 });
