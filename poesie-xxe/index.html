@@ -500,7 +500,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v67';
+const APP_VERSION = 'v68';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -1877,6 +1877,8 @@ async function autoSyncFromGitHub(verbose) {
       encodeURIComponent(c.path) + '&per_page=1', { headers: ghHeaders() });
     const heads = headRes.ok ? (await headRes.json()) || [] : [];
     const remoteSha = (heads[0] || {}).sha || null;
+    const msgVersion = ((((heads[0] || {}).commit || {}).message || '').match(/base v(\d+)/i) || [])[1];
+    if (msgVersion) { try { localStorage.setItem('poesie_xxe_base_version', msgVersion); } catch (e) { /* stockage plein */ } }
     const commitDate = (((heads[0] || {}).commit || {}).committer || {}).date || null;
     if (commitDate) { try { localStorage.setItem('poesie_xxe_base_updated', commitDate); } catch (e) { /* stockage plein */ } }
     if (remoteSha && remoteSha === localStorage.getItem('poesie_xxe_gh_sync_commit')) {

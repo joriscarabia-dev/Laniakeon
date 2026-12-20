@@ -764,8 +764,8 @@ function render(s) {
     m.className = 'badge';
   }
   const bv = $('basever');
+  bv.style.display = '';
   if (s.baseVersion) {
-    bv.style.display = '';
     let t = 'Base v' + s.baseVersion;
     if (s.basePublishedAt) {
       const bd = new Date(s.basePublishedAt);
@@ -774,7 +774,8 @@ function render(s) {
     bv.textContent = t;
     bv.className = 'badge ok';
   } else {
-    bv.style.display = 'none';
+    bv.textContent = 'Base v— (numérotée à la prochaine publication)';
+    bv.className = 'badge';
   }
   $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
