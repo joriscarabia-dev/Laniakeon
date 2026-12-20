@@ -760,7 +760,7 @@ const BSTAT = {
   'sans-info': ['— Sans information', ''],
   'ecarte': ['🚫 Écarté', 'warn']
 };
-const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', llm: '🤖 LLM' };
+const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', llm: '🤖 LLM', admin: '✅ Admin' };
 let bOffset = 0;
 let ficheId = null;
 function bindCards() {
