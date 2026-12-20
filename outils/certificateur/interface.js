@@ -840,7 +840,7 @@ async function doFiche(id) {
       ' · ' + d.oeuvres + ' œuvre(s), ' + d.certifiees + ' certifiée(s)</div>';
     if ((d.occupations || []).length) h += '<div style="font-size:13.5px;color:var(--mut);margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
     if (d.description) h += '<div style="font-size:14px;color:var(--mut);margin-top:6px">' + escHtml(d.description) + '</div>';
-    if (d.wikiUrl && !isBadWikiPage(d.wikiUrl)) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
+    if (d.wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
     h += '</div></div>';
     if (d.bio) h += '<div style="margin-top:12px;font-size:14px;color:var(--ink)"><b>Biographie</b><div style="color:var(--mut);margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
     if ((d.oeuvresListe || []).length) {
@@ -1098,7 +1098,7 @@ const server = http.createServer((req, res) => {
         description: a.description || '',
         bio: a.bio || '',
         occupations: a.occupations || [],
-        wikiUrl: a.wikiUrl || null,
+        wikiUrl: (a.wikiUrl && !isBadWikiPage(a.wikiUrl)) ? a.wikiUrl : null,
         statut: (a.authorCert && a.authorCert.status) || 'sans-info',
         statutSrc: (a.authorCert && a.authorCert.src) || '',
         sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]),
