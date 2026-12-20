@@ -237,6 +237,8 @@ function gitUpdate(cb) {
   g.stdout.on('data', d => { out += d.toString(); });
   g.stderr.on('data', d => { out += d.toString(); });
   g.on('error', () => {
+    state.lastUpdate = { at: new Date().toISOString(), status: 'echec' };
+    saveMaj();
     pushLog('⚠️ Git indisponible : mise à jour ignorée, lancement direct.');
     broadcast({ type: 'state', state: publicState() });
     cb();
@@ -512,7 +514,10 @@ function render(s) {
     else if (u.status === 'ignore') { m.textContent = 'ℹ️ Copie autonome (hors git) : ' + h; m.className = 'badge'; }
     else { m.textContent = '⛔ Mise à jour impossible : ' + h; m.className = 'badge warn'; }
   } else {
-    $('maj').style.display = 'none';
+    const m = $('maj');
+    m.style.display = '';
+    m.textContent = '⏳ Mise à jour : pas encore lancée (cliquez « Lancer Certificateur »)';
+    m.className = 'badge';
   }
   $('codev').textContent = s.codeVersion ? 'Code : ' + s.codeVersion : '';
   $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
