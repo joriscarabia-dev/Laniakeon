@@ -516,7 +516,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v73';
+const APP_VERSION = 'v74';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -979,6 +979,12 @@ function workCertOf(a, w) {
 function authorCertified(a) {
   return !!(a && a.authorCert && a.authorCert.status === 'certifie');
 }
+function isBadWikiPage(urlOrTitle) {
+  let t = String(urlOrTitle || '');
+  try { t = decodeURIComponent(t); } catch (e) { /* décodage impossible */ }
+  t = t.replace(/^https?:\/\/[a-z-]+\.wikipedia\.org\/wiki\//i, '').replace(/_/g, ' ').trim();
+  return /^(liste|list[ :]|list of|portail|portal|projet|project|cat[ée]gorie|category|mod[èe]le|template|wikip[ée]dia|wikipedia[ :]|sp[ée]cial|special|aide|help|discussion|talk)[ _:]|^(liste|list of|portail|portal|cat[ée]gorie|category|wikip[ée]dia|sp[ée]cial)\b/i.test(t);
+}
 
 function renderLibrary() {
   const filter = normSearch($('in-filter').value.trim());
@@ -1376,10 +1382,19 @@ function mergeSharedAuthors(parsed) {
       if (!local.imageUrl && raw.imageUrl) local.imageUrl = raw.imageUrl;
       if (raw.workCert && Object.keys(raw.workCert).length) local.workCert = raw.workCert;
       if (raw.authorCert) local.authorCert = raw.authorCert;
+      if (local.wikiUrl && isBadWikiPage(local.wikiUrl)) {
+        delete local.wikiTitle; delete local.wikiUrl;
+        if (local.bio && /^(cette page|voici une liste|cet article (recense|dresse|présente)|ceci est une liste|liste de|list of)/i.test(local.bio)) delete local.bio;
+        filled++;
+      }
+      if (local.wikiTitle && isBadWikiPage(local.wikiTitle)) { delete local.wikiTitle; filled++; }
       local.owned = local.owned || [];
       continue;
     }
     const copy = Object.assign({}, raw, { id: uid(), status: 'library', addedAt: Date.now(), owned: [] });
+    if (copy.wikiUrl && isBadWikiPage(copy.wikiUrl)) { delete copy.wikiTitle; delete copy.wikiUrl; }
+    if (copy.wikiTitle && isBadWikiPage(copy.wikiTitle)) delete copy.wikiTitle;
+    if (copy.bio && /^(cette page|voici une liste|cet article (recense|dresse|présente)|ceci est une liste|liste de|list of)/i.test(copy.bio)) delete copy.bio;
     db.authors.push(copy);
     byKey.set(k, copy);
     added++;
@@ -2842,7 +2857,8 @@ async function recomputeWorks(a, opts) {
   if (!wikiTitle && !stopping()) {
     try {
       const res = await wikiSearch(authorName(a) + ' poète', 'fr');
-      if (res.length) { wikiTitle = res[0].title; lang = 'fr'; }
+      const good = res.filter(r => r.title && !isBadWikiPage(r.title));
+      if (good.length) { wikiTitle = good[0].title; lang = 'fr'; }
     } catch (e) { /* Wikipédia indisponible */ }
   }
   const withTimeout = (pr, ms) => Promise.race([
@@ -3056,7 +3072,8 @@ async function enrichAuthor(id, opts) {
     }
 
     let summary = null, picked = null;
-    for (const r of results.slice(0, 3)) {
+    for (const r of results.slice(0, 5)) {
+      if (isBadWikiPage(r.title)) continue;
       summary = await wikiSummary(r.title, lang);
       if (summary && summary.type === 'standard' && summary.extract) { picked = r; break; }
       summary = null;
@@ -3103,10 +3120,12 @@ async function enrichAuthor(id, opts) {
     }
     if (summary.wikibase_item) facts = await wikidataFactsSafe(summary.wikibase_item);
 
-    a.wikiTitle = summary.titles ? summary.titles.normalized : picked.title;
-    a.wikiUrl = summary.content_urls && summary.content_urls.desktop
-      ? summary.content_urls.desktop.page
-      : 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(picked.title);
+    if (!isBadWikiPage(picked.title)) {
+      a.wikiTitle = summary.titles ? summary.titles.normalized : picked.title;
+      a.wikiUrl = summary.content_urls && summary.content_urls.desktop
+        ? summary.content_urls.desktop.page
+        : 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(picked.title);
+    }
     a.wikidataId = summary.wikibase_item || a.wikidataId || null;
     a.bio = fixBioTypos(summary.extract);
     a.description = summary.description || '';
@@ -3274,7 +3293,7 @@ function renderDetail(id) {
       '<button class="btn secondary" id="btn-add-work" style="flex:0 0 auto">＋</button>' +
     '</div>' +
     '<div class="src-links">' +
-      (a.wikiUrl ? '<a href="' + esc(a.wikiUrl) + '" target="_blank" rel="noopener">Article Wikipédia ↗</a>' : '') +
+      (a.wikiUrl && !isBadWikiPage(a.wikiUrl) ? '<a href="' + esc(a.wikiUrl) + '" target="_blank" rel="noopener">Article Wikipédia ↗</a>' : '') +
       (a.wikidataId ? '<a href="https://www.wikidata.org/wiki/' + esc(a.wikidataId) + '" target="_blank" rel="noopener">Wikidata ↗</a>' : '') +
       (a.bnfArk ? '<a href="https://data.bnf.fr/ark:/12148/' + esc(a.bnfArk) + '" target="_blank" rel="noopener">Notice BnF ↗</a>' : '') +
       (a.viafId ? '<a href="https://viaf.org/viaf/' + esc(a.viafId) + '" target="_blank" rel="noopener">VIAF ↗</a>' : '') +

@@ -83,6 +83,13 @@ function normWorkKey(s) {
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
 }
 
+function isBadWikiPage(urlOrTitle) {
+  let t = String(urlOrTitle || '');
+  try { t = decodeURIComponent(t); } catch (e) { /* décodage impossible */ }
+  t = t.replace(/^https?:\/\/[a-z-]+\.wikipedia\.org\/wiki\//i, '').replace(/_/g, ' ').trim();
+  return /^(liste|list[ :]|list of|portail|portal|projet|project|cat[ée]gorie|category|mod[èe]le|template|wikip[ée]dia|wikipedia[ :]|sp[ée]cial|special|aide|help|discussion|talk)[ _:]|^(liste|list of|portail|portal|cat[ée]gorie|category|wikip[ée]dia|sp[ée]cial)\b/i.test(t);
+}
+
 function authorCountries(a) {
   const qids = ((a.natQids || []).concat(a.natQid ? [a.natQid] : []));
   const out = [];
@@ -734,7 +741,7 @@ async function doFiche(id) {
       ' · ' + d.oeuvres + ' œuvre(s), ' + d.certifiees + ' certifiée(s)</div>';
     if ((d.occupations || []).length) h += '<div style="font-size:13.5px;color:var(--mut);margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
     if (d.description) h += '<div style="font-size:14px;color:var(--mut);margin-top:6px">' + escHtml(d.description) + '</div>';
-    if (d.wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
+    if (d.wikiUrl && !isBadWikiPage(d.wikiUrl)) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
     h += '</div></div>';
     if (d.bio) h += '<div style="margin-top:12px;font-size:14px;color:var(--ink)"><b>Biographie</b><div style="color:var(--mut);margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
     if ((d.oeuvresListe || []).length) {
