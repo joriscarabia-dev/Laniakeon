@@ -7,6 +7,7 @@
  */
 'use strict';
 const http = require('http');
+const https = require('https');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -321,8 +322,101 @@ function gitUpdate(cb) {
   });
 }
 
+/* ================= Mise à jour automatique : télécharge la nouvelle version et se relance ================= */
+
+const RESTART_MARKER = path.join(DIR, 'reprise-auto.json');
+let lastRunOpts = null;
+let updating = false;
+let updateCheckTimer = null;
+function localCertVersion() {
+  try { return fs.readFileSync(path.join(DIR, 'VERSION'), 'utf8').trim(); } catch (e) { return ''; }
+}
+function checkRemoteCertVersion(cb) {
+  const req = https.get('https://raw.githubusercontent.com/joriscarabia-dev/Laniakeon/main/outils/certificateur/VERSION', (res) => {
+    let s = '';
+    res.on('data', d => { s += d; });
+    res.on('end', () => cb(null, s.trim()));
+  });
+  req.on('error', (e) => cb(e));
+  req.setTimeout(10000, () => req.destroy(new Error('d\u00e9lai d\u00e9pass\u00e9')));
+}
+function selfUpdateAndRestart(resumeOpts) {
+  if (updating || state.running) return;
+  updating = true;
+  if (updateCheckTimer) { clearTimeout(updateCheckTimer); updateCheckTimer = null; }
+  pushLog('\ud83d\udd04 Nouvelle version du certificateur disponible \u2014 mise \u00e0 jour et relancement\u2026');
+  broadcast({ type: 'state', state: publicState() });
+  const basePath = path.join(DIR, 'base.json');
+  const backup = path.join(DIR, 'base.json.sauvegarde-maj');
+  try { fs.copyFileSync(basePath, backup); } catch (e) { /* pas encore de base */ }
+  const step = (args, cb) => {
+    const g = spawn('git', args, { windowsHide: true });
+    g.on('error', () => cb(new Error('git indisponible')));
+    g.on('exit', (code) => cb(code === 0 ? null : new Error('git ' + args.join(' ') + ' \u2192 code ' + code)));
+  };
+  step(['-C', GIT_ROOT, 'fetch', 'origin'], (e1) => {
+    if (e1) { pushLog('\u26a0\ufe0f Mise \u00e0 jour annul\u00e9e : ' + e1.message); updating = false; scheduleUpdateCheck(300000); return; }
+    step(['-C', GIT_ROOT, 'reset', '--hard', 'origin/main'], (e2) => {
+      if (e2) { pushLog('\u26a0\ufe0f Mise \u00e0 jour annul\u00e9e : ' + e2.message); updating = false; scheduleUpdateCheck(300000); return; }
+      try {
+        const localBase = JSON.parse(fs.readFileSync(backup, 'utf8'));
+        const newBase = JSON.parse(fs.readFileSync(basePath, 'utf8'));
+        if ((localBase.baseVersion || 0) > (newBase.baseVersion || 0)) {
+          fs.copyFileSync(backup, basePath);
+          pushLog('   Progr\u00e8s locaux conserv\u00e9s (base v' + localBase.baseVersion + ', plus r\u00e9cente que la v' + newBase.baseVersion + ' publi\u00e9e) \u2014 ils seront publi\u00e9s au prochain passage.');
+        } else {
+          try { fs.unlinkSync(backup); } catch (e) {}
+        }
+      } catch (e) { /* base absente ou illisible : rien \u00e0 restaurer */ }
+      if (resumeOpts) {
+        try { fs.writeFileSync(RESTART_MARKER, JSON.stringify({ resume: true, opts: resumeOpts })); } catch (e) {}
+      }
+      state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
+      saveMaj();
+      pushLog('\u2705 Mise \u00e0 jour install\u00e9e (V' + localCertVersion() + ') \u2014 relancement du certificateur\u2026');
+      broadcast({ type: 'state', state: publicState() });
+      try { server.close(() => {}); } catch (e) {}
+      setTimeout(() => {
+        try {
+          spawn(process.execPath, [path.join(DIR, 'interface.js')], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+        } catch (e) {}
+        setTimeout(() => process.exit(0), 800);
+      }, 500);
+    });
+  });
+}
+function scheduleUpdateCheck(delay) {
+  if (updateCheckTimer) clearTimeout(updateCheckTimer);
+  updateCheckTimer = setTimeout(() => {
+    updateCheckTimer = null;
+    if (updating || state.running) { scheduleUpdateCheck(120000); return; }
+    checkRemoteCertVersion((err, remote) => {
+      const local = localCertVersion();
+      if (!err && remote && local && parseInt(remote, 10) > parseInt(local, 10)) {
+        selfUpdateAndRestart(lastRunOpts);
+      } else {
+        scheduleUpdateCheck(300000);
+      }
+    });
+  }, delay);
+}
+scheduleUpdateCheck(60000);
+try {
+  const m = JSON.parse(fs.readFileSync(RESTART_MARKER, 'utf8'));
+  try { fs.unlinkSync(RESTART_MARKER); } catch (e) {}
+  if (m && m.resume && m.opts) {
+    lastRunOpts = m.opts;
+    pushLog('\ud83d\udd01 Reprise automatique du passage apr\u00e8s mise \u00e0 jour\u2026');
+    setTimeout(() => {
+      const r = startJob(m.opts);
+      if (r && r.error) pushLog('\u26a0\ufe0f Reprise automatique impossible : ' + r.error);
+    }, 4000);
+  }
+} catch (e) { /* aucune reprise en attente */ }
+
 function startJob(opts) {
   if (state.running) return { error: 'Un passage est déjà en cours.' };
+  lastRunOpts = opts;
   let args;
   if (opts.reprise) {
     if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans le champ « Jeton GitHub » en haut de la page, puis relancez.' };
@@ -387,6 +481,7 @@ function startJob(opts) {
       state.exitCode = code;
       child = null;
       broadcast({ type: 'state', state: publicState() });
+      scheduleUpdateCheck(20000);
       const snap = state.log.slice();
       const meta = jobMeta || { startedAt: Date.now(), opts: '' };
       pushLog('\ud83d\udce4 Envoi du journal à l\'agent…');
