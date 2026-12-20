@@ -94,6 +94,7 @@ function authorCentury(a) {
 function searchBase(base, params) {
   const q = normTxt(params.get('q') || '');
   const pays = params.get('pays') || '';
+  const statut = params.get('statut') || '';
   const siecle = parseInt(params.get('siecle') || '0', 10);
   const offset = Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
   const PAGE = 50;
@@ -104,6 +105,8 @@ function searchBase(base, params) {
     const cs = authorCountries(a);
     for (const c of cs) countries.set(c.q, c);
     if (pays && !cs.some(c => c.q === pays)) continue;
+    const ast = (a.authorCert && a.authorCert.status) || 'sans-info';
+    if (statut && ast !== statut) continue;
     if (siecle && authorCentury(a) !== siecle) continue;
     if (q) {
       const hay = normTxt([a.fullName, a.first, a.last, a.description].filter(Boolean).join(' '));
@@ -125,7 +128,10 @@ function searchBase(base, params) {
       oeuvres: (a.works || []).length,
       certifiees: Object.keys(a.workCert || {}).length,
       bio: Boolean(a.bio),
-      sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]).length
+      sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]).length,
+      statut: (a.authorCert && a.authorCert.status) || 'sans-info',
+      statutSrc: (a.authorCert && a.authorCert.src) || '',
+      oeuvresListe: (a.works || []).slice(0, 80).map(t => ({ t, c: (a.workCert || {})[normTxt(t)] || null }))
     })),
     pays: Array.from(countries.values()).sort((x, y) => x.name.localeCompare(y.name, 'fr')),
     siecles: Array.from(new Set((base.authors || []).map(authorCentury).filter(Boolean))).sort((x, y) => x - y)
@@ -367,6 +373,9 @@ const PAGE = `<!doctype html>
   .pct { font-size:13px; color:var(--mut); margin-top:4px; }
   pre { background:#26241f; color:#e8e2d4; padding:14px; border-radius:8px; height:320px; overflow:auto; font:13px/1.45 Consolas, monospace; white-space:pre-wrap; }
   .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; }
+  .tabs { display:flex; gap:8px; margin:14px 0 4px; }
+  .tab { padding:8px 16px; border-radius:99px; border:1px solid #d8d2c2; background:#fff; cursor:pointer; font-size:14.5px; }
+  .tab.active { background:var(--acc); color:#fff; border-color:var(--acc); }
   .ok { background:#e3f2e8; color:var(--ok); } .warn { background:#faeeda; color:var(--warn); }
   a { color:var(--acc); }
 </style></head><body><div class="wrap">
@@ -379,6 +388,12 @@ const PAGE = `<!doctype html>
       <span id="maj" class="badge" style="display:none"></span>
     </div>
   </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tabbtn-main">📋 Certificateur</button>
+    <button class="tab" id="tabbtn-base">📚 Base des poètes</button>
+  </div>
+  <div id="tab-main">
 
   <div class="card">
     <h2>Jetons &amp; état</h2>
@@ -460,6 +475,30 @@ const PAGE = `<!doctype html>
     <pre id="log"></pre>
     <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">Chaque décision est affichée en direct dans le journal ci-dessus, œuvre par œuvre, avec sa source.</p>
   </div>
+  </div>
+
+  <div id="tab-base" style="display:none">
+    <div class="card">
+      <h2>Base des poètes — consultation en direct</h2>
+      <p style="margin:0 0 12px;font-size:13.5px;color:var(--mut)">La base publiée sur GitHub, au format de l'application : fiches auteurs, statuts de certification, œuvres et leurs sources.</p>
+      <div class="row">
+        <div style="flex:2"><label>Nom, description…</label><input type="text" id="bq" placeholder="ex. Samain, poétesse, Madagascar…"></div>
+        <div><label>Statut</label><select id="bstatut">
+          <option value="">Tous</option>
+          <option value="certifie">✅ Certifiés</option>
+          <option value="inconnu">❔ Inconnus</option>
+          <option value="a-verifier">⚠️ À vérifier</option>
+          <option value="sans-info">— Sans information</option>
+          <option value="ecarte">🚫 Écartés</option>
+        </select></div>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <button id="bbtn">Afficher</button>
+        <button class="secondary" id="brefresh">Actualiser depuis GitHub</button>
+      </div>
+      <div id="bres" style="margin-top:14px"></div>
+    </div>
+  </div>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -514,6 +553,73 @@ async function refreshEtat() {
 }
 refreshEtat(); setInterval(refreshEtat, 30000);
 $('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(0); });
+
+/* ===== Onglet Base des poètes ===== */
+function showTab(which) {
+  const main = which === 'main';
+  $('tab-main').style.display = main ? '' : 'none';
+  $('tab-base').style.display = main ? 'none' : '';
+  $('tabbtn-main').className = 'tab' + (main ? ' active' : '');
+  $('tabbtn-base').className = 'tab' + (main ? '' : ' active');
+  if (!main && !$('bres').innerHTML) doBase(0);
+}
+$('tabbtn-main').addEventListener('click', () => showTab('main'));
+$('tabbtn-base').addEventListener('click', () => showTab('base'));
+const BSTAT = {
+  'certifie': ['✅ Certifié', 'ok'],
+  'inconnu': ['❔ Inconnu', ''],
+  'a-verifier': ['⚠️ À vérifier', 'warn'],
+  'sans-info': ['— Sans information', ''],
+  'ecarte': ['🚫 Écarté', 'warn']
+};
+const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', llm: '🤖 LLM' };
+let bOffset = 0;
+async function doBase(off, refresh) {
+  bOffset = off || 0;
+  $('bres').innerHTML = '<p style="color:var(--mut)">' + (refresh ? 'Actualisation depuis GitHub…' : 'Chargement…') + '</p>';
+  try {
+    const u = new URL('/api/search', location);
+    u.searchParams.set('q', $('bq').value);
+    u.searchParams.set('statut', $('bstatut').value);
+    u.searchParams.set('offset', bOffset);
+    if (refresh) u.searchParams.set('refresh', '1');
+    const d = await (await fetch(u)).json();
+    if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
+    let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s)</p>';
+    html += d.page.map(a => {
+      const bl = BSTAT[a.statut] || BSTAT['sans-info'];
+      let h = '<div style="padding:10px 0;border-bottom:1px solid #eee7d8">';
+      h += '<div><b style="font-size:16px">' + escHtml(a.nom) + '</b>' + (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') +
+        ' <span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:6px">' + bl[0] + '</span></div>';
+      h += '<div style="font-size:13px;color:var(--mut)">' +
+        (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') +
+        (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') +
+        ' · ' + a.oeuvres + ' œuvre(s), ' + a.certifiees + ' certifiée(s) · ' + a.sources + ' source(s) officielle(s)</div>';
+      if (a.statutSrc) h += '<div style="font-size:12.5px;color:var(--mut)">' + escHtml(a.statutSrc) + '</div>';
+      if (a.description) h += '<div style="font-size:14px;color:var(--mut)">' + escHtml(a.description) + '</div>';
+      if ((a.oeuvresListe || []).length) {
+        h += '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13.5px;color:var(--acc)">Voir les ' + a.oeuvresListe.length + ' œuvre(s)</summary>' +
+          '<ul style="margin:6px 0 0;padding-left:18px;font-size:13.5px">' +
+          a.oeuvresListe.map(w => '<li>' + escHtml(w.t) +
+            (w.c ? ' <span style="color:var(--mut)">(' + (WCERT[w.c] || w.c) + ')</span>'
+                 : ' <span style="color:var(--mut)">(❓ non vérifiée)</span>') + '</li>').join('') +
+          '</ul></details>';
+      }
+      return h + '</div>';
+    }).join('');
+    if (bOffset + d.page.length < d.total) {
+      html += '<p><button class="secondary" id="bmore">Suivant (déjà affichés : ' + (bOffset + d.page.length) + ')</button></p>';
+    }
+    $('bres').innerHTML = html;
+    const more = $('bmore');
+    if (more) more.addEventListener('click', () => doBase(bOffset + 50));
+  } catch (e) {
+    $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
+  }
+}
+$('bbtn').addEventListener('click', () => doBase(0));
+$('brefresh').addEventListener('click', () => doBase(0, true));
+$('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0); });
 let cur = null;
 let tokManage = false;
 function render(s) {
@@ -672,9 +778,13 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
   } else if (u.pathname === '/api/search') {
+    if (u.searchParams.get('refresh') === '1') baseCache = null;
     loadBase().then((base) => {
+      let payload;
+      try { payload = JSON.stringify(searchBase(base, u.searchParams)); }
+      catch (se) { console.error('Erreur searchBase:', se.stack || se.message); payload = JSON.stringify({ error: 'Erreur interne : ' + se.message }); }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify(searchBase(base, u.searchParams)));
+      res.end(payload);
     }).catch((e) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
