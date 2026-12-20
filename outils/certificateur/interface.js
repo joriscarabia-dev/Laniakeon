@@ -214,6 +214,7 @@ function startJob(opts) {
   }
   if (opts.pruneAuthors) args.push('--prune-authors');
   if (opts.reset) args.push('--reset');
+  if (opts.decouvrir) args.push('--decouvrir');
   if (opts.continu) {
     if (!opts.push) return { error: 'Le mode continu encha\u00eene les passages en publiant \u00e0 chaque fois : cochez aussi \u00ab Publier la base \u00bb.' };
     args.push('--continu');
@@ -331,6 +332,7 @@ const PAGE = `<!doctype html>
       <label><input type="checkbox" id="pruneAuthors"> Retirer aussi les auteurs suspects non poétiques (œuvres possédées ou manuelles toujours protégées)</label>
       <label><input type="checkbox" id="continu"> <b>Mode continu</b> : enchaîner les passages tout seul jusqu'à traiter toute la base (nécessite « Publier »)</label>
       <label><input type="checkbox" id="reset"> <b>Re-audit complet depuis zéro</b> : effacer tous les verdicts puis rejuger toute la base avec les règles actuelles (long ; œuvres possédées/manuelles et ajouts admin/utilisateurs protégés)</label>
+      <label><input type="checkbox" id="decouvrir"> <b>Découvrir de nouveaux auteurs</b> avant le passage (Wikidata, 6 pistes comme l'application ; avance d'un à trois ans par passage, reprise automatique où elle s'est arrêtée)</label>
     </div>
     <div style="margin-top:14px">
       <button id="go">Démarrer</button>
@@ -449,7 +451,7 @@ function saveOpts() {
   try { localStorage.setItem(OPTKEY, JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked,
-    continu: $('continu').checked, reset: $('reset').checked
+    continu: $('continu').checked, reset: $('reset').checked, decouvrir: $('decouvrir').checked
   })); } catch (e) {}
 }
 function loadOpts() {
@@ -464,11 +466,12 @@ function loadOpts() {
     $('pruneAuthors').checked = !!o.pruneAuthors;
     $('continu').checked = !!o.continu;
     $('reset').checked = !!o.reset;
+    $('decouvrir').checked = !!o.decouvrir;
     $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
   } catch (e) {}
 }
 loadOpts();
-['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset'].forEach((id) => $(id).addEventListener('change', saveOpts));
+['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset', 'decouvrir'].forEach((id) => $(id).addEventListener('change', saveOpts));
 $('go').addEventListener('click', () => {
   if ($('reset').checked && $('continu').checked) {
     alert('Options incompatibles : « Re-audit complet depuis zéro » effacerait les verdicts au début de CHAQUE passage, et la boucle continue rejugerait indéfiniment les mêmes premiers auteurs.\\n\\nPour un re-audit complet : cochez « Re-audit complet » sans « Mode continu », en un seul passage (videz aussi le nombre max).');
@@ -478,7 +481,7 @@ $('go').addEventListener('click', () => {
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
     ollama: $('ollama').checked, ollamaUrl: 'http://localhost:11434', model: $('model').value,
-    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked
+    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked, decouvrir: $('decouvrir').checked
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
 });
 $('reprise').addEventListener('click', () => {
