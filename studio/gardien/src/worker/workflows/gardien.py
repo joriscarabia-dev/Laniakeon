@@ -141,6 +141,9 @@ async def run_checks(pr_number: int) -> dict:
 def review_body(checks: dict) -> str:
     if checks["ok"]:
         lines = ["🤖 **Gardien Laniakeon — vérifications mécaniques : ✅ rien à signaler.**", ""]
+        if not checks.get("draft"):
+            lines.append("⚡ **Fusion automatique** : cette PR est fusionnée dans main par le Gardien, sans intervention humaine.")
+            lines.append("")
     else:
         lines = ["🤖 **Gardien Laniakeon — vérifications mécaniques : ⚠️ problèmes détectés.**", ""]
         for f in checks["findings"]:
@@ -148,7 +151,7 @@ def review_body(checks: dict) -> str:
         lines.append("")
     lines.append("Fichiers touchés : " + (", ".join("`" + n + "`" for n in checks["files"][:15]) or "aucun"))
     lines.append("")
-    lines.append("_Vérifications : secrets/jetons dans le diff, fichiers parasites, cohérence des versions APP_VERSION/CACHE, conflits avec main. La fusion reste humaine._")
+    lines.append("_Vérifications : secrets/jetons dans le diff, fichiers parasites, cohérence des versions APP_VERSION/CACHE, conflits avec main._")
     return "\n".join(lines)
 
 
@@ -159,13 +162,27 @@ async def valider_pr_impl(pr_number: int) -> dict:
     checks = await run_checks(pr_number)
     token = gh_token()
     event = "COMMENT"
+    merge_status = "non tentée (brouillon)" if checks["draft"] else "non tentée (problèmes détectés)"
     async with httpx.AsyncClient(timeout=60) as client:
         await client.post(
             f"{API}/repos/{REPO}/pulls/{pr_number}/reviews",
             headers=gh_headers(token),
             json={"event": event, "body": review_body(checks)},
         )
+        if checks["ok"] and not checks["draft"]:
+            merge_res = await client.put(
+                f"{API}/repos/{REPO}/pulls/{pr_number}/merge",
+                headers=gh_headers(token),
+                json={"merge_method": "merge"},
+            )
+            if merge_res.status_code == 200:
+                merge_status = "fusionnée ✅"
+            elif merge_res.status_code in (405, 409):
+                merge_status = "en attente (PR non fusionnable pour le moment)"
+            else:
+                merge_res.raise_for_status()
     checks["review"] = event
+    checks["merge"] = merge_status
     return checks
 
 

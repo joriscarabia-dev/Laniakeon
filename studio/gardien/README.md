@@ -2,7 +2,7 @@
 
 Agent déployé sur Mistral Studio qui :
 
-1. **Valide les pull requests** de `joriscarabia-dev/Laniakeon` (vérifications mécaniques : secrets/jetons dans le diff, fichiers parasites, cohérence des versions `APP_VERSION`/`CACHE`, conflits avec main) et publie un commentaire sur la PR. **Il ne fusionne jamais** : la fusion reste humaine.
+1. **Valide et fusionne les pull requests** de `joriscarabia-dev/Laniakeon` (vérifications mécaniques : secrets/jetons dans le diff, fichiers parasites, cohérence des versions `APP_VERSION`/`CACHE`, conflits avec main), publie un commentaire sur la PR, puis **fusionne automatiquement** les PR sans problème détecté. Les PR en brouillon et les PR avec problèmes sont laissées en attente.
 2. **Publie le journal du certificateur** (taille de la base, statuts des auteurs, œuvres certifiées, journal des écartés, date de dernière publication) sur l'issue GitHub **« 📒 Journal Laniakeon »** — le fil de liaison entre Vibe Code et le Gardien.
 
 ## Déclencheurs
@@ -18,7 +18,7 @@ Agent déployé sur Mistral Studio qui :
 
 Créer dans Studio (Espace de travail → Secrets) :
 
-- **`laniakeon_gh_token`** — un *fine-grained* PAT GitHub limité au dépôt `joriscarabia-dev/Laniakeon`, permissions **Pull requests : Read and write** et **Contents : Read-only** (l'écriture se limite aux reviews et commentaires d'issues).
+- **`laniakeon_gh_token`** — un *fine-grained* PAT GitHub limité au dépôt `joriscarabia-dev/Laniakeon`, permissions **Pull requests : Read and write**, **Issues : Read and write** et **Contents : Read and write** (reviews, commentaires d'issues, et fusion automatique des PR).
 
 Le worker lit aussi `LANIAKEON_GH_TOKEN` / `GARDIEN_GH_TOKEN` en secours.
 
