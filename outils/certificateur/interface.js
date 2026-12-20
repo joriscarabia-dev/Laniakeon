@@ -119,6 +119,7 @@ function searchBase(base, params) {
     total: hits.length,
     offset,
     page: hits.slice(offset, offset + PAGE).map(a => ({
+      id: a.id,
       nom: [a.first, a.last].filter(Boolean).join(' ') || a.fullName,
       naissance: a.birth || null, deces: a.death || null,
       siecle: toRoman(authorCentury(a) || 0),
@@ -127,10 +128,10 @@ function searchBase(base, params) {
       oeuvres: (a.works || []).length,
       certifiees: Object.keys(a.workCert || {}).length,
       bio: Boolean(a.bio),
+      photo: a.imageUrl || null,
       sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]).length,
       statut: (a.authorCert && a.authorCert.status) || 'sans-info',
-      statutSrc: (a.authorCert && a.authorCert.src) || '',
-      oeuvresListe: (a.works || []).slice(0, 80).map(t => ({ t, c: (a.workCert || {})[normTxt(t)] || null }))
+      statutSrc: (a.authorCert && a.authorCert.src) || ''
     })),
     pays: Array.from(countries.values()).sort((x, y) => x.name.localeCompare(y.name, 'fr')),
     siecles: Array.from(new Set((base.authors || []).map(authorCentury).filter(Boolean))).sort((x, y) => x - y)
@@ -371,7 +372,13 @@ const PAGE = `<!doctype html>
   .bar i { display:block; height:100%; background:var(--acc); width:0%; transition:width .5s; }
   .pct { font-size:13px; color:var(--mut); margin-top:4px; }
   pre { background:#26241f; color:#e8e2d4; padding:14px; border-radius:8px; height:320px; overflow:auto; font:13px/1.45 Consolas, monospace; white-space:pre-wrap; }
-  .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; color:var(--ink); }
+  .aut-card { display:flex; gap:12px; padding:10px 8px; border-bottom:1px solid #eee7d8; cursor:pointer; align-items:flex-start; border-radius:8px; }
+  .aut-card:hover { background:#faf7f0; }
+  .aut-photo { width:56px; height:56px; border-radius:8px; object-fit:cover; background:#e4ded2; flex:0 0 auto; }
+  .fiche-photo { width:160px; max-width:40vw; border-radius:10px; object-fit:cover; background:#e4ded2; flex:0 0 auto; }
+  .works-box { max-height:340px; overflow-y:auto; border:1px solid #e4ded2; border-radius:8px; padding:6px 12px; background:#faf7f0; }
+  .works-box li { margin:4px 0; }
   .tabs { display:flex; gap:8px; margin:14px 0 4px; }
   .tab { padding:8px 16px; border-radius:99px; border:1px solid #d8d2c2; background:#fff; cursor:pointer; font-size:14.5px; }
   .tab.active { background:var(--acc); color:#fff; border-color:var(--acc); }
@@ -575,8 +582,14 @@ const BSTAT = {
 };
 const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', llm: '🤖 LLM' };
 let bOffset = 0;
+let ficheId = null;
+function photoHtml(src, cls) {
+  if (src) return '<img class="' + cls + '" src="' + escHtml(src) + '" loading="lazy" onerror="this.outerHTML=\'<div class=&quot;' + cls + '&quot; style=&quot;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px&quot;>👤</div>\'">';
+  return '<div class="' + cls + '" style="display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px">👤</div>';
+}
 async function doBase(off) {
   bOffset = off || 0;
+  ficheId = null;
   $('bres').innerHTML = '<p style="color:var(--mut)">Lecture de la base locale…</p>';
   try {
     const u = new URL('/api/search', location);
@@ -585,27 +598,21 @@ async function doBase(off) {
     u.searchParams.set('offset', bOffset);
     const d = await (await fetch(u)).json();
     if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
-    let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s) — base locale du PC</p>';
+    let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s) — base du PC · cliquez sur un auteur pour sa fiche</p>';
     html += d.page.map(a => {
       const bl = BSTAT[a.statut] || BSTAT['sans-info'];
-      let h = '<div style="padding:10px 0;border-bottom:1px solid #eee7d8">';
-      h += '<div><b style="font-size:16px">' + escHtml(a.nom) + '</b>' + (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') +
-        ' <span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:6px">' + bl[0] + '</span></div>';
-      h += '<div style="font-size:13px;color:var(--mut)">' +
+      let h = '<div class="aut-card" data-id="' + escHtml(a.id) + '">' +
+        photoHtml(a.photo, 'aut-photo') +
+        '<div style="flex:1;min-width:0">' +
+        '<div><b style="color:var(--ink);font-size:16px">' + escHtml(a.nom) + '</b>' + (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') +
+        ' <span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:6px">' + bl[0] + '</span></div>' +
+        '<div style="font-size:13px;color:var(--mut)">' +
         (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') +
         (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') +
-        ' · ' + a.oeuvres + ' œuvre(s), ' + a.certifiees + ' certifiée(s) · ' + a.sources + ' source(s) officielle(s)</div>';
-      if (a.statutSrc) h += '<div style="font-size:12.5px;color:var(--mut)">' + escHtml(a.statutSrc) + '</div>';
-      if (a.description) h += '<div style="font-size:14px;color:var(--mut)">' + escHtml(a.description) + '</div>';
-      if ((a.oeuvresListe || []).length) {
-        h += '<details style="margin-top:6px"><summary style="cursor:pointer;font-size:13.5px;color:var(--acc)">Voir les ' + a.oeuvresListe.length + ' œuvre(s)</summary>' +
-          '<ul style="margin:6px 0 0;padding-left:18px;font-size:13.5px">' +
-          a.oeuvresListe.map(w => '<li>' + escHtml(w.t) +
-            (w.c ? ' <span style="color:var(--mut)">(' + (WCERT[w.c] || w.c) + ')</span>'
-                 : ' <span style="color:var(--mut)">(❓ non vérifiée)</span>') + '</li>').join('') +
-          '</ul></details>';
-      }
-      return h + '</div>';
+        ' · ' + a.oeuvres + ' œuvre(s), ' + a.certifiees + ' certifiée(s)</div>' +
+        (a.description ? '<div style="font-size:14px;color:var(--mut)">' + escHtml(a.description) + '</div>' : '') +
+        '</div></div>';
+      return h;
     }).join('');
     if (bOffset + d.page.length < d.total) {
       html += '<p><button class="secondary" id="bmore">Suivant (déjà affichés : ' + (bOffset + d.page.length) + ')</button></p>';
@@ -613,14 +620,53 @@ async function doBase(off) {
     $('bres').innerHTML = html;
     const more = $('bmore');
     if (more) more.addEventListener('click', () => doBase(bOffset + 50));
+    document.querySelectorAll('.aut-card').forEach(el => el.addEventListener('click', () => doFiche(el.getAttribute('data-id'))));
   } catch (e) {
     $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
+  }
+}
+async function doFiche(id) {
+  ficheId = id;
+  $('bres').innerHTML = '<p style="color:var(--mut)">Fiche…</p>';
+  try {
+    const d = await (await fetch('/api/author?id=' + encodeURIComponent(id))).json();
+    if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; ficheId = null; return; }
+    const bl = BSTAT[d.statut] || BSTAT['sans-info'];
+    let h = '<p><button class="secondary" id="bback">← Retour à la liste</button></p>';
+    h += '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">';
+    h += photoHtml(d.photo, 'fiche-photo');
+    h += '<div style="flex:1;min-width:220px">';
+    h += '<div style="font-size:22px"><b style="color:var(--ink)">' + escHtml(d.nom) + '</b>' + (d.pays || []).map(c => ' ' + FLAG(c.code)).join('') + '</div>';
+    h += '<div style="margin-top:4px"><span class="badge ' + bl[1] + '">' + bl[0] + '</span>' +
+      (d.statutSrc ? ' <span style="font-size:12.5px;color:var(--mut)">' + escHtml(d.statutSrc) + '</span>' : '') + '</div>';
+    h += '<div style="font-size:14px;color:var(--mut);margin-top:4px">' +
+      (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') +
+      (d.siecle ? ' · ' + escHtml(d.siecle) + 'e s.' : '') +
+      ' · ' + d.oeuvres + ' œuvre(s), ' + d.certifiees + ' certifiée(s)</div>';
+    if ((d.occupations || []).length) h += '<div style="font-size:13.5px;color:var(--mut);margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
+    if (d.description) h += '<div style="font-size:14px;color:var(--mut);margin-top:6px">' + escHtml(d.description) + '</div>';
+    if (d.wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
+    h += '</div></div>';
+    if (d.bio) h += '<div style="margin-top:12px;font-size:14px;color:var(--ink)"><b>Biographie</b><div style="color:var(--mut);margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
+    if ((d.oeuvresListe || []).length) {
+      h += '<div style="margin-top:12px"><b style="font-size:14.5px">Œuvres (' + d.oeuvresListe.length + ')</b>' +
+        '<div class="works-box" style="margin-top:6px"><ul style="margin:0;padding-left:18px;font-size:13.5px">' +
+        d.oeuvresListe.map(w => '<li>' + escHtml(w.t) +
+          (w.c ? ' <span style="color:var(--mut)">(' + (WCERT[w.c] || w.c) + ')</span>'
+               : ' <span style="color:var(--mut)">(❓ non vérifiée)</span>') + '</li>').join('') +
+        '</ul></div></div>';
+    }
+    $('bres').innerHTML = h;
+    $('bback').addEventListener('click', () => doBase(bOffset));
+  } catch (e) {
+    $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
+    ficheId = null;
   }
 }
 $('bbtn').addEventListener('click', () => doBase(0));
 $('brefresh').addEventListener('click', () => doBase(bOffset));
 $('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0); });
-setInterval(() => { if (baseTabActive) doBase(bOffset); }, 30000);
+setInterval(() => { if (baseTabActive && !ficheId) doBase(bOffset); }, 30000);
 let cur = null;
 let tokManage = false;
 function render(s) {
@@ -785,6 +831,40 @@ const server = http.createServer((req, res) => {
       catch (se) { console.error('Erreur searchBase:', se.stack || se.message); payload = JSON.stringify({ error: 'Erreur interne : ' + se.message }); }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(payload);
+    }).catch((e) => {
+      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
+    });
+  } else if (u.pathname === '/api/author') {
+    loadBase().then((base) => {
+      const id = u.searchParams.get('id') || '';
+      const a = (base.authors || []).find(x => x.id === id);
+      if (!a) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Auteur introuvable' }));
+        return;
+      }
+      const cert = a.workCert || {};
+      const fiche = {
+        id: a.id,
+        nom: [a.first, a.last].filter(Boolean).join(' ') || a.fullName,
+        naissance: a.birth || null, deces: a.deces || a.death || null,
+        siecle: (() => { const n = authorCentury(a); return n ? (['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX','XXI'][n - 1] || String(n)) : null; })(),
+        pays: authorCountries(a),
+        photo: a.imageUrl || null,
+        description: a.description || '',
+        bio: a.bio || '',
+        occupations: a.occupations || [],
+        wikiUrl: a.wikiUrl || null,
+        statut: (a.authorCert && a.authorCert.status) || 'sans-info',
+        statutSrc: (a.authorCert && a.authorCert.src) || '',
+        sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]),
+        oeuvres: (a.works || []).length,
+        certifiees: Object.keys(cert).length,
+        oeuvresListe: (a.works || []).map(t => ({ t, c: cert[normTxt(t)] || null }))
+      };
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(fiche));
     }).catch((e) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
