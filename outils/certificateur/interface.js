@@ -660,14 +660,14 @@ async function doFiche(id) {
         '</ul></div></div>';
     }
     $('bres').innerHTML = h;
-    $('bback').addEventListener('click', () => doBase(bOffset));
+    $('bback').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset); });
   } catch (e) {
     $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
     ficheId = null;
   }
 }
-$('bbtn').addEventListener('click', () => doBase(0));
-$('brefresh').addEventListener('click', () => doBase(bOffset));
+$('bbtn').addEventListener('click', () => { doBase.lastSig = null; doBase(0); });
+$('brefresh').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset); });
 $('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0); });
 setInterval(() => { if (baseTabActive && !ficheId) doBase(bOffset); }, 30000);
 let cur = null;
