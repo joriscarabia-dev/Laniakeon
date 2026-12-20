@@ -584,7 +584,8 @@ const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', llm: 
 let bOffset = 0;
 let ficheId = null;
 function photoHtml(src, cls) {
-  if (src) return '<img class="' + cls + '" src="' + escHtml(src) + '" loading="lazy" onerror="this.outerHTML=\'<div class=&quot;' + cls + '&quot; style=&quot;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px&quot;>👤</div>\'">';
+  if (src) return '<div class="' + cls + '" style="overflow:hidden;display:flex;align-items:center;justify-content:center">' +
+    '<img src="' + escHtml(src) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()"></div>';
   return '<div class="' + cls + '" style="display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px">👤</div>';
 }
 async function doBase(off) {
