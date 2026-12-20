@@ -293,8 +293,8 @@ async def handle_event_impl(input: dict) -> dict:
 @workflows.workflow.define(name="gardien-laniakeon")
 class GardienLaniakeon:
     @workflows.workflow.entrypoint
-    async def run(self, input: dict) -> dict:
-        data = input or {}
+    async def run(self, event: dict) -> dict:
+        data = event or {}
         mode = data.get("mode")
         if mode == "valider_pr":
             return await valider_pr_impl(int(data["pr"]))
