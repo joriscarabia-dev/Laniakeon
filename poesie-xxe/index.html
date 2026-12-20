@@ -238,6 +238,7 @@
 <header>
   <h1>Poètes du XX<sup>e</sup></h1>
   <span class="count" id="header-count"></span>
+  <span id="header-basever" class="count" style="display:none;color:var(--ok,#57c785)"></span>
   <div class="user-menu" id="user-badge">
     <button class="user-chip" id="user-chip" style="display:none"></button>
     <div class="user-dropdown hidden" id="user-dropdown">
@@ -513,7 +514,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v71';
+const APP_VERSION = 'v72';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -521,11 +522,7 @@ try {
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
   document.getElementById('credit-year').textContent = String(new Date().getFullYear());
   const cbv = document.getElementById('credit-baseversion');
-  const bvStored = localStorage.getItem('poesie_xxe_base_version');
-  if (cbv && bvStored) {
-    cbv.style.display = '';
-    cbv.textContent = 'Base v' + bvStored;
-  }
+  if (cbv) refreshBaseVersionBadges();
 } catch (e) { /* onglet absent */ }
 let db = { authors: [] };
 let detailId = null;
@@ -1057,6 +1054,7 @@ function renderSettingsStats() {
   const nAr = lib.filter(a => authorLangTag(a) === 'ar').length;
   const nFr = lib.filter(a => authorLangTag(a) === 'fr').length;
   const baseUp = localStorage.getItem('poesie_xxe_base_updated');
+  const baseVer = localStorage.getItem('poesie_xxe_base_version');
   const lastCheck = parseInt(localStorage.getItem('poesie_xxe_last_check') || '0', 10);
   const fmtDate = iso => new Date(iso).toLocaleString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const agoTxt = ts => {
@@ -1074,7 +1072,7 @@ function renderSettingsStats() {
     '<div>Couverture : bio <b>' + fmt(withBio) + '/' + fmt(lib.length) + '</b> · œuvres <b>' + fmt(withWorks) + '/' + fmt(lib.length) + '</b></div>' +
     '<div>Fiches à compléter : <b>' + fmt(empty) + '</b></div>' +
     '<div>Langues : FR <b>' + fmt(nFr) + '</b> · AR <b>' + fmt(nAr) + '</b> · autre <b>' + fmt(lib.length - nFr - nAr) + '</b></div>' +
-    (baseUp ? '<div>Base GitHub publiée le : <b>' + fmtDate(baseUp) + '</b></div>' : '') +
+    ((baseVer || baseUp) ? '<div>Base GitHub : ' + (baseVer ? '<b>v' + esc(baseVer) + '</b>' : 'version inconnue') + (baseUp ? ' — publiée le <b>' + fmtDate(baseUp) + '</b>' : '') + '</div>' : '') +
     (lastCheck ? '<div>Dernière vérification : <b>' + agoTxt(lastCheck) + '</b></div>' : '');
 }
 
@@ -1304,7 +1302,23 @@ function applyUnsubscribeRemovals() {
   return before - db.authors.length;
 }
 
+function refreshBaseVersionBadges() {
+  let bv = null;
+  try { bv = localStorage.getItem('poesie_xxe_base_version'); } catch (e) { /* stockage indisponible */ }
+  const hb = $('header-basever');
+  if (hb) {
+    if (bv) { hb.textContent = 'Base v' + bv; hb.style.display = ''; }
+    else hb.style.display = 'none';
+  }
+  const cbv = document.getElementById('credit-baseversion');
+  if (cbv) {
+    if (bv) { cbv.style.display = ''; cbv.textContent = 'Base v' + bv; }
+    else cbv.style.display = 'none';
+  }
+}
+
 function updateListsSyncStatus() {
+  refreshBaseVersionBadges();
   const el = $('lists-sync-status');
   if (!el) return;
   let txt = 'Jamais synchronisée avec le dépôt.';
@@ -1847,10 +1861,7 @@ $('btn-gh-load').addEventListener('click', async () => {
   btn.disabled = true;
   ghStatus('Restauration en cours\u2026');
   try {
-    const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + c.path + '?ref=main',
-      { headers: Object.assign(ghHeaders(), { Accept: 'application/vnd.github.raw' }) });
-    if (!res.ok) throw new Error(ghHttpErr(res));
-    const parsed = JSON.parse(await res.text());
+    const parsed = JSON.parse(await ghRawFile(c.path));
     if (!Array.isArray(parsed.authors)) throw new Error('format inattendu');
     db = parsed;
     save();
@@ -4883,6 +4894,10 @@ $('btn-removals').addEventListener('click', async () => {
 
 async function ghRawFile(path) {
   const c = ghCfg();
+  try {
+    const raw = await fetch('https://raw.githubusercontent.com/' + c.repo + '/main/' + path);
+    if (raw.ok) return raw.text();
+  } catch (e) { /* réseau : on tente l'API */ }
   const res = await fetch('https://api.github.com/repos/' + c.repo + '/contents/' + path,
     { headers: Object.assign({ Accept: 'application/vnd.github.raw' }, ghHeaders()) });
   if (!res.ok) throw new Error('HTTP ' + res.status);
