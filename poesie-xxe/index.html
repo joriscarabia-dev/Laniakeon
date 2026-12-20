@@ -293,6 +293,12 @@
         <option value="owned">Œuvres possédées</option>
         <option value="no">Sans œuvre</option>
       </select>
+      <select id="in-pays" style="flex:0 0 auto;width:auto;font-size:14px">
+        <option value="all">Tous pays</option>
+      </select>
+      <select id="in-siecle" style="flex:0 0 auto;width:auto;font-size:14px">
+        <option value="all">Tous siècles</option>
+      </select>
     </div>
     <button class="btn" id="btn-discover-shared" style="width:100%;margin-bottom:10px">🔎 Découvrir de nouveaux auteurs (base partagée)</button>
     <button class="btn secondary" id="btn-refresh-base" style="width:100%;margin-bottom:10px">⟳ Actualiser la base (GitHub)</button>
@@ -516,7 +522,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v74';
+const APP_VERSION = 'v75';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -979,11 +985,56 @@ function workCertOf(a, w) {
 function authorCertified(a) {
   return !!(a && a.authorCert && a.authorCert.status === 'certifie');
 }
+function authorPoeteBio(a) {
+  return !!(a && a.authorCert && a.authorCert.status === 'poete');
+}
 function isBadWikiPage(urlOrTitle) {
   let t = String(urlOrTitle || '');
   try { t = decodeURIComponent(t); } catch (e) { /* décodage impossible */ }
   t = t.replace(/^https?:\/\/[a-z-]+\.wikipedia\.org\/wiki\//i, '').replace(/_/g, ' ').trim();
   return /^(liste|list[ :]|list of|portail|portal|projet|project|cat[ée]gorie|category|mod[èe]le|template|wikip[ée]dia|wikipedia[ :]|sp[ée]cial|special|aide|help|discussion|talk)[ _:]|^(liste|list of|portail|portal|cat[ée]gorie|category|wikip[ée]dia|sp[ée]cial)\b/i.test(t);
+}
+
+function authorCenturyOf(a) {
+  const b = parseInt(a.birth, 10);
+  if (!b || b < 1) return null;
+  return Math.floor((b - 1) / 100) + 1;
+}
+function romanCentury(n) {
+  const map = { 1: 'I', 5: 'V', 10: 'X', 50: 'L', 100: 'C' };
+  let out = '', rest = n;
+  [100, 50, 10, 5, 1].forEach(v => { while (rest >= v) { out += map[v]; rest -= v; } });
+  return out;
+}
+function fillFilterOptions(lib) {
+  const selP = $('in-pays'), selS = $('in-siecle');
+  if (!selP && !selS) return;
+  if (selP) {
+    const names = {};
+    for (const a of lib) { const n = natInfo(a); if (n && n[0]) names[n[0].name] = true; }
+    const list = Object.keys(names).sort((x, y) => x.localeCompare(y, 'fr'));
+    const sig = list.join('|');
+    if (selP._sig !== sig) {
+      const cur = selP.value;
+      selP._sig = sig;
+      selP.innerHTML = '<option value="all">Tous pays</option>' +
+        list.map(n => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('');
+      if (list.indexOf(cur) >= 0) selP.value = cur;
+    }
+  }
+  if (selS) {
+    const cents = {};
+    for (const a of lib) { const c = authorCenturyOf(a); if (c) cents[c] = true; }
+    const list = Object.keys(cents).map(Number).sort((x, y) => y - x);
+    const sig = list.join('|');
+    if (selS._sig !== sig) {
+      const cur = selS.value;
+      selS._sig = sig;
+      selS.innerHTML = '<option value="all">Tous siècles</option>' +
+        list.map(c => '<option value="' + c + '">' + romanCentury(c) + 'e si\u00e8cle</option>').join('');
+      if (list.indexOf(parseInt(cur, 10)) >= 0) selS.value = cur;
+    }
+  }
 }
 
 function renderLibrary() {
@@ -993,6 +1044,9 @@ function renderLibrary() {
   const lib = libraryAuthors();
   const sortMode = ($('in-sort') || {}).value || 'lastname';
   const ownSel = ($('in-own') || {}).value || 'all';
+  const paysSel = ($('in-pays') || {}).value || 'all';
+  const siecleSel = ($('in-siecle') || {}).value || 'all';
+  fillFilterOptions(lib);
   const authors = lib
     .filter(a => matchWords(authorHaystack(a), filter))
     .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
@@ -1000,6 +1054,15 @@ function renderLibrary() {
       if (ownSel === 'owned') return (a.owned || []).length > 0;
       if (ownSel === 'no') return !(a.owned || []).length;
       return true;
+    })
+    .filter(a => {
+      if (paysSel === 'all') return true;
+      const n = natInfo(a);
+      return !!(n && n.some(x => x.name === paysSel));
+    })
+    .filter(a => {
+      if (siecleSel === 'all') return true;
+      return authorCenturyOf(a) === parseInt(siecleSel, 10);
     })
     .sort((a, b) => {
       if (sortMode === 'date') {
@@ -1048,6 +1111,7 @@ function renderLibrary() {
           (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (authorCertified(a) ? '<span class="tag cert" title="Certifié par le certificateur — ' + esc((a.authorCert || {}).src || '') + '">\u2713 Certifié</span>' : '') +
+          (authorPoeteBio(a) ? '<span class="tag purple" title="' + esc((a.authorCert || {}).src || 'Poète confirmé par sa biographie') + '">\u2720 Poète</span>' : '') +
           (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
         '</div>' +
       '</div>';
@@ -1256,6 +1320,8 @@ $('in-sort').addEventListener('change', () => {
 });
 $('in-lang').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
 $('in-own').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+$('in-pays').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
+$('in-siecle').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
 
 $('btn-prune-base').addEventListener('click', () => {
   const suspects = libraryAuthors().filter(a => suspectAuthor(a) && !((a.owned || []).length) && !((a.manualWorks || []).length));
@@ -3252,6 +3318,10 @@ function renderDetail(id) {
     '<h3>' + esc(authorName(a)) + '</h3>' +
     (authorCertified(a)
       ? '<div style="margin:2px 0 4px"><span class="tag cert">\u2713 Auteur certifi\u00e9' +
+          ((a.authorCert || {}).src ? ' — ' + esc(a.authorCert.src) : '') + '</span></div>'
+      : '') +
+    (authorPoeteBio(a)
+      ? '<div style="margin:2px 0 4px"><span class="tag purple">\u2720 Po\u00e8te (biographie)' +
           ((a.authorCert || {}).src ? ' — ' + esc(a.authorCert.src) : '') + '</span></div>'
       : '') +
     '<div class="dates">' + esc(datesLabel(a)) +
