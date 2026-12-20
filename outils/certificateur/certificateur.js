@@ -65,6 +65,30 @@ function normNameKey(s) {
     .replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
 }
 
+/* Pages Wikipédia interdites comme référence d'auteur : listes, portails, catégories,
+ * pages de projet, homonymies… Un lien vers ces pages signifie que la recherche s'est trompée. */
+function isBadWikiPage(urlOrTitle) {
+  let t = String(urlOrTitle || '');
+  try { t = decodeURIComponent(t); } catch (e) { /* décodage impossible */ }
+  t = t.replace(/^https?:\/\/[a-z-]+\.wikipedia\.org\/wiki\//i, '').replace(/_/g, ' ').trim();
+  return /^(liste|list[ :]|list of|portail|portal|projet|project|cat[ée]gorie|category|mod[èe]le|template|wikip[ée]dia|wikipedia[ :]|sp[ée]cial|special|aide|help|discussion|talk)[ _:]|^(liste|list of|portail|portal|cat[ée]gorie|category|wikip[ée]dia|sp[ée]cial)\b/i.test(t);
+}
+
+const BAD_WIKI_BIO_RE = /^(cette page|voici une liste|cet article (recense|dresse|présente)|ceci est une liste|liste de|list of)/i;
+
+function sanitizeWikiLinks(base) {
+  let fixed = 0;
+  for (const a of (base.authors || [])) {
+    const bad = (a.wikiTitle && isBadWikiPage(a.wikiTitle)) || (a.wikiUrl && isBadWikiPage(a.wikiUrl));
+    if (!bad) continue;
+    if (a.bio && BAD_WIKI_BIO_RE.test(a.bio)) delete a.bio;
+    delete a.wikiTitle;
+    delete a.wikiUrl;
+    fixed++;
+  }
+  return fixed;
+}
+
 /* ================= Réseau : Wikidata SPARQL ================= */
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -764,11 +788,14 @@ async function enrichAuthors(authors, opts) {
         const p = q.pages[pid];
         if (p.missing !== undefined) continue;
         if (p.pageprops && p.pageprops.disambiguation !== undefined) continue;
+        if (isBadWikiPage(p.title)) continue;
         if (p.extract) byTitle[wikiKey(p.title)] = p;
       }
       for (const a of group) {
         if (a.bio) continue;
-        const t = (a.wikiTitle || a.fullName || '').trim();
+        let t = (a.wikiTitle || '').trim();
+        if (t && isBadWikiPage(t)) { delete a.wikiTitle; t = ''; }
+        if (!t) t = (a.fullName || '').trim();
         if (!t) continue;
         const p = byTitle[wikiKey(resolve(t))];
         if (!p || !p.extract) continue;
@@ -1402,6 +1429,10 @@ async function main() {
   } else {
     console.error('Précisez --in <fichier> ou --download. Exemples dans README.md.');
     process.exit(1);
+  }
+  {
+    const nBadWiki = sanitizeWikiLinks(base);
+    if (nBadWiki) process.stderr.write('Nettoyage : ' + nBadWiki + ' lien(s) Wikipédia de liste/portail retiré(s) (bio fausse effacée si besoin — ré-enrichissement au prochain passage).\n');
   }
   if (opts.enrichir) {
     const en = await enrichAuthors(base, opts);
