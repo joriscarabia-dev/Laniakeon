@@ -197,6 +197,42 @@ function broadcast(obj) {
   for (const res of clients) { try { res.write(data); } catch (e) { clients.delete(res); } }
 }
 
+function gitUpdate(cb) {
+  const root = path.join(DIR, '..', '..');
+  let isRepo = false;
+  try { isRepo = fs.existsSync(path.join(root, '.git')); } catch (e) {}
+  if (!isRepo) {
+    pushLog('ℹ️ Copie autonome (hors dépôt git) : mise à jour ignorée, lancement direct.');
+    broadcast({ type: 'state', state: publicState() });
+    return cb();
+  }
+  pushLog('🔄 Mise à jour du dépôt (git pull --ff-only)…');
+  broadcast({ type: 'state', state: publicState() });
+  const g = spawn('git', ['-C', root, 'pull', '--ff-only'], { windowsHide: true });
+  let out = '';
+  g.stdout.on('data', d => { out += d.toString(); });
+  g.stderr.on('data', d => { out += d.toString(); });
+  g.on('error', () => {
+    pushLog('⚠️ Git indisponible : mise à jour ignorée, lancement direct.');
+    broadcast({ type: 'state', state: publicState() });
+    cb();
+  });
+  g.on('exit', (code) => {
+    const lines = out.trim().split(/\r?\n/).filter(Boolean).slice(0, 8);
+    for (const l of lines) pushLog('   ' + l);
+    if (code === 0) {
+      pushLog('✅ Dépôt à jour — lancement du passage.');
+      broadcast({ type: 'state', state: publicState() });
+      cb();
+    } else {
+      pushLog('⛔ Mise à jour impossible (code ' + code + ') : conflit local ou réseau indisponible. Réglez le dépôt puis relancez.');
+      broadcast({ type: 'state', state: publicState() });
+      state.running = false;
+      cb(new Error('update-failed'));
+    }
+  });
+}
+
 function startJob(opts) {
   if (state.running) return { error: 'Un passage est déjà en cours.' };
   let args;
@@ -228,26 +264,30 @@ function startJob(opts) {
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
     log: [], job: opts.reprise ? 'reprise' : 'passage'
   });
-  child = spawn(process.execPath, args, { cwd: DIR, env: childEnv(), windowsHide: true });
-  let buf = '';
-  const onData = (d) => {
-    buf += d.toString('utf8');
-    const parts = buf.split(/\r\n|\n|\r/);
-    buf = parts.pop();
-    for (const line of parts) pushLog(line);
-  };
-  child.stdout.on('data', onData);
-  child.stderr.on('data', onData);
-  child.on('exit', (code) => {
-    if (buf.trim()) pushLog(buf);
-    pushLog(code === 0 ? (state.job === 'reprise' ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s. Lancez maintenant un passage normal pour les rejuger avec les r\u00e8gles \u00e0 jour.' : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour. Vous pouvez relancer ou fermer.')
-                       : '\u26a0  Passage arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
-    state.running = false;
-    state.exitCode = code;
-    child = null;
+  broadcast({ type: 'state', state: publicState() });
+  gitUpdate((err) => {
+    if (err) return;
+    child = spawn(process.execPath, args, { cwd: DIR, env: childEnv(), windowsHide: true });
+    let buf = '';
+    const onData = (d) => {
+      buf += d.toString('utf8');
+      const parts = buf.split(/\r\n|\n|\r/);
+      buf = parts.pop();
+      for (const line of parts) pushLog(line);
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('exit', (code) => {
+      if (buf.trim()) pushLog(buf);
+      pushLog(code === 0 ? (state.job === 'reprise' ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s. Lancez maintenant un passage normal pour les rejuger avec les r\u00e8gles \u00e0 jour.' : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour. Vous pouvez relancer ou fermer.')
+                         : '\u26a0  Passage arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
+      state.running = false;
+      state.exitCode = code;
+      child = null;
+      broadcast({ type: 'state', state: publicState() });
+    });
     broadcast({ type: 'state', state: publicState() });
   });
-  broadcast({ type: 'state', state: publicState() });
   return { ok: true };
 }
 
