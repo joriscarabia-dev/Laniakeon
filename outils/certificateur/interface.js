@@ -202,6 +202,7 @@ function gitUpdate(cb) {
   let isRepo = false;
   try { isRepo = fs.existsSync(path.join(root, '.git')); } catch (e) {}
   if (!isRepo) {
+    state.lastUpdate = { at: new Date().toISOString(), status: 'ignore' };
     pushLog('ℹ️ Copie autonome (hors dépôt git) : mise à jour ignorée, lancement direct.');
     broadcast({ type: 'state', state: publicState() });
     return cb();
@@ -221,10 +222,12 @@ function gitUpdate(cb) {
     const lines = out.trim().split(/\r?\n/).filter(Boolean).slice(0, 8);
     for (const l of lines) pushLog('   ' + l);
     if (code === 0) {
+      state.lastUpdate = { at: new Date().toISOString(), status: 'ok', dejaJour: /already up to date|d[ée]j[àa] [àa] jour/i.test(out) };
       pushLog('✅ Dépôt à jour — lancement du passage.');
       broadcast({ type: 'state', state: publicState() });
       cb();
     } else {
+      state.lastUpdate = { at: new Date().toISOString(), status: 'echec' };
       pushLog('⛔ Mise à jour impossible (code ' + code + ') : conflit local ou réseau indisponible. Réglez le dépôt puis relancez.');
       broadcast({ type: 'state', state: publicState() });
       state.running = false;
@@ -325,8 +328,15 @@ const PAGE = `<!doctype html>
   .ok { background:#e3f2e8; color:var(--ok); } .warn { background:#faeeda; color:var(--warn); }
   a { color:var(--acc); }
 </style></head><body><div class="wrap">
-  <h1>Certificateur de la base poétique</h1>
-  <div class="sub">Poètes du XXe siècle — certification BnF &amp; Wikidata, tri des œuvres, audit des auteurs. Serveur local, rien n'est exposé sur le réseau.</div>
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div>
+      <h1>Certificateur de la base poétique</h1>
+      <div class="sub">Poètes du XXe siècle — certification BnF &amp; Wikidata, tri des œuvres, audit des auteurs. Serveur local, rien n'est exposé sur le réseau.</div>
+    </div>
+    <div style="flex:0 0 auto;text-align:right;font-size:13px;color:var(--mut)">
+      <span id="maj" class="badge" style="display:none"></span>
+    </div>
+  </div>
 
   <div class="card">
     <h2>Jetons &amp; état</h2>
@@ -466,6 +476,18 @@ let cur = null;
 let tokManage = false;
 function render(s) {
   cur = s;
+  if (s.lastUpdate) {
+    const u = s.lastUpdate;
+    const d = new Date(u.at);
+    const h = d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR');
+    const m = $('maj');
+    m.style.display = '';
+    if (u.status === 'ok') { m.textContent = (u.dejaJour ? '✅ Dépôt à jour : ' : '✅ Mise à jour : ') + h; m.className = 'badge ok'; }
+    else if (u.status === 'ignore') { m.textContent = 'ℹ️ Copie autonome (hors git) : ' + h; m.className = 'badge'; }
+    else { m.textContent = '⛔ Mise à jour impossible : ' + h; m.className = 'badge warn'; }
+  } else {
+    $('maj').style.display = 'none';
+  }
   $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
   $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
