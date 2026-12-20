@@ -59,19 +59,18 @@ const NAT_MAP = {
   Q1019: ['MG', 'Madagascar'], Q27: ['IE', 'Irlande']
 };
 
-let baseCache = null, baseLoading = null;
+const LOCAL_BASE = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'base.json');
 async function loadBase() {
-  if (baseCache) return baseCache;
-  if (baseLoading) return baseLoading;
-  baseLoading = (async () => {
+  try {
+    return JSON.parse(fs.readFileSync(LOCAL_BASE, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error('lecture de la base locale : ' + e.message);
     const headers = { Accept: 'application/vnd.github.raw' };
     if (ghToken()) headers.Authorization = 'Bearer ' + ghToken();
     const res = await fetch('https://api.github.com/repos/joriscarabia-dev/Laniakeon/contents/poesie-xxe/data/base.json?ref=main', { headers });
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    baseCache = JSON.parse(await res.text());
-    return baseCache;
-  })();
-  try { return await baseLoading; } finally { baseLoading = null; }
+    return JSON.parse(await res.text());
+  }
 }
 
 function normTxt(s) {
@@ -419,7 +418,7 @@ const PAGE = `<!doctype html>
       <div class="stat"><b id="e-inc">—</b><span>sans information</span></div>
       <div class="stat"><b id="e-oev">—</b><span>œuvres sans verdict</span></div>
     </div>
-    <p style="margin:8px 0 0;font-size:13px;color:var(--mut)">Compteurs calculés sur la base publiée — actualisés toutes les 30 s.</p>
+    <p style="margin:8px 0 0;font-size:13px;color:var(--mut)">Compteurs calculés sur la base du PC (fichier local) — actualisés toutes les 30 s.</p>
   </div>
 
   <div class="card">
@@ -479,7 +478,7 @@ const PAGE = `<!doctype html>
 
   <div id="tab-base" style="display:none">
     <div class="card">
-      <h2>Base des poètes — consultation en direct</h2>
+      <h2>Base des poètes — base du PC en direct</h2>
       <p style="margin:0 0 12px;font-size:13.5px;color:var(--mut)">La base publiée sur GitHub, au format de l'application : fiches auteurs, statuts de certification, œuvres et leurs sources.</p>
       <div class="row">
         <div style="flex:2"><label>Nom, description…</label><input type="text" id="bq" placeholder="ex. Samain, poétesse, Madagascar…"></div>
@@ -494,7 +493,7 @@ const PAGE = `<!doctype html>
       </div>
       <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
         <button id="bbtn">Afficher</button>
-        <button class="secondary" id="brefresh">Actualiser depuis GitHub</button>
+        <button class="secondary" id="brefresh">🔄 Rafraîchir</button>
       </div>
       <div id="bres" style="margin-top:14px"></div>
     </div>
@@ -555,13 +554,15 @@ refreshEtat(); setInterval(refreshEtat, 30000);
 $('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(0); });
 
 /* ===== Onglet Base des poètes ===== */
+let baseTabActive = false;
 function showTab(which) {
   const main = which === 'main';
+  baseTabActive = !main;
   $('tab-main').style.display = main ? '' : 'none';
   $('tab-base').style.display = main ? 'none' : '';
   $('tabbtn-main').className = 'tab' + (main ? ' active' : '');
   $('tabbtn-base').className = 'tab' + (main ? '' : ' active');
-  if (!main && !$('bres').innerHTML) doBase(0);
+  if (baseTabActive && !$('bres').innerHTML) doBase(0);
 }
 $('tabbtn-main').addEventListener('click', () => showTab('main'));
 $('tabbtn-base').addEventListener('click', () => showTab('base'));
@@ -574,18 +575,17 @@ const BSTAT = {
 };
 const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', llm: '🤖 LLM' };
 let bOffset = 0;
-async function doBase(off, refresh) {
+async function doBase(off) {
   bOffset = off || 0;
-  $('bres').innerHTML = '<p style="color:var(--mut)">' + (refresh ? 'Actualisation depuis GitHub…' : 'Chargement…') + '</p>';
+  $('bres').innerHTML = '<p style="color:var(--mut)">Lecture de la base locale…</p>';
   try {
     const u = new URL('/api/search', location);
     u.searchParams.set('q', $('bq').value);
     u.searchParams.set('statut', $('bstatut').value);
     u.searchParams.set('offset', bOffset);
-    if (refresh) u.searchParams.set('refresh', '1');
     const d = await (await fetch(u)).json();
     if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
-    let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s)</p>';
+    let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s) — base locale du PC</p>';
     html += d.page.map(a => {
       const bl = BSTAT[a.statut] || BSTAT['sans-info'];
       let h = '<div style="padding:10px 0;border-bottom:1px solid #eee7d8">';
@@ -618,8 +618,9 @@ async function doBase(off, refresh) {
   }
 }
 $('bbtn').addEventListener('click', () => doBase(0));
-$('brefresh').addEventListener('click', () => doBase(0, true));
+$('brefresh').addEventListener('click', () => doBase(bOffset));
 $('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0); });
+setInterval(() => { if (baseTabActive) doBase(bOffset); }, 30000);
 let cur = null;
 let tokManage = false;
 function render(s) {
@@ -778,7 +779,6 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
   } else if (u.pathname === '/api/search') {
-    if (u.searchParams.get('refresh') === '1') baseCache = null;
     loadBase().then((base) => {
       let payload;
       try { payload = JSON.stringify(searchBase(base, u.searchParams)); }
