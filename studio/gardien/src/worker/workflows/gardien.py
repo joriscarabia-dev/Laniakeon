@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import mistralai.workflows as workflows
+from mistralai.workflows.plugins.triggers import github
 
 REPO = os.environ.get("GARDIEN_REPO", "joriscarabia-dev/Laniakeon")
 JOURNAL_TITLE = "Journal Laniakeon"
@@ -265,41 +266,37 @@ async def publier_journal_impl() -> dict:
     return {"issue": target["number"], "stats": journal["stats"]}
 
 
-@workflows.activity(start_to_close_timeout=timedelta(minutes=12), retry_policy_max_attempts=2)
-async def handle_event_impl(input: dict) -> dict:
-    headers = {str(k).lower(): v for k, v in (input.get("headers") or {}).items()}
-    event = headers.get("x-github-event", "")
-    body = input.get("body") or {}
-    if event == "pull_request" and body.get("action") in ("opened", "synchronize", "reopened"):
-        pr = body.get("pull_request") or {}
-        if pr.get("draft"):
-            return {"ignored": "PR en brouillon — le Gardien validera au passage en prête."}
-        result = await valider_pr_impl(int(pr.get("number", 0)))
-        return {"event": "pull_request", **{k: result.get(k) for k in ("pr", "ok", "findings", "review")}}
-    if event == "push":
-        ref = body.get("ref", "")
-        commits = body.get("commits") or []
-        touched = any(
-            any(p.startswith("poesie-xxe/data/") for p in (c.get("modified", []) + c.get("added", [])))
-            for c in commits
-        )
-        if ref.endswith("/main") and touched:
-            result = await publier_journal_impl()
-            return {"event": "push", "journal_issue": result["issue"]}
-        return {"ignored": "push sans impact sur la base"}
-    return {"ignored": event or "evenement inconnu"}
-
-
 @workflows.workflow.define(name="gardien-laniakeon")
 class GardienLaniakeon:
     @workflows.workflow.entrypoint
-    async def run(self, event: dict) -> dict:
-        data = event or {}
+    async def run(self, event: github.Event) -> dict:
+        match event:
+            case github.PullRequestOpened(body=body) | github.PullRequestSynchronize(body=body) | github.PullRequestReopened(body=body):
+                if body.pull_request.draft:
+                    return {"ignored": "PR en brouillon — le Gardien validera au passage en prête."}
+                result = await valider_pr_impl(body.number)
+                return {"event": "pull_request", **{k: result.get(k) for k in ("pr", "ok", "findings", "review", "merge")}}
+            case github.Push(body=body):
+                touched = any(
+                    any(p.startswith("poesie-xxe/data/") for p in list(c.modified or []) + list(c.added or []))
+                    for c in body.commits
+                )
+                if body.ref.endswith("/main") and touched:
+                    result = await publier_journal_impl()
+                    return {"event": "push", "journal_issue": result["issue"]}
+                return {"ignored": "push sans impact sur la base"}
+            case _:
+                return {"ignored": type(event).__name__}
+
+
+@workflows.workflow.define(name="gardien-commandes")
+class GardienCommandes:
+    @workflows.workflow.entrypoint
+    async def run(self, input: dict) -> dict:
+        data = input or {}
         mode = data.get("mode")
         if mode == "valider_pr":
             return await valider_pr_impl(int(data["pr"]))
         if mode == "publier_journal":
             return await publier_journal_impl()
-        if "headers" in data and "body" in data:
-            return await handle_event_impl(data)
         return {"ignored": "entree non reconnue — modes : valider_pr, publier_journal"}
