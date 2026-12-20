@@ -142,6 +142,15 @@
   .tag.purple { background: rgba(143,123,216,.18); color: var(--accent2); }
   .tag.cert { background: rgba(87,199,133,.14); color: var(--ok,#57c785); font-weight: 700; }
   .wk-cert { color: var(--ok,#57c785); font-size: 11.5px; font-weight: 700; margin-left: 6px; white-space: nowrap; }
+  .msel { position: relative; flex: 0 0 auto; }
+  .msel-btn { font-size: 14px; padding: 9px 10px; margin: 0; white-space: nowrap; max-width: 44vw; overflow: hidden; text-overflow: ellipsis; }
+  .msel-pop {
+    position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
+    background: var(--card2); border: 1px solid rgba(212,169,78,.4); border-radius: 12px;
+    padding: 6px 12px; min-width: 200px; max-height: 300px; overflow-y: auto;
+    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+  }
+  .msel-pop label { display: flex; align-items: center; gap: 9px; padding: 8px 2px; font-size: 14.5px; }
 
   .suggestion { border-left: 3px solid var(--accent2); }
   .suggestion .actions { display: flex; gap: 8px; margin-top: 10px; }
@@ -275,12 +284,22 @@
       <button class="btn secondary" id="btn-random" title="Poète au hasard" style="flex:0 0 auto;padding:10px 14px;margin:0">🎲</button>
     </div>
     <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
-      <select id="in-lang" style="flex:0 0 auto;width:auto;font-size:14px">
-        <option value="all">Toutes langues</option>
-        <option value="fr">Français</option>
-        <option value="ar">Arabes</option>
-        <option value="other">Autres</option>
-      </select>
+      <div class="msel" id="ms-lang">
+        <button type="button" class="btn secondary msel-btn" id="msb-lang">Toutes langues ▾</button>
+        <div class="msel-pop hidden" id="msp-lang">
+          <label><input type="checkbox" value="fr"> Français</label>
+          <label><input type="checkbox" value="ar"> Arabes</label>
+          <label><input type="checkbox" value="other"> Autres</label>
+        </div>
+      </div>
+      <div class="msel" id="ms-pays">
+        <button type="button" class="btn secondary msel-btn" id="msb-pays">Tous pays ▾</button>
+        <div class="msel-pop hidden" id="msp-pays"></div>
+      </div>
+      <div class="msel" id="ms-siecle">
+        <button type="button" class="btn secondary msel-btn" id="msb-siecle">Tous siècles ▾</button>
+        <div class="msel-pop hidden" id="msp-siecle"></div>
+      </div>
       <select id="in-sort" style="flex:0 0 auto;width:auto;font-size:14px">
         <option value="lastname">Nom de famille</option>
         <option value="alpha">Prénom (A → Z)</option>
@@ -292,12 +311,6 @@
         <option value="all">Toutes les fiches</option>
         <option value="owned">Œuvres possédées</option>
         <option value="no">Sans œuvre</option>
-      </select>
-      <select id="in-pays" style="flex:0 0 auto;width:auto;font-size:14px">
-        <option value="all">Tous pays</option>
-      </select>
-      <select id="in-siecle" style="flex:0 0 auto;width:auto;font-size:14px">
-        <option value="all">Tous siècles</option>
       </select>
     </div>
     <button class="btn" id="btn-discover-shared" style="width:100%;margin-bottom:10px">🔎 Découvrir de nouveaux auteurs (base partagée)</button>
@@ -522,7 +535,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v76';
+const APP_VERSION = 'v77';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -972,7 +985,7 @@ function normWorkKey(s) {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
 }
-const CERT_SRC_LABEL = { bnf: 'BnF', wd: 'Wikidata', ol: 'OpenLibrary', llm: 'IA', gnd: 'GND', idref: 'IdRef' };
+const CERT_SRC_LABEL = { bnf: 'BnF', wd: 'Wikidata', ol: 'OpenLibrary', llm: 'IA', gnd: 'GND', idref: 'IdRef', admin: 'Admin' };
 function workCertOf(a, w) {
   const wc = a && a.workCert;
   if (!wc) return null;
@@ -1006,63 +1019,87 @@ function romanCentury(n) {
   [100, 50, 10, 5, 1].forEach(v => { while (rest >= v) { out += map[v]; rest -= v; } });
   return out;
 }
+const mselState = { lang: new Set(), pays: new Set(), siecle: new Set() };
+function updateMselButtons() {
+  const lbl = (btnId, key, all) => {
+    const s = mselState[key];
+    $(btnId).textContent = s.size === 0 ? all : Array.from(s).join(', ');
+  };
+  lbl('msb-lang', 'lang', 'Toutes langues \u25be');
+  lbl('msb-pays', 'pays', 'Tous pays \u25be');
+  lbl('msb-siecle', 'siecle', 'Tous si\u00e8cles \u25be');
+}
+function mselBind(btnId, popId, key) {
+  const btn = $(btnId), pop = $(popId);
+  if (!btn || !pop) return;
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    document.querySelectorAll('.msel-pop').forEach(p => { if (p !== pop) p.classList.add('hidden'); });
+    pop.classList.toggle('hidden');
+  });
+  pop.addEventListener('change', () => {
+    mselState[key] = new Set(Array.from(pop.querySelectorAll('input:checked')).map(i => i.value));
+    updateMselButtons();
+    libShown = LIB_PAGE;
+    renderLibrary();
+  });
+}
+mselBind('msb-lang', 'msp-lang', 'lang');
+mselBind('msb-pays', 'msp-pays', 'pays');
+mselBind('msb-siecle', 'msp-siecle', 'siecle');
+document.addEventListener('click', e => {
+  if (!e.target.closest('.msel')) document.querySelectorAll('.msel-pop').forEach(p => p.classList.add('hidden'));
+});
 function fillFilterOptions(lib) {
-  const selP = $('in-pays'), selS = $('in-siecle');
-  if (!selP && !selS) return;
-  if (selP) {
+  const popP = $('msp-pays'), popS = $('msp-siecle');
+  if (popP) {
     const names = {};
     for (const a of lib) { const n = natInfo(a); if (n && n[0]) names[n[0].name] = true; }
     const list = Object.keys(names).sort((x, y) => x.localeCompare(y, 'fr'));
     const sig = list.join('|');
-    if (selP._sig !== sig) {
-      const cur = selP.value;
-      selP._sig = sig;
-      selP.innerHTML = '<option value="all">Tous pays</option>' +
-        list.map(n => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('');
-      if (list.indexOf(cur) >= 0) selP.value = cur;
+    if (popP._sig !== sig) {
+      popP._sig = sig;
+      popP.innerHTML = list.map(n =>
+        '<label><input type="checkbox" value="' + esc(n) + '"' + (mselState.pays.has(n) ? ' checked' : '') + '> ' + esc(n) + '</label>').join('');
     }
   }
-  if (selS) {
+  if (popS) {
     const cents = {};
     for (const a of lib) { const c = authorCenturyOf(a); if (c) cents[c] = true; }
-    const list = Object.keys(cents).map(Number).sort((x, y) => y - x);
+    const list = Object.keys(cents).map(Number).sort((x, y) => x - y);
     const sig = list.join('|');
-    if (selS._sig !== sig) {
-      const cur = selS.value;
-      selS._sig = sig;
-      selS.innerHTML = '<option value="all">Tous siècles</option>' +
-        list.map(c => '<option value="' + c + '">' + romanCentury(c) + 'e si\u00e8cle</option>').join('');
-      if (list.indexOf(parseInt(cur, 10)) >= 0) selS.value = cur;
+    if (popS._sig !== sig) {
+      popS._sig = sig;
+      popS.innerHTML = list.map(c =>
+        '<label><input type="checkbox" value="' + c + '"' + (mselState.siecle.has(String(c)) ? ' checked' : '') + '> ' + romanCentury(c) + 'e si\u00e8cle</label>').join('');
     }
   }
 }
 
 function renderLibrary() {
   const filter = normSearch($('in-filter').value.trim());
-  const langSel = ($('in-lang') || {}).value || 'all';
   const list = $('author-list');
   const lib = libraryAuthors();
   const sortMode = ($('in-sort') || {}).value || 'lastname';
   const ownSel = ($('in-own') || {}).value || 'all';
-  const paysSel = ($('in-pays') || {}).value || 'all';
-  const siecleSel = ($('in-siecle') || {}).value || 'all';
   fillFilterOptions(lib);
   const authors = lib
     .filter(a => matchWords(authorHaystack(a), filter))
-    .filter(a => langSel === 'all' || authorLangTag(a) === langSel)
+    .filter(a => !mselState.lang.size || mselState.lang.has(authorLangTag(a)))
     .filter(a => {
       if (ownSel === 'owned') return (a.owned || []).length > 0;
       if (ownSel === 'no') return !(a.owned || []).length;
       return true;
     })
     .filter(a => {
-      if (paysSel === 'all') return true;
+      if (!mselState.pays.size) return true;
       const n = natInfo(a);
-      return !!(n && n.some(x => x.name === paysSel));
+      return !!(n && n.some(x => mselState.pays.has(x.name)));
     })
     .filter(a => {
-      if (siecleSel === 'all') return true;
-      return authorCenturyOf(a) === parseInt(siecleSel, 10);
+      if (!mselState.siecle.size) return true;
+      const c = authorCenturyOf(a);
+      return !!c && mselState.siecle.has(String(c));
     })
     .sort((a, b) => {
       if (sortMode === 'date') {
@@ -1318,10 +1355,7 @@ $('in-sort').addEventListener('change', () => {
   try { localStorage.setItem('poesie_xxe_sort', $('in-sort').value); } catch (e) { /* stockage plein */ }
   libShown = LIB_PAGE; renderLibrary();
 });
-$('in-lang').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
 $('in-own').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
-$('in-pays').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
-$('in-siecle').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
 
 $('btn-prune-base').addEventListener('click', () => {
   const suspects = libraryAuthors().filter(a => suspectAuthor(a) && !((a.owned || []).length) && !((a.manualWorks || []).length));
@@ -3445,9 +3479,18 @@ function renderDetail(id) {
     a.works = a.works || [];
     if (a.works.indexOf(title) < 0) a.works.push(title);
     if (year) { a.workYears = a.workYears || {}; a.workYears[title] = year; }
+    const u = currentUser();
+    if (u && u.id === 'admin') {
+      a.workCert = a.workCert || {};
+      a.workCert[normWorkKey(title)] = 'admin';
+      a.authorCert = { status: 'certifie', src: '\u0153uvre(s) ajout\u00e9e(s) par l\u2019admin', date: new Date().toISOString() };
+      a.repriseAnalyses = Date.now();
+    }
     save();
     renderDetail(id);
-    toast('« ' + title + ' » ajoutée — elle sera conservée lors des actualisations.');
+    toast(u && u.id === 'admin'
+      ? '\u00ab ' + title + ' \u00bb ajout\u00e9e et certifi\u00e9e d\u2019office \u2014 le certificateur compl\u00e9tera la fiche (bio, drapeau, langue, autres \u0153uvres).'
+      : '\u00ab ' + title + ' \u00bb ajout\u00e9e \u2014 elle sera conserv\u00e9e lors des actualisations.');
   };
   $('btn-add-work').addEventListener('click', addWork);
   $('in-new-work').addEventListener('keydown', e => { if (e.key === 'Enter') addWork(); });

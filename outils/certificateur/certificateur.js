@@ -1473,10 +1473,17 @@ async function main() {
   const aReprendre = dejaTraites
     .filter(a => a.authorCert.status !== 'a-verifier' && flaggedWorksOf(a).length)
     .slice(0, opts.limit || 200);
-  const targets = (opts.limit ? pending.slice(0, opts.limit) : pending).concat(aReprendre);
-  process.stderr.write('Base charg\u00e9e : ' + (base.authors || []).length + ' fiches \u2014 ' + authors.length + ' avec des \u0153uvres \u2014 ' + dejaTraites.length + ' d\u00e9j\u00e0 trait\u00e9(s) \u2014 ' + pending.length + ' nouveau(x) \u00e0 traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + ' \u2014 ' + aReprendre.length + ' repris pour leurs \u0153uvres sans verdict\n');
+  const aAdmin = dejaTraites.filter(a => a.repriseAnalyses);
+  const targets = aAdmin
+    .concat(opts.limit ? pending.slice(0, opts.limit) : pending)
+    .concat(aReprendre);
+  process.stderr.write('Base charg\u00e9e : ' + (base.authors || []).length + ' fiches \u2014 ' + authors.length + ' avec des \u0153uvres \u2014 ' + dejaTraites.length + ' d\u00e9j\u00e0 trait\u00e9(s) \u2014 ' + pending.length + ' nouveau(x) \u00e0 traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + ' \u2014 ' + aReprendre.length + ' repris pour leurs \u0153uvres sans verdict' + (aAdmin.length ? ' \u2014 ' + aAdmin.length + ' fiche(s) d\u2019admin \u00e0 compl\u00e9ter en priorit\u00e9' : '') + '\n');
   process.stderr.write('Étape 1/4 : biographies et drapeaux (Wikipédia + Wikidata)…\n');
   await enrichAuthors(libAll, opts);
+  if (aAdmin.length && !opts.enrichir) {
+    process.stderr.write('  fiches d\u2019admin : compl\u00e9tion bio, drapeau et langue (' + aAdmin.length + ')\u2026\n');
+    await enrichAuthors(aAdmin, opts);
+  }
   const nowIso = new Date().toISOString();
   const ecartesNow = [];
   let reJugees = 0, reEcartes = 0;
@@ -1521,6 +1528,7 @@ async function main() {
     a.works = r.works;
     a.workCert = r.cert;
     stampAuthorCert(a, authorCertStatus(a, r.cert));
+    delete a.repriseAnalyses;
     totalCertified += r.certified;
     totalRemoved += r.removed;
     totalFlagged += r.flagged || 0;
