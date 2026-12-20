@@ -135,8 +135,7 @@ function searchBase(base, params) {
 
 const state = {
   running: false,
-  done: 0,
-  total: 0,
+  done: 0,  total: 0,
   certified: 0,
   removed: 0,
   unverified: 0,
@@ -148,6 +147,13 @@ const state = {
   log: [],
   token: Boolean(process.env.GH_TOKEN),
 };
+
+const MAJ_FILE = path.join(DIR, '.maj.json');
+try { const u = JSON.parse(fs.readFileSync(MAJ_FILE, 'utf8')); if (u && u.at) state.lastUpdate = u; } catch (e) {}
+function saveMaj() {
+  if (!state.lastUpdate) return;
+  try { fs.writeFileSync(MAJ_FILE, JSON.stringify(state.lastUpdate)); } catch (e) {}
+}
 
 let child = null;
 const clients = new Set();
@@ -203,6 +209,7 @@ function gitUpdate(cb) {
   try { isRepo = fs.existsSync(path.join(root, '.git')); } catch (e) {}
   if (!isRepo) {
     state.lastUpdate = { at: new Date().toISOString(), status: 'ignore' };
+    saveMaj();
     pushLog('ℹ️ Copie autonome (hors dépôt git) : mise à jour ignorée, lancement direct.');
     broadcast({ type: 'state', state: publicState() });
     return cb();
@@ -223,11 +230,13 @@ function gitUpdate(cb) {
     for (const l of lines) pushLog('   ' + l);
     if (code === 0) {
       state.lastUpdate = { at: new Date().toISOString(), status: 'ok', dejaJour: /already up to date|d[ée]j[àa] [àa] jour/i.test(out) };
+      saveMaj();
       pushLog('✅ Dépôt à jour — lancement du passage.');
       broadcast({ type: 'state', state: publicState() });
       cb();
     } else {
       state.lastUpdate = { at: new Date().toISOString(), status: 'echec' };
+      saveMaj();
       pushLog('⛔ Mise à jour impossible (code ' + code + ') : conflit local ou réseau indisponible. Réglez le dépôt puis relancez.');
       broadcast({ type: 'state', state: publicState() });
       state.running = false;
