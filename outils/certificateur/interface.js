@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { URL } = require('url');
-const { sendReport } = require('./journal');
+const { sendReport, ghReq, REPO } = require('./journal');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -474,9 +474,11 @@ const PAGE = `<!doctype html>
       <div class="row">
         <input type="password" id="tokin" placeholder="ghp_…" autocomplete="off" style="flex:1;min-width:0">
         <button id="toksave" style="flex:0 0 auto">Enregistrer</button>
+        <button id="toktest" style="flex:0 0 auto">Tester</button>
         <button id="tokforget" class="stop" style="flex:0 0 auto;display:none">Oublier</button>
       </div>
-      <div style="font-size:13px;color:var(--mut);margin-top:6px">Enregistré une fois, le jeton est mémorisé sur cet ordinateur (dossier de votre profil, <b>hors du dépôt</b>) : plus besoin de le ressaisir. <b>Un jeton collé ici a la priorité sur une éventuelle variable d'environnement GH_TOKEN</b> — pour changer de jeton, collez simplement le nouveau et enregistrez. « Oublier » efface le jeton enregistré (l'interface retombe alors sur la variable GH_TOKEN si elle existe). Créez-le sur github.com/settings/tokens (permission « Contents : lecture et écriture »).</div>
+      <div id="toktestres" style="display:none;margin-top:8px;font-size:14px"></div>
+      <div style="font-size:13px;color:var(--mut);margin-top:6px">Enregistré une fois, le jeton est mémorisé sur cet ordinateur (dossier de votre profil, <b>hors du dépôt</b>) : plus besoin de le ressaisir. <b>Un jeton collé ici a la priorité sur une éventuelle variable d'environnement GH_TOKEN</b> — pour changer de jeton, collez simplement le nouveau et enregistrez. « Oublier » efface le jeton enregistré (l'interface retombe alors sur la variable GH_TOKEN si elle existe). Créez-le sur github.com/settings/tokens (permissions « Contents : lecture et écriture » et « Issues : lecture et écriture » — le journal de passage en a besoin).</div>
     </div>
     <div style="margin-top:6px">État : <span id="etat" class="badge"></span> · <a href="#" id="tokmanage">gérer le jeton</a></div>
   </div>
@@ -848,7 +850,19 @@ $('toksave').addEventListener('click', async () => {
     const d = await (await fetch('/set-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) })).json();
     if (d.error) { alert(d.error); return; }
     $('tokin').value = '';
+    $('toktest').click();
   } catch (e) { alert('Erreur : ' + e.message); }
+});
+$('toktest').addEventListener('click', async () => {
+  const el = $('toktestres');
+  el.style.display = '';
+  el.textContent = 'Test du jeton auprès de GitHub…';
+  try {
+    const d = await (await fetch('/test-token', { method: 'POST' })).json();
+    el.textContent = d.msg || (d.ok ? '✅ Jeton valide.' : '❌ Jeton refusé.');
+  } catch (e) {
+    el.textContent = '⚠️ Test impossible : ' + e.message;
+  }
 });
 $('tokin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('toksave').click(); });
 $('tokmanage').addEventListener('click', (e) => { e.preventDefault(); tokManage = !tokManage; if (cur) render(cur); });
@@ -892,6 +906,26 @@ const server = http.createServer((req, res) => {
     if (child) child.kill();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
+  } else if (u.pathname === '/test-token' && req.method === 'POST') {
+    const t = ghToken();
+    if (!t) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, msg: 'Aucun jeton enregistré : collez-en un puis testez.' }));
+      return;
+    }
+    ghReq('GET', '/repos/' + REPO, t).then((r) => {
+      let msg;
+      if (r.status === 200) msg = '\u2705 Jeton valide \u2014 acc\u00e8s au d\u00e9p\u00f4t confirm\u00e9. Vous pouvez lancer un passage avec publication.';
+      else if (r.status === 401) msg = '\u274c Refus\u00e9 par GitHub (401) : jeton invalide, expir\u00e9 ou r\u00e9voqu\u00e9 \u2014 g\u00e9n\u00e9rez-en un nouveau et collez-le ici.';
+      else if (r.status === 403) msg = '\u26a0\ufe0f Jeton re\u00e7u mais droits insuffisants (403) : v\u00e9rifiez la permission \u00ab Contents : lecture et \u00e9criture \u00bb du jeton.';
+      else if (r.status === 404) msg = '\u26a0\ufe0f D\u00e9p\u00f4t inaccessible avec ce jeton (404) : v\u00e9rifiez que joriscarabia-dev/Laniakeon est bien coch\u00e9 dans \u00ab Repository access \u00bb.';
+      else msg = '\u26a0\ufe0f GitHub a r\u00e9pondu ' + r.status + ' \u2014 r\u00e9essayez plus tard.';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: r.status === 200, msg }));
+    }).catch((e) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, msg: '\u26a0\ufe0f R\u00e9seau indisponible : ' + (e && e.message ? e.message : e) }));
+    });
   } else if (u.pathname === '/set-token' && req.method === 'POST') {
     let body = '';
     req.on('data', (d) => { body += d; if (body.length > 1e4) req.destroy(); });
