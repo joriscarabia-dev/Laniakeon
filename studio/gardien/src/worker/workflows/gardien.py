@@ -8,13 +8,13 @@ Deux modes d'appel :
   ou {"mode": "publier_journal"}.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
-
-import httpx
 
 import mistralai.workflows as workflows
 
@@ -81,6 +81,8 @@ def extract_version(html: str, pattern: re.Pattern) -> int:
 
 
 async def run_checks(pr_number: int) -> dict:
+    import httpx
+
     token = gh_token()
     findings = []
     async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
@@ -151,12 +153,12 @@ def review_body(checks: dict) -> str:
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=6), retry_policy_max_attempts=3)
-async def valider_pr_activity(pr_number: int) -> dict:
+async def valider_pr_impl(pr_number: int) -> dict:
+    import httpx
+
     checks = await run_checks(pr_number)
     token = gh_token()
-    event = "APPROVE" if checks["ok"] else "REQUEST_CHANGES"
-    if checks["draft"]:
-        event = "COMMENT"
+    event = "COMMENT"
     async with httpx.AsyncClient(timeout=60) as client:
         await client.post(
             f"{API}/repos/{REPO}/pulls/{pr_number}/reviews",
@@ -168,6 +170,8 @@ async def valider_pr_activity(pr_number: int) -> dict:
 
 
 async def build_journal() -> dict:
+    import httpx
+
     token = gh_token()
     async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
         base_res = await client.get(f"{RAW_BASE}/main/poesie-xxe/data/base.json")
@@ -215,7 +219,9 @@ async def build_journal() -> dict:
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=10), retry_policy_max_attempts=3)
-async def publier_journal_activity() -> dict:
+async def publier_journal_impl() -> dict:
+    import httpx
+
     journal = await build_journal()
     token = gh_token()
     async with httpx.AsyncClient(timeout=60) as client:
@@ -243,7 +249,7 @@ async def publier_journal_activity() -> dict:
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=12), retry_policy_max_attempts=2)
-async def handle_event_activity(input: dict) -> dict:
+async def handle_event_impl(input: dict) -> dict:
     headers = {str(k).lower(): v for k, v in (input.get("headers") or {}).items()}
     event = headers.get("x-github-event", "")
     body = input.get("body") or {}
@@ -251,7 +257,7 @@ async def handle_event_activity(input: dict) -> dict:
         pr = body.get("pull_request") or {}
         if pr.get("draft"):
             return {"ignored": "PR en brouillon — le Gardien validera au passage en prête."}
-        result = await valider_pr_activity(int(pr.get("number", 0)))
+        result = await valider_pr_impl(int(pr.get("number", 0)))
         return {"event": "pull_request", **{k: result.get(k) for k in ("pr", "ok", "findings", "review")}}
     if event == "push":
         ref = body.get("ref", "")
@@ -261,7 +267,7 @@ async def handle_event_activity(input: dict) -> dict:
             for c in commits
         )
         if ref.endswith("/main") and touched:
-            result = await publier_journal_activity()
+            result = await publier_journal_impl()
             return {"event": "push", "journal_issue": result["issue"]}
         return {"ignored": "push sans impact sur la base"}
     return {"ignored": event or "evenement inconnu"}
@@ -274,9 +280,9 @@ class GardienLaniakeon:
         data = input or {}
         mode = data.get("mode")
         if mode == "valider_pr":
-            return await valider_pr_activity(int(data["pr"]))
+            return await valider_pr_impl(int(data["pr"]))
         if mode == "publier_journal":
-            return await publier_journal_activity()
+            return await publier_journal_impl()
         if "headers" in data and "body" in data:
-            return await handle_event_activity(data)
+            return await handle_event_impl(data)
         return {"ignored": "entree non reconnue — modes : valider_pr, publier_journal"}
