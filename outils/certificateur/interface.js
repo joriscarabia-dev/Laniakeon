@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { URL } = require('url');
+const { sendReport } = require('./journal');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -189,6 +190,8 @@ try { state.codeVersion = null; } catch (e) {}
 let child = null;
 const clients = new Set();
 let shutTimer = null;
+let manualStop = false;
+let jobMeta = null;
 
 function maybeShutdown() {
   if (clients.size > 0 || shutTimer) return;
@@ -316,6 +319,18 @@ function startJob(opts) {
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
     log: [], job: opts.reprise ? 'reprise' : 'passage'
   });
+  manualStop = false;
+  const optBits = [];
+  if (opts.reprise) optBits.push('reprise');
+  if (opts.limit) optBits.push('limite ' + opts.limit);
+  if (opts.workers) optBits.push('parallèle ' + opts.workers);
+  if (opts.ollama) optBits.push('LLM local ' + (opts.model || ''));
+  if (opts.pruneAuthors) optBits.push('auteurs suspects');
+  if (opts.reset) optBits.push('re-audit complet');
+  if (opts.decouvrir) optBits.push('découverte');
+  if (opts.continu) optBits.push('mode continu');
+  if (opts.push) optBits.push('publication');
+  jobMeta = { startedAt: Date.now(), opts: optBits.join(', ') };
   broadcast({ type: 'state', state: publicState() });
   gitUpdate((err) => {
     if (err) return;
@@ -329,7 +344,7 @@ function startJob(opts) {
     };
     child.stdout.on('data', onData);
     child.stderr.on('data', onData);
-    child.on('exit', (code) => {
+    child.on('exit', (code, signal) => {
       if (buf.trim()) pushLog(buf);
       pushLog(code === 0 ? (state.job === 'reprise' ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s. Lancez maintenant un passage normal pour les rejuger avec les r\u00e8gles \u00e0 jour.' : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour. Vous pouvez relancer ou fermer.')
                          : '\u26a0  Passage arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
@@ -337,6 +352,31 @@ function startJob(opts) {
       state.exitCode = code;
       child = null;
       broadcast({ type: 'state', state: publicState() });
+      const snap = state.log.slice();
+      const meta = jobMeta || { startedAt: Date.now(), opts: '' };
+      pushLog('\ud83d\udce4 Envoi du journal à l\'agent…');
+      sendReport({
+        token: ghToken(),
+        version: APP_VERSION,
+        job: state.job,
+        reason: manualStop ? 'manuel' : 'auto',
+        code, signal,
+        startedAt: meta.startedAt,
+        endedAt: Date.now(),
+        opts: meta.opts,
+        stats: {
+          done: state.done, total: state.total, certified: state.certified, removed: state.removed,
+          unverified: state.unverified, authors: state.authors, suspects: state.suspects,
+          noSource: state.noSource, ecartes: state.ecartes, requalif: state.requalif,
+        },
+        logLines: snap,
+      }).then((r) => {
+        pushLog('\u2705 Journal envoy\u00e9 \u00e0 l\'agent (issue #' + r.issue + ', ' + r.comments + ' message(s)).');
+        broadcast({ type: 'state', state: publicState() });
+      }).catch((e) => {
+        pushLog('\u26a0\ufe0f Journal non envoy\u00e9 : ' + (e && e.message ? e.message : e));
+        broadcast({ type: 'state', state: publicState() });
+      });
     });
     broadcast({ type: 'state', state: publicState() });
   });
@@ -808,6 +848,7 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify(r));
     });
   } else if (u.pathname === '/stop' && req.method === 'POST') {
+    manualStop = true;
     if (child) child.kill();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
