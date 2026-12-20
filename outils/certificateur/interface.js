@@ -155,6 +155,22 @@ function saveMaj() {
   try { fs.writeFileSync(MAJ_FILE, JSON.stringify(state.lastUpdate)); } catch (e) {}
 }
 
+const GIT_ROOT = path.join(DIR, '..', '..');
+try { state.codeVersion = null; } catch (e) {}
+(function readCodeVersion() {
+  try {
+    if (!fs.existsSync(path.join(GIT_ROOT, '.git'))) return;
+  } catch (e) { return; }
+  const g = spawn('git', ['-C', GIT_ROOT, 'rev-parse', '--short', 'HEAD'], { windowsHide: true });
+  let v = '';
+  g.stdout.on('data', d => { v += d.toString(); });
+  g.on('exit', (code) => {
+    if (code !== 0) return;
+    state.codeVersion = v.trim();
+    broadcast({ type: 'state', state: publicState() });
+  });
+})();
+
 let child = null;
 const clients = new Set();
 
@@ -344,6 +360,7 @@ const PAGE = `<!doctype html>
     </div>
     <div style="flex:0 0 auto;text-align:right;font-size:13px;color:var(--mut)">
       <span id="maj" class="badge" style="display:none"></span>
+      <div id="codev" style="margin-top:4px"></div>
     </div>
   </div>
 
@@ -497,6 +514,7 @@ function render(s) {
   } else {
     $('maj').style.display = 'none';
   }
+  $('codev').textContent = s.codeVersion ? 'Code : ' + s.codeVersion : '';
   $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
   $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
