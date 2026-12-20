@@ -724,7 +724,9 @@ async function enrichAuthors(authors, opts) {
       a.natQid = qs[0]; if (qs.length > 1) a.natQids = qs; a.natSrc = 'idref';
       return { ok: 1, flags: qs.length };
     });
-  const needBio = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName)).slice(0, cap);
+  const needBioAll = authors.filter(a => !a.bio && (a.wikiTitle || a.fullName));
+  needBioAll.sort((x, y) => (y.wikiTitle ? 1 : 0) - (x.wikiTitle ? 1 : 0));
+  const needBio = needBioAll.slice(0, cap);
   let nBio = 0, bioFails = 0, bioDown = false;
   if (needBio.length) process.stderr.write('  biographies Wikip\u00e9dia : ' + needBio.length + ' fiche(s) (lots de 20)\u2026\n');
   const wikiKey = s => String(s || '').toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
@@ -776,7 +778,7 @@ async function enrichAuthors(authors, opts) {
         nBio++;
       }
       process.stderr.write('  enrichissement : biographies ' + Math.min(i + 20, todo.length) + '/' + todo.length + ' (+' + nBio + ')\u2026\n');
-      await sleep(1200);
+      await sleep(1800);
     }
   }
   if (natAuthors || natBnf || natIdref || nBio) {
