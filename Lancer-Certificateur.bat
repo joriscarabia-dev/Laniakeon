@@ -1,27 +1,34 @@
 @echo off
 title Certificateur - Poetes du XXe siecle
-cd /d "%~dp0"
+set REPO=%USERPROFILE%\Documents\Laniakeon
 
-where node >nul 2>nul
-if errorlevel 1 (
+if not exist "%REPO%\.git" (
   echo.
-  echo  Node.js n'est pas installe sur ce PC.
-  echo  Telechargez la version "LTS" sur https://nodejs.org , installez-la,
-  echo  puis double-cliquez a nouveau sur ce fichier.
+  echo  Le dossier "%REPO%" est introuvable.
+  echo  Premiere installation : ouvrez un CMD et lancez :
+  echo      cd %%USERPROFILE%%\Documents
+  echo      git clone https://github.com/joriscarabia-dev/Laniakeon
   echo.
   pause
   exit /b 1
 )
 
-echo.
-echo  Demarrage du Certificateur... La fenetre du logiciel va s'ouvrir.
-echo  Laissez cette fenetre noire ouverte (vous pouvez la reduire) :
-echo  c'est le moteur du logiciel. Pour tout fermer : fermez le logiciel,
-echo  puis cette fenetre.
-echo.
+where git >nul 2>nul
+if errorlevel 1 (
+  echo.
+  echo  Git n'est pas installe : https://git-scm.com/download/win
+  echo.
+  pause
+  exit /b 1
+)
 
-node outils\certificateur\interface.js
-
+cd /d "%REPO%"
 echo.
-echo  Certificateur ferme.
-pause
+echo  Mise a jour de Laniakeon depuis GitHub...
+git fetch origin >nul 2>&1
+git reset --hard origin/main >nul 2>&1
+echo  Mise a jour terminee. Lancement du Certificateur...
+echo  (la fenetre du logiciel va s'ouvrir ; cette console se ferme seule)
+
+powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList 'outils\certificateur\interface.js' -WorkingDirectory '%REPO%' -WindowStyle Hidden"
+exit
