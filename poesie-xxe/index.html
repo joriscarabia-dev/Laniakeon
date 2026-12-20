@@ -283,6 +283,7 @@
       </select>
     </div>
     <button class="btn" id="btn-discover-shared" style="width:100%;margin-bottom:10px">🔎 Découvrir de nouveaux auteurs (base partagée)</button>
+    <button class="btn secondary" id="btn-refresh-base" style="width:100%;margin-bottom:10px">⟳ Actualiser la base (GitHub)</button>
     <div id="author-list"></div>
     <div id="alpha-rail" class="hidden"></div>
     <div id="alpha-bubble" class="hidden"></div>
@@ -488,7 +489,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v64';
+const APP_VERSION = 'v65';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -1842,6 +1843,18 @@ $('btn-sync-gh').addEventListener('click', async () => {
   } finally {
     btn.disabled = false;
     btn.innerHTML = '\u21e9 Mettre \u00e0 jour la base de donn\u00e9es (GitHub)';
+  }
+});
+
+$('btn-refresh-base').addEventListener('click', async () => {
+  const btn = $('btn-refresh-base');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Actualisation en cours\u2026';
+  try {
+    await autoSyncFromGitHub(true);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '\u27f3 Actualiser la base (GitHub)';
   }
 });
 
@@ -4627,6 +4640,8 @@ function renderUserBadge() {
     if (dl) dl.style.display = isUser ? '' : 'none';
     const sync = $('btn-sync-gh');
     if (sync) sync.style.display = isUser ? 'none' : '';
+    const rb = $('btn-refresh-base');
+    if (rb) rb.style.display = isUser ? 'none' : '';
     const disc = $('tab-discover');
     if (disc) {
       disc.style.display = isUser ? 'none' : '';
@@ -4641,6 +4656,8 @@ function renderUserBadge() {
     if (dl) dl.style.display = 'none';
     const sync = $('btn-sync-gh');
     if (sync) sync.style.display = '';
+    const rb = $('btn-refresh-base');
+    if (rb) rb.style.display = '';
     const disc = $('tab-discover');
     if (disc) disc.style.display = '';
   }
