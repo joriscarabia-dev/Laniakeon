@@ -107,17 +107,17 @@
 
   .author-card { display: flex; align-items: center; gap: 12px; cursor: pointer; }
   #alpha-rail {
-    position: fixed; right: 1px; top: 50%; transform: translateY(-50%);
+    position: fixed; right: 5px; top: 50%; transform: translateY(-50%);
     display: flex; flex-direction: column; align-items: center;
-    padding: 4px 2px; z-index: 40; touch-action: none; user-select: none;
-    background: rgba(10,14,24,.55); border-radius: 12px;
+    padding: 7px 5px; z-index: 40; touch-action: none; user-select: none;
+    background: rgba(10,14,24,.55); border-radius: 14px;
   }
   #alpha-rail span {
-    font-size: 10.5px; line-height: 1; padding: 1.5px 5px; color: var(--accent,#7aa2ff);
-    font-weight: 600; cursor: pointer;
+    font-size: 13px; line-height: 1; padding: 2.5px 7px; color: var(--accent,#7aa2ff);
+    font-weight: 700; cursor: pointer;
   }
   #alpha-bubble {
-    position: fixed; right: 34px; top: 50%; transform: translateY(-50%);
+    position: fixed; right: 48px; top: 50%; transform: translateY(-50%);
     width: 52px; height: 52px; border-radius: 50%; z-index: 41;
     background: var(--accent,#7aa2ff); color: #0b1020; font-size: 24px; font-weight: 700;
     display: flex; align-items: center; justify-content: center;
@@ -411,8 +411,7 @@
       <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:6px">© <span id="credit-year"></span> Joris Carabia — Tous droits réservés</div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:16px;line-height:1.5">
-        Données : Wikipédia &amp; Wikidata (CC BY-SA), BnF (data.bnf.fr &amp; catalogue), Library of Congress.<br>
-        Base locale sur votre appareil — sauvegarde volontaire sur GitHub.
+        Données : Wikipédia &amp; Wikidata (CC BY-SA), BnF (data.bnf.fr &amp; catalogue), Library of Congress.
       </div>
     </div>
   </section>
@@ -500,7 +499,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v69';
+const APP_VERSION = 'v70';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
@@ -903,7 +902,9 @@ const LIB_PAGE = 250;
 let libShown = LIB_PAGE;
 
 function normSearch(t) {
-  return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\u0142/g, 'l').replace(/[\u0111\u00f0]/g, 'd').replace(/\u00f8/g, 'o')
+    .replace(/[\u02be\u02bf\u02bc]/g, '');
 }
 
 function matchWords(hay, filter) {
@@ -915,8 +916,13 @@ function matchWords(hay, filter) {
 function familyKey(a) {
   let n = String(a.last || '').trim();
   if (!n) {
-    const toks = String(authorName(a)).split(/\s+/).filter(Boolean);
-    n = toks.length ? toks[toks.length - 1] : '';
+    let full = String(authorName(a)).replace(/\(\s*\d{3,4}(?:\s*[-\u2013]\s*\d{3,4})?\s*\)/g, ' ');
+    full = full.replace(/,\s*\d{3,4}(?:\s*[-\u2013]\s*\d{3,4})?\s*$/, '');
+    if (full.includes(',')) n = full.split(',')[0].trim();
+    else {
+      const toks = full.split(/\s+/).filter(Boolean);
+      n = toks.length ? toks[toks.length - 1] : '';
+    }
   }
   n = n.replace(/^(de|du|del|della|di|da|dos|das|des|do|la|le|el|al|bin|ibn|ben|van|von|der|den|ter)\s+/i, '');
   let k = normSearch(n).replace(/^[-' ]+/, '');
@@ -1059,6 +1065,7 @@ function renderSettingsStats() {
 }
 
 let alphaEntries = [];
+const RAIL_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ#'.split('');
 function renderAlphaRail(sortMode, total) {
   const rail = $('alpha-rail');
   if (!rail) return;
@@ -1067,19 +1074,24 @@ function renderAlphaRail(sortMode, total) {
     rail.innerHTML = '';
     return;
   }
-  rail.innerHTML = alphaEntries.map(e => '<span>' + esc(e.letter) + '</span>').join('');
+  const present = {};
+  alphaEntries.forEach(e => { present[e.letter] = true; });
+  rail.innerHTML = RAIL_LETTERS.map(L =>
+    '<span data-l="' + L + '"' + (present[L] ? '' : ' style="opacity:.22"') + '>' + L + '</span>').join('');
   rail.classList.remove('hidden');
 }
 function alphaLetterAt(clientY) {
-  if (!alphaEntries.length) return null;
   const rail = $('alpha-rail');
   if (!rail || rail.classList.contains('hidden')) return null;
   const r = rail.getBoundingClientRect();
-  const i = Math.max(0, Math.min(alphaEntries.length - 1,
-    Math.floor((clientY - r.top) / (r.height / alphaEntries.length))));
-  return alphaEntries[i].letter;
+  const i = Math.max(0, Math.min(RAIL_LETTERS.length - 1,
+    Math.floor((clientY - r.top) / (r.height / RAIL_LETTERS.length))));
+  return RAIL_LETTERS[i];
 }
+let alphaLast = null;
 function alphaJump(L) {
+  if (alphaLast === L) return;
+  alphaLast = L;
   const bubble = $('alpha-bubble');
   if (bubble) { bubble.textContent = L; bubble.classList.remove('hidden'); }
   const entry = alphaEntries.find(e => e.letter === L);
@@ -1095,13 +1107,13 @@ function alphaJump(L) {
   if (!rail) return;
   let dragging = false;
   const pick = y => { const L = alphaLetterAt(y); if (L) alphaJump(L); };
+  const stop = () => { dragging = false; alphaLast = null; const b = $('alpha-bubble'); if (b) b.classList.add('hidden'); };
   rail.addEventListener('touchstart', e => { e.preventDefault(); dragging = true; pick(e.touches[0].clientY); }, { passive: false });
   rail.addEventListener('touchmove', e => { e.preventDefault(); if (dragging) pick(e.touches[0].clientY); }, { passive: false });
-  ['touchend', 'touchcancel'].forEach(ev =>
-    rail.addEventListener(ev, () => { dragging = false; const b = $('alpha-bubble'); if (b) b.classList.add('hidden'); }));
+  ['touchend', 'touchcancel'].forEach(ev => rail.addEventListener(ev, stop));
   rail.addEventListener('mousedown', e => { dragging = true; pick(e.clientY); });
   rail.addEventListener('mousemove', e => { if (dragging) pick(e.clientY); });
-  document.addEventListener('mouseup', () => { dragging = false; const b = $('alpha-bubble'); if (b) b.classList.add('hidden'); });
+  document.addEventListener('mouseup', stop);
 })();
 
 
@@ -1726,7 +1738,10 @@ $('btn-gh-unlock').addEventListener('click', ghUnlock);
 $('btn-gh-lock').addEventListener('click', () => { ghLock(); toast('Sauvegarde verrouill\u00e9e.'); });
 
 function ghHeaders() {
-  return { Authorization: 'Bearer ' + ghCfg().token, Accept: 'application/vnd.github+json' };
+  const t = ghCfg().token;
+  const h = { Accept: 'application/vnd.github+json' };
+  if (t) h.Authorization = 'Bearer ' + t;
+  return h;
 }
 
 function ghHttpErr(res) {
@@ -1813,8 +1828,7 @@ function ghAutoSave() {
 $('btn-gh-load').addEventListener('click', async () => {
   const c = ghCfg();
   if (!c.token) { toast('D\u00e9verrouillez d\u2019abord la sauvegarde avec votre code \u2014 jeton absent.'); return; }
-  const mode = prompt('Charger la base depuis GitHub ?\nTapez R = remplacer toute la base par la version publi\u00e9e.\nTapez F = fusionner (vos donn\u00e9es actuelles sont conserv\u00e9es).\nAutre ou vide = annuler.');
-  if (mode !== 'R' && mode !== 'F') return;
+  if (!confirm('Charger la base publi\u00e9e sur GitHub ?\nVotre base locale sera remplac\u00e9e par la version g\u00e9n\u00e9rale.')) return;
   const btn = $('btn-gh-load');
   btn.disabled = true;
   ghStatus('Restauration en cours\u2026');
@@ -1824,24 +1838,14 @@ $('btn-gh-load').addEventListener('click', async () => {
     if (!res.ok) throw new Error(ghHttpErr(res));
     const parsed = JSON.parse(await res.text());
     if (!Array.isArray(parsed.authors)) throw new Error('format inattendu');
-    let added = 0;
-    if (mode === 'R') {
-      db = parsed;
-    } else {
-      for (const raw of parsed.authors) {
-        if (!findExisting(authorName(raw))) {
-          db.authors.push(Object.assign({}, raw, { id: uid(), status: 'library', addedAt: Date.now() }));
-          added++;
-        }
-      }
-    }
+    db = parsed;
     save();
     renderLibrary();
     renderSuggestions();
     updatePendingBadge();
     renderDuplicates();
     ghStatus('Restaur\u00e9 : ' + db.authors.length + ' auteur(s).');
-    toast(mode === 'R' ? 'Base remplac\u00e9e \u2014 ' + db.authors.length + ' auteur(s).' : 'Fusion : ' + added + ' nouvel(s) auteur(s).');
+    toast('Base charg\u00e9e depuis GitHub \u2014 ' + db.authors.length + ' auteur(s).');
   } catch (err) {
     ghStatus('\u00c9chec de la restauration : ' + err.message);
     toast('Erreur GitHub : ' + err.message);
@@ -1886,7 +1890,7 @@ async function autoSyncFromGitHub(verbose) {
       return;
     }
     if (!remoteSha && localStorage.getItem('poesie_xxe_gh_sync_commit')) {
-      if (verbose) toast('Mise à jour impossible — dépôt injoignable.');
+      if (verbose) toast('Mise \u00e0 jour impossible (GitHub : HTTP ' + (headRes ? headRes.status : 'r\u00e9seau') + ') \u2014 r\u00e9essayez plus tard.');
       return;
     }
     const parsed = JSON.parse(await ghRawFile(c.path));
