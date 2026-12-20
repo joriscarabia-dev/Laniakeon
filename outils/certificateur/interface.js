@@ -171,6 +171,25 @@ function saveMaj() {
   try { fs.writeFileSync(MAJ_FILE, JSON.stringify(state.majInfo)); } catch (e) {}
 }
 
+function readLocalBaseVersion() {
+  try {
+    const fd = fs.openSync(LOCAL_BASE, 'r');
+    const st = fs.fstatSync(fd);
+    const len = Math.min(st.size, 16384);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, st.size - len);
+    fs.closeSync(fd);
+    const txt = buf.toString('utf8');
+    const v = txt.match(/"baseVersion":\s*(\d+)/);
+    if (v) {
+      state.baseVersion = +v[1];
+      const p = txt.match(/"publishedAt":"([^"]+)"/);
+      if (p) state.basePublishedAt = p[1];
+    }
+  } catch (e) { /* base locale absente ou illisible */ }
+}
+readLocalBaseVersion();
+
 const GIT_ROOT = path.join(DIR, '..', '..');
 try { state.codeVersion = null; } catch (e) {}
 (function readCodeVersion() {
@@ -229,6 +248,8 @@ function pushLog(line) {
   if (n) state.noSource = +n[1];
   const q = line.match(/re-qualification : (\d+)/);
   if (q) state.requalif = +q[1];
+  const bv = line.match(/Version de la base : v?(\d+)/);
+  if (bv) { state.baseVersion = +bv[1]; state.basePublishedAt = new Date().toISOString(); }
   const ec = line.match(/(\d+)\s*\u00e9cart\u00e9/);
   if (ec) state.ecartes = +ec[1];
   broadcast({ type: 'state', state: publicState() });
@@ -433,6 +454,7 @@ const PAGE = `<!doctype html>
     </div>
     <div style="flex:0 0 auto;text-align:right;font-size:13px;color:var(--mut)">
       <span id="maj" class="badge" style="display:none"></span>
+      <div id="basever" class="badge" style="display:none;margin-top:5px"></div>
     </div>
   </div>
 
@@ -737,6 +759,19 @@ function render(s) {
   } else {
     m.textContent = 'V' + (s.version || '?') + ' · —';
     m.className = 'badge';
+  }
+  const bv = $('basever');
+  if (s.baseVersion) {
+    bv.style.display = '';
+    let t = 'Base v' + s.baseVersion;
+    if (s.basePublishedAt) {
+      const bd = new Date(s.basePublishedAt);
+      t += ' · ' + bd.toLocaleDateString('fr-FR') + ' ' + bd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    }
+    bv.textContent = t;
+    bv.className = 'badge ok';
+  } else {
+    bv.style.display = 'none';
   }
   $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');

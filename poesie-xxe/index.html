@@ -406,7 +406,7 @@
       <button class="btn secondary small" id="btn-credit-back" style="margin-bottom:14px">← Retour</button>
       <div style="font-size:34px">✒︎</div>
       <h2 class="sub" style="margin:6px 0 2px">Poètes du XX<sup>e</sup> siècle</h2>
-      <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span><div id="credit-date" style="font-size:12px;color:var(--ink-dim);margin-top:6px"></div></div>
+      <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span> <span id="credit-baseversion" style="display:none;font-size:12px;font-weight:600;color:var(--ok,#57c785);background:rgba(87,199,133,.12);border:1px solid rgba(87,199,133,.3);border-radius:999px;padding:3px 12px"></span><div id="credit-date" style="font-size:12px;color:var(--ink-dim);margin-top:6px"></div></div>
       <div style="font-size:15px;margin-bottom:4px">Conçu et développé par</div>
       <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:6px">© <span id="credit-year"></span> Joris Carabia — Tous droits réservés</div>
@@ -500,13 +500,19 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v66';
+const APP_VERSION = 'v67';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '17/12/2026';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
   document.getElementById('credit-year').textContent = String(new Date().getFullYear());
+  const cbv = document.getElementById('credit-baseversion');
+  const bvStored = localStorage.getItem('poesie_xxe_base_version');
+  if (cbv && bvStored) {
+    cbv.style.display = '';
+    cbv.textContent = 'Base v' + bvStored;
+  }
 } catch (e) { /* onglet absent */ }
 let db = { authors: [] };
 let detailId = null;
@@ -1277,10 +1283,12 @@ function updateListsSyncStatus() {
   if (!el) return;
   let txt = 'Jamais synchronisée avec le dépôt.';
   try {
+    const bv = localStorage.getItem('poesie_xxe_base_version');
     const upd = localStorage.getItem('poesie_xxe_base_updated');
     const chk = localStorage.getItem('poesie_xxe_last_check');
     const parts = [];
-    if (upd) parts.push('base du dépôt du ' + new Date(upd).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }));
+    if (bv) parts.push('base v' + bv);
+    if (upd) parts.push('dépôt du ' + new Date(upd).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }));
     if (chk) parts.push('dernière vérification ' + new Date(+chk).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }));
     if (parts.length) txt = parts.join(' · ').replace(/^./, c => c.toUpperCase());
   } catch (e) { /* dates invalides */ }
@@ -1883,6 +1891,7 @@ async function autoSyncFromGitHub(verbose) {
     }
     const parsed = JSON.parse(await ghRawFile(c.path));
     if (!parsed || !Array.isArray(parsed.authors)) { if (verbose) toast('Fichier de base illisible sur GitHub.'); return; }
+    if (parsed.baseVersion) { try { localStorage.setItem('poesie_xxe_base_version', String(parsed.baseVersion)); } catch (e) { /* stockage plein */ } }
     const remoteNames = new Set(parsed.authors.map(a => normNameKey(authorName(a))).filter(Boolean));
     const { added, filled } = mergeSharedAuthors(parsed);
     const removed = await applyRemovalsJournal(remoteNames);
