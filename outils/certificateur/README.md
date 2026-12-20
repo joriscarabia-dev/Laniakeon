@@ -274,3 +274,25 @@ node outils/certificateur/test.js
 À 3 workers, ~17 000 auteurs : environ 2 à 4 heures. Avec `--workers 5`, comptez moins,
 mais restez sous 6 pour ne pas être bridé par l'API Wikidata. L'outil peut être relancé :
 les œuvres déjà certifiées sont simplement confirmées.
+
+## Découverte de nouveaux auteurs (ordinateur)
+
+La case « **Découvrir de nouveaux auteurs** » (ou `--decouvrir`) lance avant le
+passage la même recherche que l'onglet Découvrir de l'application : les 6 pistes
+Wikidata (nés avec article FR, langue française, nationalité française, langue
+arabe, francophonie élargie, poétesses, Afrique & Caraïbes), année par année de
+1830 à 2005.
+
+- Chaque nouveau poète est ajouté **avec ses œuvres Wikidata** (dédupliquées),
+  puis bio, drapeaux et certification suivent dans le même passage.
+- Sont ignorés : auteurs déjà connus (Wikidata ou nom normalisé) et noms
+  présents au journal des écartés.
+- La recherche avance de **1 à 3 ans par passage** (par défaut 3) et reprend où
+  elle s'est arrêtée : le pointeur est conservé dans
+  `decouverte-pointeur.json`, à côté du certificateur.
+- Options : `--decouvrir-annees N` (années balayées par passage),
+  `--decouvrir-annee A` (reprendre à une année précise).
+
+```
+node certificateur.js --download --decouvrir --push
+```

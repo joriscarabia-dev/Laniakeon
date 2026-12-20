@@ -922,6 +922,269 @@ async function runReprise(opts) {
   }
 }
 
+/* ================= Découverte de nouveaux auteurs (port des pistes Wikidata de l'APK) ================= */
+
+const WD_FIRST_YEAR = 1830;
+const WD_LAST_YEAR = 2005;
+
+async function decPoetsBorn(year) {
+  const query =
+    'SELECT ?item ?label WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' ?article schema:about ?item ; schema:isPartOf <https://fr.wikipedia.org/> .' +
+    ' ?item rdfs:label ?label .' +
+    ' FILTER(LANG(?label) = "fr")' +
+    '} LIMIT 60';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = ((b.item && b.item.value) || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    if (qid && label) out.push({ qid, label });
+  }
+  return out;
+}
+
+async function decPoetsBornIntl(year) {
+  const query =
+    'SELECT ?item ?label WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' ?item wdt:P1412 wd:Q150 .' +
+    ' ?item wikibase:sitelinks ?sl . FILTER(?sl >= 1)' +
+    ' ?item rdfs:label ?label .' +
+    ' FILTER(LANG(?label) = "fr")' +
+    '} LIMIT 60';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = ((b.item && b.item.value) || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    if (qid && label) out.push({ qid, label });
+  }
+  return out;
+}
+
+async function decPoetsFrenchNat(year) {
+  const query =
+    'SELECT ?item ?label WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P27 wd:Q142 .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' ?item rdfs:label ?label .' +
+    ' FILTER(LANG(?label) = "fr")' +
+    '} LIMIT 200';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = ((b.item && b.item.value) || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    if (qid && label) out.push({ qid, label });
+  }
+  return out;
+}
+
+async function decPoetsByLangYear(year, langQid, langCode) {
+  const query =
+    'SELECT ?item ?label WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
+    ' { ?item wdt:P1412 wd:' + langQid + ' } UNION { ?item wdt:P103 wd:' + langQid + ' } .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?llang . FILTER(LANG(?llang) = "' + langCode + '") }' +
+    ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
+    ' BIND(COALESCE(?lfr, ?llang, ?len) AS ?label)' +
+    ' FILTER(BOUND(?label))' +
+    '} LIMIT 200';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = ((b.item && b.item.value) || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    if (qid && label) out.push({ qid, label });
+  }
+  return out;
+}
+
+async function decPoetesses(year) {
+  const query =
+    'SELECT ?item ?label ?nat WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P21 wd:Q6581072 .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' OPTIONAL { ?item wdt:P27 ?nat }' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?lar . FILTER(LANG(?lar) = "ar") }' +
+    ' BIND(COALESCE(?lfr, ?lar, "") AS ?label)' +
+    '} LIMIT 80';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = ((b.item && b.item.value) || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    const nat = ((b.nat && b.nat.value) || '').split('/').pop();
+    if (qid && label) out.push({ qid, label, natQid: nat });
+  }
+  return out;
+}
+
+async function decPoetsFrancophonie(year) {
+  const query =
+    'SELECT ?item ?label ?nat WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P27 ?nat .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' FILTER(?nat IN (wd:Q31, wd:Q39, wd:Q16, wd:Q32, wd:Q235, wd:Q262, wd:Q1028, wd:Q948, wd:Q79, wd:Q822, wd:Q858, wd:Q796, wd:Q219060))' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?lar . FILTER(LANG(?lar) = "ar") }' +
+    ' BIND(COALESCE(?lfr, ?lar, "") AS ?label)' +
+    '} LIMIT 80';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = ((b.item && b.item.value) || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    const nat = ((b.nat && b.nat.value) || '').split('/').pop();
+    if (qid && label) out.push({ qid, label, natQid: nat });
+  }
+  return out;
+}
+
+async function decPoetsByNats(year, natQids, limit) {
+  const query =
+    'SELECT ?item ?label ?nat WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P27 ?nat .' +
+    ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' FILTER(?nat IN (wd:' + natQids.join(', wd:') + '))' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?lar . FILTER(LANG(?lar) = "ar") }' +
+    ' BIND(COALESCE(?lfr, ?lar, "") AS ?label)' +
+    '} LIMIT ' + (limit || 80);
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = ((b.item && b.item.value) || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    const nat = ((b.nat && b.nat.value) || '').split('/').pop();
+    if (qid && label) out.push({ qid, label, natQid: nat });
+  }
+  return out;
+}
+
+const AFRIQUE_NATS = ['Q1041', 'Q912', 'Q1008', 'Q1006', 'Q1009', 'Q1019', 'Q790', 'Q962', 'Q965', 'Q945', 'Q1032', 'Q971', 'Q974', 'Q1000'];
+
+const DECOUVRIR_PISTES = [
+  {
+    key: 'born',
+    sources: [
+      { fn: decPoetsBorn, source: y => 'Wikidata — poètes nés en ' + y },
+      { fn: decPoetsBornIntl, source: y => 'Wikidata — langue française, nés en ' + y }
+    ]
+  },
+  { key: 'frnat', sources: [{ fn: decPoetsFrenchNat, source: y => 'Wikidata — nationalité française, nés en ' + y }] },
+  { key: 'ar', sources: [{ fn: y => decPoetsByLangYear(y, 'Q13955', 'ar'), source: y => 'Wikidata — langue arabe, nés en ' + y }] },
+  { key: 'franco', sources: [{ fn: decPoetsFrancophonie, source: y => 'Wikidata — francophonie élargie, nés en ' + y }] },
+  { key: 'fem', sources: [{ fn: decPoetesses, source: y => 'Wikidata — poétesses, nées en ' + y }] },
+  { key: 'afrique', sources: [{ fn: y => decPoetsByNats(y, AFRIQUE_NATS), source: y => 'Wikidata — Afrique & Caraïbes francophones, nés en ' + y }] }
+];
+
+function decPointeurPath() { return path.join(__dirname, 'decouverte-pointeur.json'); }
+
+function decLoadPointeur() {
+  try { return JSON.parse(fs.readFileSync(decPointeurPath(), 'utf8')) || {}; } catch (e) { return {}; }
+}
+
+function decSavePointeur(pt) {
+  try { fs.writeFileSync(decPointeurPath(), JSON.stringify(pt, null, 1)); } catch (e) { /* lecture seule : reprise impossible, sans gravité */ }
+}
+
+function dedupeWorksList(items) {
+  const seen = new Set();
+  const out = [];
+  for (const it of items) {
+    const title = String((it && it.title) || '').trim();
+    if (!title || /^[Qq]\d+$/.test(title)) continue;
+    const k = normWorkKey(title);
+    const ek = editionKey(title);
+    if (k && seen.has(k)) continue;
+    if (ek && seen.has(ek)) continue;
+    if (k) seen.add(k);
+    if (ek) seen.add(ek);
+    const k2 = k.replace(/\b(1[5-9]\d{2}|20\d{2})\b/g, '#').replace(/\b\d{1,2}\b/g, '#').replace(/\s+/g, ' ').trim();
+    if (k2 && k2 !== k) {
+      if (seen.has(k2)) continue;
+      seen.add(k2);
+    }
+    out.push({ title, year: (it && it.year) || null });
+  }
+  return out.slice(0, 60);
+}
+
+async function decouvrirAuteurs(base, opts) {
+  const pointeur = decLoadPointeur();
+  const annees = Math.max(1, parseInt(opts.decouvrirAnnees, 10) || 3);
+  const existingQ = new Set((base.authors || []).map(a => a.wikidataId).filter(Boolean));
+  const existingN = new Set((base.authors || []).map(a => normNameKey(a.fullName || authorName(a))).filter(Boolean));
+  const rem = await ghDownloadRemovals(opts.repo);
+  for (const e of (rem.ecartes || [])) existingN.add(normNameKey(e.nom));
+  const seenQ = new Set();
+  let added = 0, skipped = 0;
+  for (const piste of DECOUVRIR_PISTES) {
+    let y = parseInt(opts.decouvrirAnnee, 10) || parseInt(pointeur[piste.key], 10) || WD_FIRST_YEAR;
+    if (isNaN(y) || y < WD_FIRST_YEAR || y > WD_LAST_YEAR) y = WD_FIRST_YEAR;
+    for (let i = 0; i < annees && y <= WD_LAST_YEAR; i++) {
+      const year = y;
+      for (const src of piste.sources) {
+        let rows = [];
+        try {
+          rows = await src.fn(year);
+        } catch (e) {
+          process.stderr.write('  Découverte : ' + src.source(year) + ' indisponible (' + e.message + ') — reprise au prochain passage\n');
+          continue;
+        }
+        let nouv = 0;
+        for (const row of rows) {
+          if (!row.qid || !row.label || /^[Qq]\d+$/.test(row.label)) continue;
+          if (seenQ.has(row.qid) || existingQ.has(row.qid)) continue;
+          seenQ.add(row.qid);
+          if (existingN.has(normNameKey(row.label))) { skipped++; continue; }
+          let works = [];
+          try {
+            works = dedupeWorksList(await wikidataAuthorWorks(row.qid));
+          } catch (e) {
+            process.stderr.write('  Découverte : œuvres de ' + row.label + ' indisponibles (' + e.message + ') — fiche ignorée, revue au prochain passage\n');
+            continue;
+          }
+          if (!works.length) continue;
+          const parts = String(row.label).trim().split(/\s+/);
+          const entry = {
+            id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+            first: parts.length > 1 ? parts.slice(0, -1).join(' ') : row.label.trim(),
+            last: parts.length > 1 ? parts[parts.length - 1] : '',
+            fullName: row.label.trim(),
+            status: 'library',
+            wikidataId: row.qid,
+            source: src.source(year),
+            addedBy: 'certificateur',
+            addedAt: Date.now(),
+            works: works.map(w => w.title)
+          };
+          if (row.natQid) entry.natQid = row.natQid;
+          base.authors.push(entry);
+          existingQ.add(row.qid);
+          existingN.add(normNameKey(entry.fullName));
+          nouv++; added++;
+        }
+        if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + ' nouveau(x) auteur(s) avec œuvres\n');
+      }
+      pointeur[piste.key] = year >= WD_LAST_YEAR ? WD_FIRST_YEAR : year + 1;
+      y = pointeur[piste.key];
+      decSavePointeur(pointeur);
+    }
+  }
+  decSavePointeur(pointeur);
+  process.stderr.write('  Découverte : bilan ' + added + ' ajout(s), ' + skipped + ' déjà connu(s) par le nom — pointeurs enregistrés\n');
+  return added;
+}
+
 /* ================= Main ================= */
 
 function parseArgs(argv) {
@@ -945,6 +1208,9 @@ function parseArgs(argv) {
     else if (a === '--download') o.download = true;
     else if (a === '--dry-run') o.dryRun = true;
     else if (a === '--continu') o.continu = true;
+    else if (a === '--decouvrir') o.decouvrir = true;
+    else if (a === '--decouvrir-annees') o.decouvrirAnnees = parseInt(argv[++i], 10) || 3;
+    else if (a === '--decouvrir-annee') o.decouvrirAnnee = parseInt(argv[++i], 10) || 0;
   }
   return o;
 }
@@ -991,6 +1257,11 @@ async function main() {
   if (opts.reset) {
     const n = resetBase(base);
     process.stderr.write('Mode --reset : verdicts effac\u00e9s sur ' + n + ' fiche(s) \u2014 toute la base va \u00eatre rejug\u00e9e avec les r\u00e8gles actuelles ; les \u0153uvres retir\u00e9es lors des passages pr\u00e9c\u00e9dents ne reviennent pas (voir --reprise).\n');
+  }
+  if (opts.decouvrir) {
+    process.stderr.write('Découverte : recherche de nouveaux auteurs (Wikidata, 6 pistes)…\n');
+    const n = await decouvrirAuteurs(base, opts);
+    if (!n) process.stderr.write('Découverte : aucun nouvel auteur sur les années balayées.\n');
   }
   const libAll = (base.authors || []).filter(a => a.status === 'library');
   const authors = libAll.filter(a => (a.works || []).length);
@@ -1156,4 +1427,4 @@ function editionKey(s) {
 }
 
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs };
