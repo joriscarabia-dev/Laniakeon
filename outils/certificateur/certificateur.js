@@ -1376,9 +1376,12 @@ async function main() {
   if (opts.push) {
     if (opts.dryRun) { console.log('--dry-run : publication ignorée.'); return; }
     if (!opts.token) { console.error('--push nécessite un jeton : --token ghp_… ou variable d\'environnement GH_TOKEN (scope repo).'); process.exit(1); }
+    base.baseVersion = (base.baseVersion || 0) + 1;
+    base.publishedAt = nowIso;
+    process.stderr.write('Version de la base : v' + base.baseVersion + '\n');
     process.stderr.write('Publication de base.json sur main…\n');
-    await ghPushBase(opts.repo, opts.token, base, 'Certificateur de bureau — certification des œuvres (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées)', removals);
-    console.log('Publié sur ' + opts.repo + ' (main) — l\'APK téléchargera la base à jour.');
+    await ghPushBase(opts.repo, opts.token, base, 'Certificateur de bureau — certification des œuvres (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées) — base v' + base.baseVersion, removals);
+    console.log('Publié sur ' + opts.repo + ' (main) — base v' + base.baseVersion + ' — l\'APK téléchargera la base à jour.');
   } else if (!opts.out) {
     console.log('Aperçu uniquement (ni --out ni --push) : aucune donnée écrite.');
   }
