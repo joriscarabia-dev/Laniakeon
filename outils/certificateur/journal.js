@@ -136,4 +136,4 @@ async function sendReport(rep) {
   return { ok: true, issue: num, comments: posted };
 }
 
-module.exports = { sendReport, header, chunk, ISSUE_TITLE, REPO };
+module.exports = { sendReport, header, chunk, ghReq, ISSUE_TITLE, REPO };
