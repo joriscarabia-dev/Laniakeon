@@ -115,10 +115,11 @@ function searchBase(base, params) {
   }
   hits.sort((x, y) => String(x.last || x.fullName || '').localeCompare(String(y.last || y.fullName || ''), 'fr'));
   const toRoman = (n) => ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI'][n - 1] || String(n);
+  const all = params.get('all') === '1';
   return {
     total: hits.length,
     offset,
-    page: hits.slice(offset, offset + PAGE).map(a => ({
+    page: (all ? hits : hits.slice(offset, offset + PAGE)).map(a => ({
       id: a.id,
       nom: [a.first, a.last].filter(Boolean).join(' ') || a.fullName,
       naissance: a.birth || null, deces: a.death || null,
@@ -373,14 +374,14 @@ const PAGE = `<!doctype html>
   .pct { font-size:13px; color:var(--mut); margin-top:4px; }
   pre { background:#26241f; color:#e8e2d4; padding:14px; border-radius:8px; height:320px; overflow:auto; font:13px/1.45 Consolas, monospace; white-space:pre-wrap; }
   .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; color:var(--ink); }
-  .aut-card { display:flex; gap:12px; padding:10px 8px; border-bottom:1px solid #eee7d8; cursor:pointer; align-items:flex-start; border-radius:8px; }
-  .aut-card:hover { background:#faf7f0; }
-  .aut-photo { width:56px; height:56px; border-radius:8px; object-fit:cover; background:#e4ded2; flex:0 0 auto; }
-  .fiche-photo { width:160px; max-width:40vw; border-radius:10px; object-fit:cover; background:#e4ded2; flex:0 0 auto; }
+  .aut-card { display:flex; gap:12px; padding:10px 12px; margin:6px 0; border:1px solid #eee7d8; border-radius:10px; background:#fff; cursor:pointer; align-items:center; }
+  .aut-card:hover { background:#faf7f0; box-shadow:0 1px 4px rgba(60,50,20,.08); }
+  .aut-photo { width:54px; height:54px; border-radius:10px; object-fit:cover; background:#efe9db; flex:0 0 auto; }
+  .fiche-photo { width:160px; max-width:40vw; border-radius:10px; object-fit:cover; background:#efe9db; flex:0 0 auto; }
   .works-box { max-height:340px; overflow-y:auto; border:1px solid #e4ded2; border-radius:8px; padding:6px 12px; background:#faf7f0; }
   .works-box li { margin:4px 0; }
   .tabs { display:flex; gap:8px; margin:14px 0 4px; }
-  .tab { padding:8px 16px; border-radius:99px; border:1px solid #d8d2c2; background:#fff; cursor:pointer; font-size:14.5px; }
+  .tab { padding:8px 16px; border-radius:99px; border:1px solid #d8d2c2; background:#fff; cursor:pointer; font-size:14.5px; color:var(--ink); }
   .tab.active { background:var(--acc); color:#fff; border-color:var(--acc); }
   .ok { background:#e3f2e8; color:var(--ok); } .warn { background:#faeeda; color:var(--warn); }
   a { color:var(--acc); }
@@ -591,22 +592,27 @@ function photoHtml(src, cls) {
 async function doBase(off) {
   bOffset = off || 0;
   ficheId = null;
-  $('bres').innerHTML = '<p style="color:var(--mut)">Lecture de la base locale…</p>';
+  if (!$('bres').innerHTML) $('bres').innerHTML = '<p style="color:var(--mut)">Lecture de la base locale…</p>';
   try {
     const u = new URL('/api/search', location);
     u.searchParams.set('q', $('bq').value);
     u.searchParams.set('statut', $('bstatut').value);
-    u.searchParams.set('offset', bOffset);
+    u.searchParams.set('all', '1');
     const d = await (await fetch(u)).json();
     if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
+    const sig = d.total + '|' + d.page.map(a => a.id + ':' + a.statut + ':' + a.certifiees).join(',');
+    if (sig === doBase.lastSig) return;
+    doBase.lastSig = sig;
+    const y = window.scrollY;
     let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s) — base du PC · cliquez sur un auteur pour sa fiche</p>';
     html += d.page.map(a => {
       const bl = BSTAT[a.statut] || BSTAT['sans-info'];
       let h = '<div class="aut-card" data-id="' + escHtml(a.id) + '">' +
         photoHtml(a.photo, 'aut-photo') +
         '<div style="flex:1;min-width:0">' +
-        '<div><b style="color:var(--ink);font-size:16px">' + escHtml(a.nom) + '</b>' + (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') +
-        ' <span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:6px">' + bl[0] + '</span></div>' +
+        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:var(--ink);font-size:16px">' + escHtml(a.nom) + '</b>' +
+        (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') +
+        '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
         '<div style="font-size:13px;color:var(--mut)">' +
         (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') +
         (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') +
@@ -615,12 +621,8 @@ async function doBase(off) {
         '</div></div>';
       return h;
     }).join('');
-    if (bOffset + d.page.length < d.total) {
-      html += '<p><button class="secondary" id="bmore">Suivant (déjà affichés : ' + (bOffset + d.page.length) + ')</button></p>';
-    }
     $('bres').innerHTML = html;
-    const more = $('bmore');
-    if (more) more.addEventListener('click', () => doBase(bOffset + 50));
+    window.scrollTo(0, y);
     document.querySelectorAll('.aut-card').forEach(el => el.addEventListener('click', () => doFiche(el.getAttribute('data-id'))));
   } catch (e) {
     $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
