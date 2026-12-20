@@ -734,7 +734,6 @@ function openAppWindow(url) {
 
 server.on('error', (e) => {
   if (e && e.code === 'EADDRINUSE') {
-    try { openAppWindow('http://localhost:' + PORT); } catch (e2) {}
     process.exit(0);
   }
   throw e;
