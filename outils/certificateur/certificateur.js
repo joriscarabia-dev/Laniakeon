@@ -330,13 +330,16 @@ async function enrichAuthors(base, opts) {
 
   function chunks(arr, n) { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; }
   let done = 0;
+  let anyProcessed = false;
   for (const ch of chunks(qidTargets, BATCH)) {
     const q = 'SELECT ?item ?qid ?image ?birth ?death ?desc WHERE { VALUES ?item { ' + ch.map(x => 'wd:' + x).join(' ') +
       ' } OPTIONAL { ?item wdt:P18 ?image. } OPTIONAL { ?item wdt:P569 ?b. } OPTIONAL { ?item wdt:P570 ?d. }' +
       ' OPTIONAL { ?item schema:description ?desc. FILTER(LANG(?desc) = "fr") }' +
       ' BIND(REPLACE(STR(?item), "http://www.wikidata.org/entity/", "") AS ?qid) }';
     try {
-      await applyRows(await sparqlRows(q), row => {
+      const rows = await sparqlRows(q);
+      if (rows.length > 0) anyProcessed = true;
+      await applyRows(rows, row => {
         const qq = rowVal(row, 'qid');
         return (byQid.get(qq) || []);
       });
@@ -350,7 +353,9 @@ async function enrichAuthors(base, opts) {
       ' OPTIONAL { ?item schema:description ?desc. FILTER(LANG(?desc) = "fr") }' +
       ' BIND(REPLACE(STR(?item), "http://www.wikidata.org/entity/", "") AS ?qid) }';
     try {
-      await applyRows(await sparqlRows(q), row => {
+      const rows = await sparqlRows(q);
+      if (rows.length > 0) anyProcessed = true;
+      await applyRows(rows, row => {
         const ark = String(rowVal(row, 'ark') || '').replace(/^.*\//, '');
         return (byArk.get(ark) || []);
       });
@@ -358,7 +363,8 @@ async function enrichAuthors(base, opts) {
     done += ch.length;
     if (done % (BATCH * 5) === 0) process.stderr.write('  Enrichissement : ' + done + '/' + total + '\u2026\n');
   }
-  process.stderr.write('Enrichissement termin\u00e9 : +' + stats.photos + ' photo(s), +' + stats.dates + ' date(s), +' + stats.qids + ' identifiant(s) Wikidata, +' + stats.descs + ' description(s)\n');
+  if (!anyProcessed) process.stderr.write('Enrichissement : aucune fiche enrichie (toutes d\u00e9j\u00e0 compl\u00e8tes ou sources indisponibles)\n');
+  else process.stderr.write('Enrichissement termin\u00e9 : +' + stats.photos + ' photo(s), +' + stats.dates + ' date(s), +' + stats.qids + ' identifiant(s) Wikidata, +' + stats.descs + ' description(s)\n');
   return stats;
 }
 
