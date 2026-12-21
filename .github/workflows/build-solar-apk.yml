@@ -1,0 +1,83 @@
+name: Build APK Laniakeon Solar
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'solar-3d/android/**'
+      - '.github/appicon/**'
+      - '.github/workflows/build-solar-apk.yml'
+  pull_request:
+    paths:
+      - 'solar-3d/android/**'
+      - '.github/appicon/**'
+      - '.github/workflows/build-solar-apk.yml'
+
+concurrency:
+  group: solar-apk-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: solar-3d/android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: solar-3d/android/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Installer les dépendances
+        run: npm ci --no-audit --no-fund
+
+      - name: Tester le modèle biologique et les ressources locales
+        run: npm test
+
+      - name: Préparer le projet Android Capacitor
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: solar-gradle-${{ hashFiles('solar-3d/android/package-lock.json') }}
+          restore-keys: solar-gradle-
+
+      - name: Appliquer les icônes Laniakeon
+        run: |
+          R=android/app/src/main/res
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp ../../.github/appicon/mipmap-$d/ic_launcher.png "$R/mipmap-$d/ic_launcher.png"
+            cp ../../.github/appicon/mipmap-$d/ic_launcher_round.png "$R/mipmap-$d/ic_launcher_round.png"
+            cp ../../.github/appicon/mipmap-$d/ic_launcher_foreground.png "$R/mipmap-$d/ic_launcher_foreground.png"
+          done
+          cp ../../.github/appicon/ic_launcher_background.xml "$R/values/ic_launcher_background.xml"
+
+      - name: Construire l’APK debug
+        working-directory: solar-3d/android/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Publier l’APK comme artefact de test
+        uses: actions/upload-artifact@v4
+        with:
+          name: laniakeon-solar-apk-${{ github.run_number }}
+          path: solar-3d/android/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
