@@ -1,5 +1,10 @@
 # Notes de patch — Certificateur
 
+## V52 — 2026-12-21
+- Certification BnF repensée : le catalogue complet de l'auteur est récupéré en une requête (au lieu d'une requête par œuvre) puis chaque œuvre y est comparée — beaucoup moins de requêtes BnF et un meilleur taux de certification (sujets 606/608 lus sur toutes les notices).
+- Filtrage des homonymes : une notice ne juge une œuvre que si l'un de ses auteurs (champs 100/700) partage un nom avec l'auteur visé — fin des verdicts portés par un autre « Vega » ou « Miller ».
+- Les œuvres introuvables dans le catalogue BnF de l'auteur sont signalées « absente du catalogue BnF de l'auteur » (toujours conservées, jamais supprimées).
+
 ## V51 — 2026-12-21
 - Étape 1 (bios et drapeaux) limitée aux fiches réellement traitées dans le passage : avec « Nouveaux auteurs = 5 », on ne lit plus 300 notices BnF / IdRef / 300 biographies pour rien — la base complète reste enrichissable via la case « Compléter les fiches ».
 

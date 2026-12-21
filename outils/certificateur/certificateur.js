@@ -467,7 +467,13 @@ function parseBnfTypes(xml) {
       const c = /code="a">([^<]*)</.exec(f[1]);
       if (c) subjects.push(c[1]);
     }
-    if (title) out.push({ title, types, subjects });
+    const authors = [];
+    const autRe = /tag="(?:100|700)"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
+    while ((f = autRe.exec(rec))) {
+      const c = /code="a">([^<]*)</.exec(f[1]);
+      if (c) authors.push(c[1]);
+    }
+    if (title) out.push({ title, types, subjects, authors });
   }
   return out;
 }
@@ -476,8 +482,19 @@ function parseBnfTypes(xml) {
  * ne correspond au titre ; 'texte' si BnF connaît un imprimé (genre non précisé) ;
  * 'prose' si le document est une partition, un son, une image, une carte… */
 const BNF_POETRY_SUBJECT_RE = /(po[e\u00e9\u00e8]si|poetry|poem)/i;
-function bnfWorkVerdict(records, workTitle) {
-  const matched = (records || []).filter(r => titleMatches(r.title, workTitle));
+/* Une notice ne compte que si l'un de ses auteurs (100/700) partage un token avec
+ * l'auteur visé — évite de juger une œuvre d'après un homonyme. */
+function nameTokens(s) {
+  return String(s || '').split(/[^A-Za-z\u00c0-\u00ff]+/).map(t => normNameKey(t)).filter(t => t.length >= 3);
+}
+function authorCompatible(recAuthors, author) {
+  if (!recAuthors || !recAuthors.length || !author) return true;
+  const toks = nameTokens(author);
+  if (!toks.length) return true;
+  return (recAuthors || []).some(ra => nameTokens(ra).some(t => toks.indexOf(t) >= 0));
+}
+function bnfWorkVerdict(records, workTitle, authorName) {
+  const matched = (records || []).filter(r => titleMatches(r.title, workTitle) && authorCompatible(r.authors, authorName));
   if (!matched.length) return null;
   const allTypes = [];
   for (const r of matched) for (const t of (r.types || [])) if (allTypes.indexOf(t) < 0) allTypes.push(t);
@@ -493,6 +510,22 @@ async function bnfWorkLookup(title, author) {
   const q = 'bib.author all "' + String(author).replace(/"/g, ' ') + '" and bib.title all "' + String(title).replace(/"/g, ' ').slice(0, 80) + '"';
   const xml = await httpText('https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent(q) + '&maximumRecords=5&recordSchema=intermarcxchange', 'bnf');
   return parseBnfTypes(xml);
+}
+
+/* Catalogue complet d'un auteur en une requête (2 pages max) : titres + types + sujets.
+ * Une œuvre interrogée contre ce catalogue évite autant de requêtes que d'œuvres. */
+async function bnfAuthorCatalog(author) {
+  const base = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent('bib.author all "' + String(author).replace(/"/g, ' ') + '"') + '&maximumRecords=100&recordSchema=intermarcxchange';
+  const xml1 = await httpText(base, 'bnf');
+  const recs = parseBnfTypes(xml1);
+  const nm = /<srw:numberOfRecords>(\d+)<\/srw:numberOfRecords>/.exec(xml1);
+  if (nm && parseInt(nm[1], 10) > 100) {
+    try {
+      const xml2 = await httpText(base + '&startRecord=101', 'bnf');
+      for (const r of parseBnfTypes(xml2)) recs.push(r);
+    } catch (e) { /* une page suffit */ }
+  }
+  return recs;
 }
 
 function parseOlDocs(txt) {
@@ -614,6 +647,9 @@ async function certifyAuthor(a, opts) {
     if (!isPoetryWork(w)) return false;
     return true;
   }).slice(0, webCap);
+  let cat = null;
+  try { cat = await bnfAuthorCatalog(authorName(a)); } catch (e) { /* réseau : repli requête par œuvre */ }
+  if (cat) process.stderr.write('  ' + authorName(a) + ' : catalogue BnF de l\'auteur — ' + cat.length + ' notice(s) (1 requ\u00eate pour toutes les \u0153uvres)\n');
   for (const w of indecises) {
     const ckey = normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
     let bv = null, ov = null, fromCache = false;
@@ -622,8 +658,12 @@ async function certifyAuthor(a, opts) {
       bv = hit.bv || null; ov = hit.ov || null; fromCache = true;
     } else {
       try {
-        const recs = await bnfWorkLookup(w, authorName(a));
-        bv = bnfWorkVerdict(recs, w);
+        if (cat) {
+          bv = bnfWorkVerdict(cat, w, authorName(a));
+        } else {
+          const recs = await bnfWorkLookup(w, authorName(a));
+          bv = bnfWorkVerdict(recs, w, authorName(a));
+        }
         if (!(bv && (bv.verdict === 'poetic' || bv.verdict === 'prose'))) {
           const docs = await olWorkLookup(w, authorName(a));
           ov = olWorkVerdict(docs, w);
@@ -653,6 +693,8 @@ async function certifyAuthor(a, opts) {
       } else {
         process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eat \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       }
+    } else if (!bv && cat && !ov) {
+      process.stderr.write('  ' + authorName(a) + ' : \u00ab ' + w + ' \u00bb absente du catalogue BnF de l\u2019auteur (' + cat.length + ' notice(s)) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
     }
   }
   const r = applyCertification(a, wdWorks.concat(extra), llmMap, opts);
@@ -1718,4 +1760,4 @@ function editionKey(s) {
 }
 
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
