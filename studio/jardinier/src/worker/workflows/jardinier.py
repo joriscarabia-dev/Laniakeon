@@ -300,7 +300,16 @@ async def contexte_recent() -> str:
             notes = nres.text if nres.status_code == 200 else ""
         except Exception:
             notes = ""
-    return "VERSION ACTUELLE : V" + version + "\n\nNOTES DE PATCH RECENTES (deja fait, ne pas re-proposer) :\n" + notes[:2500]
+        try:
+            sres = await client.get(RAW_BASE + "/main/outils/certificateur/suggestions-jardinier.md")
+            sugg = sres.text if sres.status_code == 200 else ""
+        except Exception:
+            sugg = ""
+    return (
+        "VERSION ACTUELLE : V" + version
+        + "\n\nNOTES DE PATCH RECENTES (deja fait, ne pas re-proposer) :\n" + notes[:2500]
+        + "\n\nSUGGESTIONS DU SUPERVISEUR (pistes analysees sur des journaux reels, pas encore faites) :\n" + sugg[:2500]
+    )
 
 
 async def proposer_impl(rapport: str, findings: list, stats: dict, erreur_precedente: str | None) -> dict:
@@ -348,7 +357,9 @@ async def proposer_impl(rapport: str, findings: list, stats: dict, erreur_preced
         "3) fiabilite et coherence de la base.\n"
         "INTERDITS : patch cosmétique (simple message de log, reformulation), montee de version sans "
         "changement reel de code, modification des tests, proposition deja listee dans les notes de "
-        "patch recentes. Si aucune amelioration nouvelle et sure : action none avec la raison."
+        "patch recentes. Si aucune amelioration nouvelle et sure : action none avec la raison.\n"
+        "Les SUGGESTIONS DU SUPERVISEUR sont des pistes validees sur des journaux reels : privilegie-en "
+        "une si elle est petite, sure et nouvelle, et dis dans ta raison laquelle tu as choisie."
     )
     usr1 = (
         "RAPPORT DU PASSAGE (extrait) :\n" + digest_rapport(rapport)[:3500]
