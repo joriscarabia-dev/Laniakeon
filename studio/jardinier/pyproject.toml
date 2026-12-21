@@ -1,0 +1,18 @@
+[project]
+name = "jardinier-laniakeon"
+version = "0.1.0"
+description = "Worker Mistral Workflows : traitement automatique des rapports du certificateur (analyse + PR d'amelioration) pour joriscarabia-dev/Laniakeon"
+requires-python = ">=3.12"
+dependencies = [
+  "mistralai-workflows>=3.10",
+  "mistralai-workflows-plugins-triggers",
+  "mistralai-workflows-plugins-mistralai",
+  "httpx>=0.27",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
