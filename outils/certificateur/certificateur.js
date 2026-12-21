@@ -19,7 +19,7 @@ const path = require('path');
 
 const JUNK_WORK_RE = /^(gallica|wikisource|wikimedia commons|commons|internet archive|archive\.org|google books|google livres|bnf|b\.n\.f\.|data\.bnf\.fr|catalogue\.bnf\.fr|ark:|notice|lire en ligne|en ligne|texte intégral|pdf|epub|télécharger|voir en ligne|document numérique)$/i;
 const JUNK_WORK_HINT_RE = /lire en ligne|sur gallica|sur wikisource|ark:\/12148|https?:\/\/|\bwww\.|consulté le|\bISBN\b/i;
-const REF_SOURCE_RE = /(b[ée]n[ée]zit|grove art|base l[ée]onore|l[ée]onore|kunstindeks|british museum|mus[ée]e d'orsay|mus[ée]e du louvre|mus[ée]e rodin|dictionnaire (critique|biographique|des peintres|des sculpteurs|des auteurs)|encyclop[eé]die|idref|worldcat|viaf|isni\b|biblioth[èe]que nationale|base de donn[ée]es|archives nationales|site officiel|dictionnaire amandel|deutsche biographie|dictionary of|slub|sudoc|worldcat|opus musicum|rilm|grove dictionary|treccani|universalis|enc[yi]clop[eéè]dia)/i;
+const REF_SOURCE_RE = /(b[ée]n[ée]zit|grove art|base l[ée]onore|l[ée]onore|kunstindeks|british museum|mus[ée]e d'orsay|mus[ée]e du louvre|mus[ée]e rodin|dictionnaire (critique|biographique|des peintres|des sculpteurs|des auteurs)|encyclop[eé]die|idref|worldcat|viaf|isni\b|biblioth[èe]que nationale|base de donn[ée]es|archives nationales|site officiel|dictionnaire amandel|deutsche biographie|dictionary of|slub|sudoc|worldcat|opus musicum|rilm|grove dictionary|treccani|universalis|enc[yi]clop[eéè]dia|enciklop|encyklop|brockhaus|\bleksikon\b|britannica)/i;
 const SCULPT_MEDIUM_RE = /(\bstatue\b|\bstatues\b|\bbronze\b|\bmarbre\b|\bpl[âa]tre\b|\bbuste\b|\bbas-relief\b|\bm[ée]daillon\b|\bfresque\b|\baquarelle\b|\bdesin\b|\bdessin\b|\bgravure\b|\bpeinture\b|\bterracotta\b|\bpierre de\b|\bbois polychrome\b)/i;
 const MUSIC_TITLE_RE = /(concerto|symphonie|sonate|sonatine|ouverture\s|overture|\bmesse\b|requiem|op[ée]ra\b|quatuor|quintette|trio pour|pr[ée]lude|fugue\b|toccata|passacaille|rhapsodie|s[ée]r[ée]nade|divertimento|concertino|oratorio|cantate|nocturne pour|impromptu|bagatelle|intermezzo|po[èe]me symphonique|suite pour|variations pour|chanson pour|concert pour)/i;
 const PROSE_TITLE_RE = /(compte-rendu|compte rendu|\brevue\b|bulletin|discours de|rapport sur|notice sur|note sur|[ée]loge de|hommage [àa]|pendant le si[èe]ge|souvenirs de|[ée]tude sur|essai sur|tombeau de|[àa] la m[ée]moire de)/i;
@@ -282,7 +282,7 @@ const wikidataEntityByArk = ark => wikidataEntityByProp('P268', String(ark || ''
 /* ================= LLM local optionnel (Ollama) — signal, jamais juge unique ================= */
 
 async function ollamaClassify(base, model, author, titles) {
-  const sys = 'Tu es un bibliographe expert de la littérature francophone. Pour chaque titre d\'œuvre, réponds uniquement en JSON : {"titres":{"<titre>":"poesie"|"inconnu"}}. "poesie" seulement si tu CONNAIS l\'œuvre et qu\'elle est un recueil ou un poème. Si tu ne connais pas l\'œuvre, ou que tu hésites : "inconnu". Ne devine jamais à partir du seul style du titre. Une œuvre que tu ne connais pas doit rester "inconnu".';
+  const sys = 'Tu es un bibliographe expert de la littérature francophone. Pour chaque titre d\'œuvre, réponds uniquement en JSON : {"titres":{"<titre>":"poesie"|"prose"|"inconnu"}}. "poesie" seulement si tu CONNAIS l\'œuvre et qu\'elle est un recueil ou un poème. "prose" si le titre indique CLAIREMENT une œuvre non poétique (roman, théâtre, discours, monographie locale, histoire, manuel, correspondance, chanson…). Si tu ne connais pas l\'œuvre, ou que tu hésites : "inconnu". Ne devine jamais à partir du seul style du titre.';
   const user = 'Auteur : ' + author + '\nTitres :\n' + titles.map((t, i) => (i + 1) + '. ' + t).join('\n');
   const res = await fetch(base.replace(/\/$/, '') + '/api/chat', {
     method: 'POST',
@@ -664,13 +664,27 @@ async function certifyAuthor(a, opts) {
     return !v || v.verdict === 'neutral';
   });
   if (opts.ollama && opts.model && ambigu.length) {
-    const batch = ambigu.slice(0, 240);
-    process.stderr.write('  ' + authorName(a) + ' : ' + batch.length + ' titre(s) ambigu(s) soumis au LLM local (' + opts.model + ')\n');
     llmMap = {};
+    const pending = [];
+    for (const w of ambigu.slice(0, 240)) {
+      const lk = 'llm|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
+      const hit = verdictsCache[lk];
+      if (hit && typeof hit === 'object' && (Date.now() - (hit.t || 0)) < VERDICTS_TTL && hit.v) llmMap[w] = hit.v;
+      else pending.push(w);
+    }
+    const batch = pending;
+    process.stderr.write('  ' + authorName(a) + ' : ' + batch.length + ' titre(s) ambigu(s) soumis au LLM local (' + opts.model + ')' + (Object.keys(llmMap).length ? ' — ' + Object.keys(llmMap).length + ' déjà connus du cache' : '') + '\n');
     try {
       for (let i = 0; i < batch.length; i += 40) {
         const part = await ollamaClassify(opts.ollama, opts.model, authorName(a), batch.slice(i, i + 40));
         Object.assign(llmMap, part);
+        for (const w of batch.slice(i, i + 40)) {
+          const v = part[w];
+          if (!v) continue;
+          verdictsCache['llm|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase())] = { t: Date.now(), v };
+          verdictsNew++;
+          if (verdictsNew % 100 === 0) saveVerdictsCache();
+        }
       }
     } catch (e) {
       process.stderr.write('Ollama indisponible (' + e.message + ') — poursuite sans LLM\n');
@@ -731,6 +745,9 @@ async function certifyAuthor(a, opts) {
       if (SUBJECT_HINT_RE.test(w) && !WORK_POETRY_RE.test(w)) {
         extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 hors po\u00e9sie (sujet non litt\u00e9raire)' });
         process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb imprim\u00e9 + sujet non litt\u00e9raire \u2014 hors po\u00e9sie' + (fromCache ? ' [cache]' : '') + '\n');
+      } else if (llmMap && (llmMap[w] || llmMap[normWorkKey(w)]) === 'prose') {
+        extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 + LLM : titre non po\u00e9tique' });
+        process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eat \u00ab ' + w + ' \u00bb (imprim\u00e9) + LLM : hors po\u00e9sie \u2014 retir\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       } else {
         process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eat \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       }
