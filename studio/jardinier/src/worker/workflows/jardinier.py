@@ -30,6 +30,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import httpx
 import mistralai.workflows as workflows
 from mistralai.workflows.plugins.mistralai import (
     ChatCompletionRequest,
