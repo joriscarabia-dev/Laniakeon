@@ -566,7 +566,7 @@ async def traiter_rapport(comment_id: int | None) -> dict:
 @workflows.workflow.define(name="jardinier-laniakeon")
 class JardinierLaniakeon:
     @workflows.workflow.entrypoint
-    async def run(self, event: Any) -> dict:
+    async def run(self, event: github.Event) -> dict:
         if isinstance(event, github.IssueCommentCreated):
             issue_number = getattr(event.body.issue, "number", None)
             if issue_number != RAPPORTS_ISSUE:
