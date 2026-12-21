@@ -537,7 +537,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v78';
+const APP_VERSION = 'v79';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '21/12/2026';
 try {
@@ -771,10 +771,41 @@ function switchTab(name) {
   if (name === 'settings') renderSettingsStats();
 }
 $('btn-credit-back').addEventListener('click', () => switchTab('library'));
+window.checkAppUpdate = async function() {
+  const st = $('credit-maj-status');
+  const set = t => { if (st) st.textContent = t; };
+  set('Recherche d’une mise à jour…');
+  if (typeof window.__checkAppUpdate === 'function' && navigator.serviceWorker && navigator.serviceWorker.controller) {
+    return window.__checkAppUpdate();
+  }
+  try {
+    const r = await fetch('index.html?maj=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('http ' + r.status);
+    const m = (await r.text()).match(/APP_VERSION\s*=\s*'([^']+)'/);
+    const dist = m ? m[1] : null;
+    if (!dist || dist === APP_VERSION) {
+      set('Vous avez déjà la dernière version (' + APP_VERSION + ').');
+      return 'latest';
+    }
+    set('Nouvelle version ' + dist + ' trouvée — installation…');
+    try {
+      if (window.caches) {
+        const ks = await caches.keys();
+        await Promise.all(ks.map(k => caches.delete(k)));
+      }
+    } catch (e) { /* caches indisponibles */ }
+    const u = new URL(location.href);
+    u.searchParams.set('v', dist);
+    setTimeout(() => location.replace(u.href), 800);
+    return 'installing';
+  } catch (e) {
+    set('Recherche impossible — vérifiez la connexion.');
+    return 'error';
+  }
+};
 const bcmaj = $('btn-credit-maj');
 if (bcmaj) bcmaj.addEventListener('click', async () => {
-  if (typeof window.__checkAppUpdate !== 'function') { toast('Mise à jour indisponible — ouvrez l’app en ligne (https).'); return; }
-  await window.__checkAppUpdate();
+  await window.checkAppUpdate();
 });
 $('btn-settings-back').addEventListener('click', () => switchTab('library'));
 
