@@ -537,7 +537,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v82';
+const APP_VERSION = 'v83';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '21/12/2026';
 try {
@@ -778,30 +778,28 @@ window.checkAppUpdate = async function() {
   if (btn) btn.disabled = true;
   set('Recherche d’une mise à jour…');
   let dist = null;
-  let anyOk = false;
-  const SOURCES = [
-    'app-version.json?b=',
-    'https://raw.githubusercontent.com/joriscarabia-dev/Laniakeon/main/poesie-xxe/app-version.json?b='
-  ];
+  let sawResponse = false;
+  const nCur = parseInt(String(APP_VERSION).replace(/\D/g, ''), 10) || 0;
+  const cands = [];
+  for (let i = 1; i <= 3; i++) cands.push('maj/v' + (nCur + i) + '.json?b=' + Date.now() + '-' + i);
+  cands.push('https://raw.githubusercontent.com/joriscarabia-dev/Laniakeon/main/poesie-xxe/maj/v' + (nCur + 1) + '.json');
   try {
-    for (const src of SOURCES) {
-      for (let i = 0; i < 2 && !dist; i++) {
-        try {
-          const r = await fetch(src + Date.now() + '-' + i, { cache: 'no-store' });
-          if (!r.ok) throw new Error('http ' + r.status);
-          const m = (await r.text()).match(/"version"\s*:\s*"([^"]+)"/);
-          if (m && m[1]) {
-            anyOk = true;
-            if (m[1] !== APP_VERSION) dist = m[1];
-            break;
-          }
-        } catch (e) { await new Promise(res => setTimeout(res, 700)); }
-      }
+    for (const src of cands) {
       if (dist) break;
+      try {
+        const r = await fetch(src, { cache: 'no-store' });
+        sawResponse = true;
+        if (!r.ok) continue;
+        const m = (await r.text()).match(/"version"\s*:\s*"([^"]+)"/);
+        if (m && m[1]) {
+          const num = parseInt(m[1].replace(/\D/g, ''), 10) || 0;
+          if (num > nCur) dist = m[1];
+        }
+      } catch (e) { await new Promise(res => setTimeout(res, 500)); }
     }
   } catch (e) { /* traité ci-dessous */ }
   if (!dist) {
-    if (anyOk) {
+    if (sawResponse) {
       set('Vous avez déjà la dernière version (' + APP_VERSION + ').');
       if (btn) btn.disabled = false;
       return 'latest';
