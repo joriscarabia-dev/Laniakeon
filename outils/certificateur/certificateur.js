@@ -609,9 +609,10 @@ function applyCertification(a, wdWorks, llmMap, opts) {
   const existingWorks = new Set((a.works || []).map(w => normWorkKey(w) || String(w).toLowerCase()));
   for (const w of (a.works || [])) {
     if (manual.has(w) || owned.indexOf(w) >= 0) { note(w, 'poss\u00e9d\u00e9e ou manuelle \u2014 prot\u00e9g\u00e9e'); works.push(w); continue; }
-    if (!existingWorks.has(normWorkKey(w) || String(w).toLowerCase())) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; continue; }
+    const wk = normWorkKey(w) || String(w).toLowerCase();
+    if (!existingWorks.has(wk)) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; continue; }
     if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 titre hors po\u00e9sie', 'filtre de titre'); removed++; continue; }
-    const k = normWorkKey(w) || String(w).toLowerCase();
+    const k = wk;
     const entry = byKey[k];
     const v = entry ? entry.v : null;
     const vsrc = entry ? entry.src : 'Wikidata';
