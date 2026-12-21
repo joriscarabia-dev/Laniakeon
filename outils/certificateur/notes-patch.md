@@ -1,5 +1,10 @@
 # Notes de patch — Certificateur
 
+## V61 — 2026-12-21 21:05 UTC
+- Le champ « Nouveaux auteurs à traiter » est désormais un total : 5 = 5 auteurs traités au maximum (fin du doublement 5→10, 20→40 causé par l'ajout des reprises).
+- Mise à jour automatique : le certificateur ne se relance plus tout seul hors mode continu — il installe la nouvelle version puis s'arrête proprement (relance via Lancer-Certificateur.bat). En mode continu, il se relance et reprend le passage. Fin des deux instances ouvertes en même temps (le port est retenté pendant la bascule au lieu d'abandonner).
+- Notes de V57 et V59 (publications du Jardinier sans note) ajoutées.
+
 ## V60 — 2026-12-21 19:10 UTC
 - Variantes de titres mieux regroupées avant certification : préfixe du nom d'auteur retiré (« Raymond de la Tailhède. Hymne pour la France » = « Hymne pour la France »), suffixe « de <auteur> », et précisions finales ignorées (« , poèmes », « , roman », « Édition originale »…). Cinq doublons de La Tailhède fusionnés d'un coup.
 - « …, roman » dans un titre = hors poésie, filtré sans requête (« La solitaire ardente, roman », « L'encerclée, roman »).
@@ -10,6 +15,12 @@
 - Verdicts du LLM local mis en cache : les mêmes titres ne sont plus re-classifiés à chaque passage (fin des « 48 titres soumis au LLM » répétés — gain de temps direct).
 - Le LLM peut maintenant répondre « prose » (roman, théâtre, monographie, discours…). Une œuvre connue de la BnF comme imprimé ET jugée non poétique par le LLM est retirée (double signal, réintégrable) — fin des « imprimé, genre non précisé — conservée » sans issue.
 - Filtre anti-encyclopédies étendu : Brockhaus, Britannica, enciklopedija/encyklopedia (toutes langues), leksikon… retirés sans requête réseau.
+
+## V57 — 2026-12-21 19:00 UTC (Jardinier)
+- Amélioration automatique mineure (montée de version seule).
+
+## V59 — 2026-12-21 20:45 UTC (Jardinier)
+- Amélioration automatique mineure (montée de version seule).
 
 ## V54 — 2026-12-21 14:30 UTC
 - Doublons d'œuvres par variante de titre supprimés : « Païenne », « Païenne (édition imprimée) », « Païenne (première édition) » ne font plus qu'une seule entrée (titre le plus court gardé, verdicts et années transférés, œuvres possédées/manuelles toujours protégées).
