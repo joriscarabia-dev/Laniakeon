@@ -14,6 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
 
 /* ================= Règles de classification (portées de l'APK, identiques) ================= */
 
@@ -38,6 +39,7 @@ function isPoetryWork(w) {
   if (JUNK_WORK_RE.test(t) || JUNK_WORK_HINT_RE.test(t) || REF_SOURCE_RE.test(t) || SCULPT_MEDIUM_RE.test(t)) return false;
   if (/symphonique/i.test(t)) return false;
   if (MUSIC_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
+  if (/\bromans?\b/i.test(t) && !WORK_POETRY_RE.test(t)) return false;
   if (PROSE_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
   if (TREATISE_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
   if (NONPOETRY_TITLE_RE.test(t) && !WORK_POETRY_RE.test(t)) return false;
@@ -112,7 +114,14 @@ function repairBase(base) {
       for (const w of (a.works || [])) {
         const wKey = normWorkKey(w) || String(w).toLowerCase().trim();
         const prot = owned.some(o => normWorkKey(o) === wKey) || manual.has(w);
-        const vk = normWorkKey(String(w).replace(/\([^)]*\)/g, ' ')) || wKey;
+        let vk = normWorkKey(String(w).replace(/\([^)]*\)/g, ' ')) || wKey;
+        if (vk) {
+          const ak = normWorkKey(authorName(a));
+          if (ak && vk.indexOf(ak + ' ') === 0) vk = vk.slice(ak.length + 1).trim() || vk;
+          if (ak && vk.endsWith(' de ' + ak)) vk = vk.slice(0, -(ak.length + 4)).trim() || vk;
+          vk = vk.replace(/ (edition originale|edition imprimee|premiere edition|premiere)$/g, '')
+                 .replace(/ (roman|romans|nouvelle|nouvelles|contes|poeme|poemes|poesie|poesies|chansons)$/g, '').trim() || vk;
+        }
         if (!prot && vk) {
           const prev = chosen.get(vk);
           if (prev != null) {
@@ -282,7 +291,7 @@ const wikidataEntityByArk = ark => wikidataEntityByProp('P268', String(ark || ''
 /* ================= LLM local optionnel (Ollama) — signal, jamais juge unique ================= */
 
 async function ollamaClassify(base, model, author, titles) {
-  const sys = 'Tu es un bibliographe expert de la littérature francophone. Pour chaque titre d\'œuvre, réponds uniquement en JSON : {"titres":{"<titre>":"poesie"|"prose"|"inconnu"}}. "poesie" seulement si tu CONNAIS l\'œuvre et qu\'elle est un recueil ou un poème. "prose" si le titre indique CLAIREMENT une œuvre non poétique (roman, théâtre, discours, monographie locale, histoire, manuel, correspondance, chanson…). Si tu ne connais pas l\'œuvre, ou que tu hésites : "inconnu". Ne devine jamais à partir du seul style du titre.';
+  const sys = 'Tu es un bibliographe expert de la littérature francophone. Pour chaque titre d\'œuvre, réponds uniquement en JSON : {"titres":{"<titre>":"poesie"|"prose"|"inconnu"}}. "poesie" seulement si tu CONNAIS l\'œuvre et qu\'elle est un recueil ou un poème. "prose" si le titre contient un genre non poétique (roman, théâtre, comédie, drame, discours, histoire, souvenirs, mémoires, correspondance, lettres, biographie, essai, étude, critique, chanson, manuel, dictionnaire) — même si tu ne connais pas l\'œuvre précise. Si tu ne connais pas l\'œuvre, ou que tu hésites : "inconnu". Ne devine jamais à partir du seul style du titre.';
   const user = 'Auteur : ' + author + '\nTitres :\n' + titles.map((t, i) => (i + 1) + '. ' + t).join('\n');
   const res = await fetch(base.replace(/\/$/, '') + '/api/chat', {
     method: 'POST',
@@ -1658,7 +1667,7 @@ async function main() {
     return (a.works || []).filter(w => manual.indexOf(w) < 0 && owned.indexOf(w) < 0 && isPoetryWork(w) && !cert[normWorkKey(w) || String(w).toLowerCase()]);
   };
   const aReprendre = dejaTraites
-    .filter(a => a.authorCert.status !== 'a-verifier' && flaggedWorksOf(a).length)
+    .filter(a => a.authorCert.status !== 'a-verifier' && a.workTried !== APP_VER && flaggedWorksOf(a).length)
     .slice(0, opts.limit || 200);
   const aAdmin = dejaTraites.filter(a => a.repriseAnalyses);
   const targets = aAdmin
@@ -1717,6 +1726,7 @@ async function main() {
     a.workCert = r.cert;
     stampAuthorCert(a, authorCertStatus(a, r.cert));
     delete a.repriseAnalyses;
+    if (!r.certified && !r.removed) a.workTried = APP_VER; else delete a.workTried;
     totalCertified += r.certified;
     totalRemoved += r.removed;
     totalFlagged += r.flagged || 0;

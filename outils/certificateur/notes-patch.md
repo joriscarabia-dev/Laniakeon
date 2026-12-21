@@ -1,5 +1,11 @@
 # Notes de patch — Certificateur
 
+## V60 — 2026-12-21 19:10 UTC
+- Variantes de titres mieux regroupées avant certification : préfixe du nom d'auteur retiré (« Raymond de la Tailhède. Hymne pour la France » = « Hymne pour la France »), suffixe « de <auteur> », et précisions finales ignorées (« , poèmes », « , roman », « Édition originale »…). Cinq doublons de La Tailhède fusionnés d'un coup.
+- « …, roman » dans un titre = hors poésie, filtré sans requête (« La solitaire ardente, roman », « L'encerclée, roman »).
+- Le LLM propose maintenant « prose » dès qu'un mot de genre non poétique apparaît dans le titre (roman, théâtre, discours, histoire, souvenirs, correspondance, biographie, chanson…) — renforce le double signal BnF+LLM. Le LLM seul ne supprime jamais (règle de sécurité conservée).
+- Anti-tournis : un auteur dont aucune œuvre n'a bougé n'est plus repris au passage suivant (marqueur par version — chaque nouvelle version ré-audite une fois).
+
 ## V58 — 2026-12-21 14:55 UTC
 - Verdicts du LLM local mis en cache : les mêmes titres ne sont plus re-classifiés à chaque passage (fin des « 48 titres soumis au LLM » répétés — gain de temps direct).
 - Le LLM peut maintenant répondre « prose » (roman, théâtre, monographie, discours…). Une œuvre connue de la BnF comme imprimé ET jugée non poétique par le LLM est retirée (double signal, réintégrable) — fin des « imprimé, genre non précisé — conservée » sans issue.
