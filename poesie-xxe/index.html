@@ -441,6 +441,8 @@
       <div style="font-size:15px;margin-bottom:4px">Conçu et développé par</div>
       <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:6px">© <span id="credit-year"></span> Joris Carabia — Tous droits réservés</div>
+      <div style="margin-top:18px"><button class="btn secondary small" id="btn-credit-maj">🔄 Rechercher une mise à jour</button></div>
+      <div id="credit-maj-status" style="font-size:12px;color:var(--ink-dim);margin-top:8px;min-height:16px"></div>
       <div style="font-size:12px;color:var(--ink-dim);margin-top:16px;line-height:1.5">
         Données : Wikipédia &amp; Wikidata (CC BY-SA), BnF (data.bnf.fr &amp; catalogue), Library of Congress.
       </div>
@@ -535,9 +537,9 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v77';
+const APP_VERSION = 'v78';
 window.__ADMIN_CFG__=null;
-const BUILD_DATE = '17/12/2026';
+const BUILD_DATE = '21/12/2026';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
@@ -769,6 +771,11 @@ function switchTab(name) {
   if (name === 'settings') renderSettingsStats();
 }
 $('btn-credit-back').addEventListener('click', () => switchTab('library'));
+const bcmaj = $('btn-credit-maj');
+if (bcmaj) bcmaj.addEventListener('click', async () => {
+  if (typeof window.__checkAppUpdate !== 'function') { toast('Mise à jour indisponible — ouvrez l’app en ligne (https).'); return; }
+  await window.__checkAppUpdate();
+});
 $('btn-settings-back').addEventListener('click', () => switchTab('library'));
 
 const main = document.querySelector('main');
@@ -4853,6 +4860,7 @@ function esc(s) {
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   let hadController = !!navigator.serviceWorker.controller;
   let updRequested = false;
+  let manualCheck = false;
   let updSw = null;
   function showUpdBanner(sw) {
     updSw = sw || updSw;
@@ -4867,10 +4875,41 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
       const sw = reg.installing;
       if (!sw) return;
       sw.addEventListener('statechange', () => {
-        if (sw.state === 'installed' && navigator.serviceWorker.controller) showUpdBanner(sw);
+        if (sw.state === 'installed' && navigator.serviceWorker.controller) {
+          if (manualCheck) {
+            const st = $('credit-maj-status');
+            if (st) st.textContent = 'Nouvelle version trouvée — installation…';
+            updRequested = true;
+            sw.postMessage({ type: 'SKIP_WAITING' });
+          } else showUpdBanner(sw);
+        }
       });
     });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdBanner(reg.waiting);
+    window.__checkAppUpdate = async function() {
+      const st = $('credit-maj-status');
+      const set = t => { if (st) st.textContent = t; };
+      if (!navigator.serviceWorker.controller) { set('Mise à jour indisponible ici.'); return 'na'; }
+      try {
+        set('Recherche d’une mise à jour…');
+        manualCheck = true;
+        updRequested = false;
+        await reg.update();
+        if (reg.waiting) {
+          set('Nouvelle version trouvée — installation…');
+          updRequested = true;
+          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          return 'installing';
+        }
+        manualCheck = false;
+        set('Vous avez déjà la dernière version (' + APP_VERSION + ').');
+        return 'latest';
+      } catch (e) {
+        manualCheck = false;
+        set('Recherche impossible — vérifiez la connexion.');
+        return 'error';
+      }
+    };
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (hadController) {
