@@ -65,6 +65,74 @@ function normNameKey(s) {
     .replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
 }
 
+/* ===== Réparation de la base : noms, dates, doublons (anti-incohérences) ===== */
+
+function sanitizeName(s) {
+  let t = String(s || '');
+  if (!t) return t;
+  t = t.trim().replace(/\s+/g, ' ');
+  if (t.length > 2) {
+    const q = /^['"\u00ab\u2039](.*)['"\u00bb\u203a]$/.exec(t);
+    if (q && q[1].trim()) t = q[1].trim();
+  }
+  t = t.replace(/'\s+/g, "'");
+  t = t.replace(/[\s.,;:]+$/, '');
+  return t.trim();
+}
+
+function repairBase(base) {
+  const authors = base.authors || [];
+  const rep = { noms: 0, dates: 0, doublonsAuteurs: 0, doublonsOeuvres: 0 };
+  for (const a of authors) {
+    for (const f of ['fullName', 'first', 'last']) {
+      if (a[f]) {
+        const clean = sanitizeName(a[f]);
+        if (clean && clean !== a[f]) { a[f] = clean; rep.noms++; }
+      }
+    }
+    const b = parseInt(a.birth, 10), d = parseInt(a.death, 10);
+    if (!isNaN(b) && !isNaN(d) && b > d) { delete a.death; rep.dates++; }
+    const owned = [].concat(a.owned || []);
+    const manual = new Set([].concat(a.manualWorks || []));
+    const seenKeys = new Set();
+    const kept = [];
+    for (const w of (a.works || [])) {
+      const k = normWorkKey(w) || String(w).toLowerCase().trim();
+      if (!owned.some(o => normWorkKey(o) === k) && !manual.has(w) && seenKeys.has(k)) { rep.doublonsOeuvres++; continue; }
+      seenKeys.add(k);
+      kept.push(w);
+    }
+    if (kept.length !== (a.works || []).length) a.works = kept;
+  }
+  const byName = new Map();
+  const merged = [];
+  for (const a of authors) {
+    const k = normNameKey(a.fullName || authorName(a));
+    if (!k) { merged.push(a); continue; }
+    const prev = byName.get(k);
+    if (!prev) { byName.set(k, a); merged.push(a); continue; }
+    rep.doublonsAuteurs++;
+    const rich = ((a.works || []).length + Object.keys(a.workCert || {}).length + (a.bio ? 5 : 0)) >= ((prev.works || []).length + Object.keys(prev.workCert || {}).length + (prev.bio ? 5 : 0)) ? a : prev;
+    const poor = rich === a ? prev : a;
+    const ws = [].concat(poor.works || []);
+    for (const w of ws) if ((rich.works || []).indexOf(w) < 0) (rich.works = rich.works || []).push(w);
+    rich.workCert = Object.assign({}, poor.workCert || {}, rich.workCert || {});
+    rich.owned = [].concat(rich.owned || [], poor.owned || []);
+    rich.manualWorks = [].concat(rich.manualWorks || [], poor.manualWorks || []);
+    if (!rich.authorCert && poor.authorCert) rich.authorCert = poor.authorCert;
+    if (!rich.wikidataId && poor.wikidataId) rich.wikidataId = poor.wikidataId;
+    if (!rich.bnfArk && poor.bnfArk) rich.bnfArk = poor.bnfArk;
+    if (!rich.imageUrl && poor.imageUrl) rich.imageUrl = poor.imageUrl;
+    if (!rich.bio && poor.bio) rich.bio = poor.bio;
+    if (!rich.wikiUrl && poor.wikiUrl) rich.wikiUrl = poor.wikiUrl;
+    if (!rich.birth && poor.birth) rich.birth = poor.birth;
+    if (!rich.death && poor.death) rich.death = poor.death;
+    if (!rich.description && poor.description) rich.description = poor.description;
+  }
+  if (merged.length !== authors.length) base.authors = merged;
+  return rep;
+}
+
 /* Pages Wikipédia interdites comme référence d'auteur : listes, portails, catégories,
  * pages de projet, homonymies… Un lien vers ces pages signifie que la recherche s'est trompée. */
 function isBadWikiPage(urlOrTitle) {
@@ -1561,6 +1629,10 @@ async function main() {
   const removalsPath = opts.out ? opts.out.replace(/\.json$/, '') + '-removals.json' : path.join(__dirname, 'removals.json');
   fs.writeFileSync(removalsPath, JSON.stringify(removals, null, 1));
   console.log('Journal des \u00e9cart\u00e9s : ' + removals.ecartes.length + ' auteur(s) \u00e9cart\u00e9(s), ' + removals.oeuvres.length + ' \u0153uvre(s) retir\u00e9e(s) \u2014 ' + removalsPath);
+  const rep = repairBase(base);
+  if (rep.noms || rep.dates || rep.doublonsAuteurs || rep.doublonsOeuvres) {
+    console.log('Réparation de la base : ' + rep.noms + ' nom(s) corrigé(s), ' + rep.dates + ' date(s) impossible(s) effacée(s), ' + rep.doublonsAuteurs + ' doublon(s) d\u2019auteur fusionné(s), ' + rep.doublonsOeuvres + ' doublon(s) d\u2019\u0153uvre retiré(s)');
+  }
   const stCount = { certifie: 0, poete: 0, 'a-verifier': 0, inconnu: 0, ecarte: 0 };
   for (const a of (base.authors || [])) { if (a.authorCert && stCount[a.authorCert.status] != null) stCount[a.authorCert.status]++; }
   const summary = 'Auteurs trait\u00e9s ce passage : ' + done + ' — \u0153uvres certifi\u00e9es : +' + totalCertified + ' — retir\u00e9es : -' + totalRemoved + ' — sans verdict (conserv\u00e9es) : ' + totalFlagged + ' — dur\u00e9e : ' + Math.round((Date.now() - t0) / 1000) + ' s';
@@ -1634,4 +1706,4 @@ function editionKey(s) {
 }
 
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich };
+module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
