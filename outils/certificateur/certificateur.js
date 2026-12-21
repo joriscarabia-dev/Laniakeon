@@ -610,7 +610,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
   for (const w of (a.works || [])) {
     if (manual.has(w) || owned.indexOf(w) >= 0) { note(w, 'poss\u00e9d\u00e9e ou manuelle \u2014 prot\u00e9g\u00e9e'); works.push(w); continue; }
     const wk = normWorkKey(w) || String(w).toLowerCase();
-    if (!existingWorks.has(wk)) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; continue; }
+    if (!existingWorks.has(wk)) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; if (a.workCert && a.workCert[wk]) delete a.workCert[wk]; continue; }
     if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 titre hors po\u00e9sie', 'filtre de titre'); removed++; continue; }
     const k = wk;
     const entry = byKey[k];
@@ -646,7 +646,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     const k = normWorkKey(w) || String(w).toLowerCase();
     if (k) keptKeys.add(k);
   }
-  for (const k of Object.keys(cert)) if (!keptKeys.has(k)) delete cert[k];
+  for (const k of Object.keys(cert)) if (!keptKeys.has(k)) { delete cert[k]; delete a.workCert[k]; }
   return { works, cert, certified, removed, flagged };
 }
 
