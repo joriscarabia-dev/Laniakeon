@@ -590,8 +590,7 @@ class JardinierLaniakeon:
 @workflows.workflow.define(name="jardinier-tournee")
 class JardinierTournee:
     @workflows.workflow.entrypoint
-    async def run(self, input: dict) -> dict:
-        data = input or {}
-        if data.get("mode") not in ("tournee", None):
+    async def run(self, mode: str | None = None) -> dict:
+        if mode not in ("tournee", None):
             return {"ignored": "mode inconnu"}
         return await traiter_rapport(None)
