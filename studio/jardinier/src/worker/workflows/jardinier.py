@@ -245,7 +245,7 @@ async def garde_fou_impl() -> dict:
         )
     for pr in prs:
         ref = (pr.get("head") or {}).get("ref") or ""
-        if ref.startswith(BRANCH_PREFIX):
+        if re.match(r"^vibe/jardinier-\d", ref):
             created = (pr.get("created_at") or "").replace("Z", "+00:00")
             try:
                 dt = datetime.fromisoformat(created)
