@@ -358,6 +358,9 @@ async def proposer_impl(rapport: str, findings: list, stats: dict, erreur_preced
         '"pr_title": "<titre de PR en francais>", "pr_body": "<resume en 3 a 6 puces>", '
         '"summary": "<1 phrase>"}. '
         "Maximum 6 remplacements. Conserve le style du code existant (pas de commentaires ajoutes). "
+        "Le fichier contient des sequences d'echappement litterales (ex. \\u0153, \\u00e9, \\u2014) : "
+        "copie-les EXACTEMENT telles quelles dans old, sans jamais les convertir en caracteres accentues. "
+        "Choisis old assez court pour etre unique mais assez long pour etre sans ambiguite. "
         "Les chaines old/new sont du code source brut : echappe-les correctement en JSON."
     )
     usr2 = (
