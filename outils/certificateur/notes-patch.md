@@ -1,5 +1,10 @@
 # Notes de patch — Certificateur
 
+## V58 — 2026-12-21 14:55 UTC
+- Verdicts du LLM local mis en cache : les mêmes titres ne sont plus re-classifiés à chaque passage (fin des « 48 titres soumis au LLM » répétés — gain de temps direct).
+- Le LLM peut maintenant répondre « prose » (roman, théâtre, monographie, discours…). Une œuvre connue de la BnF comme imprimé ET jugée non poétique par le LLM est retirée (double signal, réintégrable) — fin des « imprimé, genre non précisé — conservée » sans issue.
+- Filtre anti-encyclopédies étendu : Brockhaus, Britannica, enciklopedija/encyklopedia (toutes langues), leksikon… retirés sans requête réseau.
+
 ## V54 — 2026-12-21 14:30 UTC
 - Doublons d'œuvres par variante de titre supprimés : « Païenne », « Païenne (édition imprimée) », « Païenne (première édition) » ne font plus qu'une seule entrée (titre le plus court gardé, verdicts et années transférés, œuvres possédées/manuelles toujours protégées).
 
