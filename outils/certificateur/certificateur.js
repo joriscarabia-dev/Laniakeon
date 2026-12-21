@@ -32,6 +32,9 @@ const TREATISE_TITLE_RE = /(\btrait[ée] de\b|\btrait[ée] pour\b|\bcours\b|\bma
 /* Sujets non littéraires : ne servent qu'avec un verdict BnF (imprim[ée] hors genre po[ée]tique). */
 const SUBJECT_HINT_RE = /(musique|musical|\bdroit\b|l[ée]gislation|jurisprudence|m[ée]decine|chirurgie|hygi[èe]ne|pathologie|agriculture|viticulture|\bcommerce\b|industrie|chimie|botanique|zoologie|g[ée]ologie|g[ée]ographie|statistique|[ée]conomie|\bfinances?\b|\bmilitaire\b|tactique|artillerie|[ée]ducation)/i;
 const WORK_PROSE_RE = /(essai|essay|roman|novel|nouvelle|novella|short story|conte|tale|récit|thé[âa]tre|play|drame|com[ée]die|trag[ée]die|mystère|vaudeville|pi[èe]ce|lettre|letters|correspondance|épistolaire|article|discours|speech|conférence|journal\b|mémoires|memoir|autobiograph|diary|sc[ée]nario|screenplay|op[ée]ra|chanson|song|traduction|translation|chronique|pamphlet|entretien|interview|dictionnaire|encyclop[ée]die|anthologie)/i;
+/* Théâtre : l'application inclut les œuvres de théâtre — une pièce n'est jamais retirée
+   par le double signal BnF + LLM (elle reste « à vérifier », l'utilisateur garde la main). */
+const THEATRE_RE = /(pi[èe]ce|\bactes?\b|drame|com[ée]die|trag[ée]die|th[ée][aâ]tre|dialogue|monologue|farce|op[ée]rette|vaudeville|\bsc[èe]ne\b)/i;
 
 function isPoetryWork(w) {
   const t = String(w || '');
@@ -82,6 +85,24 @@ function sanitizeName(s) {
   return t.trim();
 }
 
+/* Même mot unique différant de 1-2 lettres (typo) : « Gustage Fayet » ≡ « Gustave Fayet »,
+ * « Jean Letellier » ≡ « Jean Latellier » — même nombre de mots, un seul mot changé, longueur ≥ 14. */
+function nearDupKeys(k1, k2) {
+  if (!k1 || !k2 || k1 === k2) return false;
+  const w1 = k1.split(' '), w2 = k2.split(' ');
+  if (w1.length !== w2.length || w1.length < 2) return false;
+  let diffWords = 0, diff = 0;
+  for (let i = 0; i < w1.length; i++) {
+    if (w1[i] === w2[i]) continue;
+    if (w1[i].length !== w2[i].length || w1[i].length < 3) return false;
+    diffWords++;
+    if (diffWords > 1) return false;
+    for (let j = 0; j < w1[i].length; j++) if (w1[i][j] !== w2[i][j]) diff++;
+    if (diff > 2) return false;
+  }
+  return diffWords === 1 && diff >= 1 && Math.min(k1.length, k2.length) >= 14;
+}
+
 function repairBase(base) {
   const authors = base.authors || [];
   const rep = { noms: 0, dates: 0, doublonsAuteurs: 0, doublonsOeuvres: 0 };
@@ -109,8 +130,7 @@ function repairBase(base) {
      * regroupement par titre nettoyé (parenthèses retirées), le titre le plus court est gardé,
      * les verdicts et années des variantes retirées sont transférés ; œuvres possédées/manuelles protégées. */
     {
-      const chosen = new Map(), sources = new Map();
-      const merged = [];
+      const items = [];
       for (const w of (a.works || [])) {
         const wKey = normWorkKey(w) || String(w).toLowerCase().trim();
         const prot = owned.some(o => normWorkKey(o) === wKey) || manual.has(w);
@@ -120,29 +140,58 @@ function repairBase(base) {
           if (ak && vk.indexOf(ak + ' ') === 0) vk = vk.slice(ak.length + 1).trim() || vk;
           if (ak && vk.endsWith(' de ' + ak)) vk = vk.slice(0, -(ak.length + 4)).trim() || vk;
           vk = vk.replace(/ (edition originale|edition imprimee|premiere edition|premiere)$/g, '')
-                 .replace(/ (roman|romans|nouvelle|nouvelles|contes|poeme|poemes|poesie|poesies|chansons)$/g, '').trim() || vk;
+                 .replace(/ (roman|romans|nouvelle|nouvelles|contes|poeme|poemes|poesie|poesies|chansons)$/g, '')
+                 .replace(/ suivi .*$/, '').trim();
+          const sec = /^(.{6,}?) i{1,3}v{0,2}( i{1,3}v{0,2})* .*$/.exec(vk);
+          if (sec) vk = sec[1].trim();
+          vk = vk || wKey;
         }
+        /* Clés candidates « raccourcies » : « X, Éditeur, ANNÉE » → X, « X, Ville, Éditeur, ANNÉE » → X,
+         * « X, 1894-1918 » → X. Une clé candidate ne vaut que si une autre œuvre l'utilise déjà. */
+        const cands = [];
         if (!prot && vk) {
-          const prev = chosen.get(vk);
-          if (prev != null) {
-            rep.doublonsOeuvres++;
-            const list = sources.get(vk);
-            list.push(w);
-            if (w.length < prev.length) {
-              merged[merged.indexOf(prev)] = w;
-              chosen.set(vk, w);
-            }
-            continue;
+          const ws = vk.split(' ');
+          const n = ws.length;
+          if (n >= 3 && /^\d{4}$/.test(ws[n - 1])) {
+            if (n >= 4 && /^[a-z]+$/.test(ws[n - 2]) && /^[a-z]+$/.test(ws[n - 3])) cands.push(ws.slice(0, n - 3).join(' '));
+            if (/^[a-z]+$/.test(ws[n - 2]) || /^\d{4}$/.test(ws[n - 2])) cands.push(ws.slice(0, n - 2).join(' '));
+            cands.push(ws.slice(0, n - 1).join(' '));
           }
-          chosen.set(vk, w);
-          sources.set(vk, [w]);
         }
-        merged.push(w);
+        items.push({ w, prot, vk, cands });
+      }
+      const groupRep = new Map(), groupSrc = new Map(), candIndex = new Map(), itemKey = new Map();
+      const order = items.map((it, i) => i).filter(i => !items[i].prot && items[i].vk).sort((x, y) => items[x].vk.length - items[y].vk.length);
+      for (const i of order) {
+        const it = items[i];
+        let k = it.vk;
+        if (!groupRep.has(k)) {
+          for (const c of it.cands) if (groupRep.has(c)) { k = c; break; }
+          if (!groupRep.has(k)) for (const c of it.cands) if (candIndex.has(c)) { k = candIndex.get(c); break; }
+        }
+        itemKey.set(i, k);
+        if (groupRep.has(k)) {
+          rep.doublonsOeuvres++;
+          groupSrc.get(k).push(it.w);
+          if (it.w.length < groupRep.get(k).length) groupRep.set(k, it.w);
+        } else {
+          groupRep.set(k, it.w);
+          groupSrc.set(k, [it.w]);
+        }
+        for (const c of it.cands) if (!candIndex.has(c)) candIndex.set(c, k);
+      }
+      const merged = [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const k = itemKey.get(i);
+        if (it.prot || !k) { merged.push(it.w); continue; }
+        const r = groupRep.get(k);
+        if (merged.indexOf(r) < 0) merged.push(r);
       }
       if (merged.length !== (a.works || []).length) {
-        for (const [vk, c] of chosen) {
+        for (const [vk, c] of groupRep) {
           const ck = normWorkKey(c) || String(c).toLowerCase();
-          for (const s of sources.get(vk)) {
+          for (const s of groupSrc.get(vk)) {
             if (s === c) continue;
             const sk = normWorkKey(s) || String(s).toLowerCase();
             if (a.workCert && a.workCert[sk] && !a.workCert[ck]) a.workCert[ck] = a.workCert[sk];
@@ -150,6 +199,45 @@ function repairBase(base) {
           }
         }
         a.works = merged;
+      }
+    }
+    /* Regroupement flou des typos (nearDupKeys) : le titre le plus court est gardé,
+     * les verdicts et années des variantes retirées sont transférés ; œuvres possédées/manuelles protégées. */
+    {
+      const protK = new Set([].concat(a.owned || []).map(o => normWorkKey(o) || String(o).toLowerCase().trim()));
+      const groups = [];
+      for (const w of (a.works || [])) {
+        const k = normWorkKey(w) || String(w).toLowerCase().trim();
+        const prot = protK.has(k) || manual.has(w);
+        let g = null;
+        if (!prot) {
+          for (const gr of groups) {
+            if (gr.prot) continue;
+            let hit = false;
+            for (const kk of gr.keys) { if (nearDupKeys(kk, k)) { hit = true; break; } }
+            if (hit) { g = gr; break; }
+          }
+        }
+        if (g) { g.reps.push(w); g.keys.add(k); rep.doublonsOeuvres++; }
+        else groups.push({ reps: [w], keys: new Set([k]), prot });
+      }
+      if (groups.length !== (a.works || []).length) {
+        const fuzz = [];
+        for (const gr of groups) {
+          let best = gr.reps[0];
+          for (const r of gr.reps) if (r.length < best.length) best = r;
+          if (gr.reps.length > 1) {
+            const bk = normWorkKey(best) || String(best).toLowerCase();
+            for (const s of gr.reps) {
+              if (s === best) continue;
+              const sk = normWorkKey(s) || String(s).toLowerCase();
+              if (a.workCert && a.workCert[sk] && !a.workCert[bk]) a.workCert[bk] = a.workCert[sk];
+              if (a.workYears && a.workYears[s] && !a.workYears[best]) a.workYears[best] = a.workYears[s];
+            }
+          }
+          fuzz.push(best);
+        }
+        a.works = fuzz;
       }
     }
   }
@@ -291,7 +379,7 @@ const wikidataEntityByArk = ark => wikidataEntityByProp('P268', String(ark || ''
 /* ================= LLM local optionnel (Ollama) — signal, jamais juge unique ================= */
 
 async function ollamaClassify(base, model, author, titles) {
-  const sys = 'Tu es un bibliographe expert de la littérature francophone. Pour chaque titre d\'œuvre, réponds uniquement en JSON : {"titres":{"<titre>":"poesie"|"prose"|"inconnu"}}. "poesie" seulement si tu CONNAIS l\'œuvre et qu\'elle est un recueil ou un poème. "prose" si le titre contient un genre non poétique (roman, théâtre, comédie, drame, discours, histoire, souvenirs, mémoires, correspondance, lettres, biographie, essai, étude, critique, chanson, manuel, dictionnaire) — même si tu ne connais pas l\'œuvre précise. Si tu ne connais pas l\'œuvre, ou que tu hésites : "inconnu". Ne devine jamais à partir du seul style du titre.';
+  const sys = 'Tu es un bibliographe expert de la littérature francophone. Pour chaque titre d\'œuvre, réponds uniquement en JSON : {"titres":{"<titre>":"poesie"|"prose"|"theatre"|"inconnu"}}. "poesie" seulement si tu CONNAIS l\'œuvre et qu\'elle est un recueil ou un poème. "theatre" pour une pièce de théâtre (pièce, acte, drame, comédie, tragédie, dialogue, monologue, farce, scènes) — le théâtre n\'est jamais classé "prose". "prose" si le titre contient un genre non poétique non théâtral (roman, discours, histoire, souvenirs, mémoires, correspondance, lettres, biographie, essai, étude, critique, chanson, manuel, dictionnaire) — même si tu ne connais pas l\'œuvre précise. Si tu ne connais pas l\'œuvre, ou que tu hésites : "inconnu". Ne devine jamais à partir du seul style du titre.';
   const user = 'Auteur : ' + author + '\nTitres :\n' + titles.map((t, i) => (i + 1) + '. ' + t).join('\n');
   const res = await fetch(base.replace(/\/$/, '') + '/api/chat', {
     method: 'POST',
@@ -607,7 +695,9 @@ function applyCertification(a, wdWorks, llmMap, opts) {
   const byKey = {};
   for (const it of (wdWorks || [])) {
     const k = normWorkKey(it && it.title);
-    if (k && it.verdict && !byKey[k]) byKey[k] = { v: it.verdict, src: it.src || 'Wikidata' };
+    if (!k || !it.verdict) continue;
+    const prev = byKey[k];
+    if (!prev || (prev.v === 'neutral' && it.verdict !== 'neutral')) byKey[k] = { v: it.verdict, src: it.src || 'Wikidata' };
   }
   const manual = new Set(a.manualWorks || []);
   const owned = a.owned || [];
@@ -634,6 +724,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
       continue;
     }
     if (v === 'prose') {
+      if (THEATRE_RE.test(w) && vsrc.indexOf('BnF : partition') !== 0 && vsrc.indexOf('musique enregistr') < 0) { note(w, 'conserv\u00e9e \u2014 th\u00e9\u00e2tre (r\u00e8gle du projet)', vsrc + ' (prose)'); works.push(w); continue; }
       if (vsrc.indexOf('BnF') === 0) { note(w, 'retir\u00e9e \u2014 type de document', vsrc); removed++; continue; }
       if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 prose (double signal)', vsrc + ' + titre'); removed++; continue; }
       note(w, 'conserv\u00e9e \u2014 le titre po\u00e9tique l\'emporte', vsrc + ' (prose) vs titre');
@@ -676,7 +767,7 @@ async function certifyAuthor(a, opts) {
     llmMap = {};
     const pending = [];
     for (const w of ambigu.slice(0, 240)) {
-      const lk = 'llm|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
+      const lk = 'llm2|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
       const hit = verdictsCache[lk];
       if (hit && typeof hit === 'object' && (Date.now() - (hit.t || 0)) < VERDICTS_TTL && hit.v) llmMap[w] = hit.v;
       else pending.push(w);
@@ -690,7 +781,7 @@ async function certifyAuthor(a, opts) {
         for (const w of batch.slice(i, i + 40)) {
           const v = part[w];
           if (!v) continue;
-          verdictsCache['llm|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase())] = { t: Date.now(), v };
+          verdictsCache['llm2|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase())] = { t: Date.now(), v };
           verdictsNew++;
           if (verdictsNew % 100 === 0) saveVerdictsCache();
         }
@@ -716,6 +807,7 @@ async function certifyAuthor(a, opts) {
   if (cat) process.stderr.write('  ' + authorName(a) + ' : catalogue BnF de l\'auteur — ' + cat.length + ' notice(s) (1 requ\u00eate pour toutes les \u0153uvres)\n');
   for (const w of indecises) {
     const ckey = normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
+    const theatre = THEATRE_RE.test(w);
     let bv = null, ov = null, fromCache = false;
     const hit = verdictsCache[ckey];
     if (hit && typeof hit === 'object' && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) {
@@ -748,15 +840,27 @@ async function certifyAuthor(a, opts) {
       continue;
     }
     if (ov) {
-      extra.push({ title: w, verdict: ov.verdict, src: ov.src });
-      process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = ' + (ov.verdict === 'poetic' ? 'po\u00e9sie' : 'prose') + (fromCache ? ' [cache]' : '') + '\n');
+      if (ov.verdict === 'prose' && theatre) {
+        process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = prose, pi\u00e8ce de th\u00e9\u00e2tre \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
+      } else {
+        extra.push({ title: w, verdict: ov.verdict, src: ov.src });
+        process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = ' + (ov.verdict === 'poetic' ? 'po\u00e9sie' : 'prose') + (fromCache ? ' [cache]' : '') + '\n');
+      }
     } else if (bv && bv.verdict === 'texte') {
       if (SUBJECT_HINT_RE.test(w) && !WORK_POETRY_RE.test(w)) {
-        extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 hors po\u00e9sie (sujet non litt\u00e9raire)' });
-        process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb imprim\u00e9 + sujet non litt\u00e9raire \u2014 hors po\u00e9sie' + (fromCache ? ' [cache]' : '') + '\n');
+        if (theatre) {
+          process.stderr.write('  ' + authorName(a) + ' : \u00ab ' + w + ' \u00bb pi\u00e8ce de th\u00e9\u00e2tre \u2014 conserv\u00e9e (r\u00e8gle du projet)' + (fromCache ? ' [cache]' : '') + '\n');
+        } else {
+          extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 hors po\u00e9sie (sujet non litt\u00e9raire)' });
+          process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb imprim\u00e9 + sujet non litt\u00e9raire \u2014 hors po\u00e9sie' + (fromCache ? ' [cache]' : '') + '\n');
+        }
       } else if (llmMap && (llmMap[w] || llmMap[normWorkKey(w)]) === 'prose') {
-        extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 + LLM : titre non po\u00e9tique' });
-        process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eat \u00ab ' + w + ' \u00bb (imprim\u00e9) + LLM : hors po\u00e9sie \u2014 retir\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
+        if (theatre) {
+          process.stderr.write('  ' + authorName(a) + ' : \u00ab ' + w + ' \u00bb pi\u00e8ce de th\u00e9\u00e2tre \u2014 conserv\u00e9e (r\u00e8gle du projet)' + (fromCache ? ' [cache]' : '') + '\n');
+        } else {
+          extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 + LLM : titre non po\u00e9tique' });
+          process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eat \u00ab ' + w + ' \u00bb (imprim\u00e9) + LLM : hors po\u00e9sie \u2014 retir\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
+        }
       } else {
         process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eat \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       }

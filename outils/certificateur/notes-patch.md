@@ -1,5 +1,11 @@
 # Notes de patch — Certificateur
 
+## V62 — 2026-12-21 21:10 UTC
+- Fin de l'incohérence journal/liste : un verdict Wikidata « neutre » ne bloque plus le double signal BnF + LLM — « Péguy », « Debussy », « Puissances de Pascal »… sont réellement retirées comme l'annonçait le journal.
+- Règle du projet : une pièce de théâtre n'est plus jamais retirée par le double signal (l'application inclut le théâtre). Le LLM local reçoit un verdict « théâtre » dédié ; les pièces restent dans la base, à vérifier.
+- Doublons résiduels fusionnés : « Le mouvement sioniste, 1894-1918 » ≡ « Le mouvement sioniste », « La Cité présente, Ollendorff, 1903 » ≡ « La Cité présente », « Poèmes juifs, Genève, Kundig, 1919 » ≡ « Poèmes juifs », « Le Poème d'Orphée, suivi du Chœur des Océanides… » ≡ « Le Poème d'Orphée », « Les Charmes. I. II. III. » ≡ « Les Charmes » — avec transfert des certifications et années.
+- Nouveau regroupement flou des coquilles (1-2 lettres dans un même mot) : « Gustage Fayet » ≡ « Gustave Fayet », « Jean Letellier » ≡ « Jean Latellier ».
+
 ## V61 — 2026-12-21 21:05 UTC
 - Le champ « Nouveaux auteurs à traiter » est désormais un total : 5 = 5 auteurs traités au maximum (fin du doublement 5→10, 20→40 causé par l'ajout des reprises).
 - Mise à jour automatique : le certificateur ne se relance plus tout seul hors mode continu — il installe la nouvelle version puis s'arrête proprement (relance via Lancer-Certificateur.bat). En mode continu, il se relance et reprend le passage. Fin des deux instances ouvertes en même temps (le port est retenté pendant la bascule au lieu d'abandonner).
