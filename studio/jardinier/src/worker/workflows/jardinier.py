@@ -30,7 +30,6 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-import httpx
 import mistralai.workflows as workflows
 from mistralai.workflows.plugins.mistralai import (
     ChatCompletionRequest,
@@ -339,6 +338,7 @@ async def proposer_impl(rapport: str, findings: list, stats: dict, erreur_preced
     if chemin not in FICHIERS_AUTORISES:
         return {"action": "none", "reason": "fichier hors perimetre : " + chemin}
 
+    import httpx
     async with httpx.AsyncClient(timeout=120, follow_redirects=True) as client:
         res = await client.get(RAW_BASE + "/main/" + chemin)
         res.raise_for_status()
