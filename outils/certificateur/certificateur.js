@@ -1569,6 +1569,10 @@ async function main() {
       if (st.status === 'ecarte') { reEcartes++; ecartesNow.push({ nom: authorName(a), raison: st.src, date: nowIso }); }
       stampAuthorCert(a, st);
     }
+    if (a.authorCert && a.authorCert.status === 'certifie' && !Object.keys(a.workCert || {}).length) {
+      stampAuthorCert(a, { status: 'poete', src: 'poète confirmé par sa biographie (aucune œuvre certifiée)' });
+      reJugees++;
+    }
   }
   if (reJugees) process.stderr.write('  re-qualification : ' + reJugees + ' fiche(s) rejug\u00e9e(s) selon les r\u00e8gles renforc\u00e9es \u2014 ' + reEcartes + ' \u00e9cartement(s) suppl\u00e9mentaire(s)\n');
   process.stderr.write('Étape 2/4 : audit des auteurs par sources officielles…\n');
