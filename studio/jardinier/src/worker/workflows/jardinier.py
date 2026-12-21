@@ -287,11 +287,28 @@ async def analyser_base_impl() -> dict:
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=8), retry_policy_max_attempts=2)
+async def contexte_recent() -> str:
+    import httpx
+    async with httpx.AsyncClient(timeout=60) as client:
+        try:
+            vres = await client.get(RAW_BASE + "/main/" + FICHIER_VERSION)
+            version = (vres.text or "").strip() if vres.status_code == 200 else "?"
+        except Exception:
+            version = "?"
+        try:
+            nres = await client.get(RAW_BASE + "/main/outils/certificateur/notes-patch.md")
+            notes = nres.text if nres.status_code == 200 else ""
+        except Exception:
+            notes = ""
+    return "VERSION ACTUELLE : V" + version + "\n\nNOTES DE PATCH RECENTES (deja fait, ne pas re-proposer) :\n" + notes[:2500]
+
+
 async def proposer_impl(rapport: str, findings: list, stats: dict, erreur_precedente: str | None) -> dict:
     cible = erreur_precedente  # None au premier essai
     del cible
     token = gh_token()
     erreurs = extraire_erreur_journal(rapport)
+    contexte = await contexte_recent()
     liste = json.dumps(findings[:15], ensure_ascii=False, indent=1)
     stats_json = json.dumps(stats, ensure_ascii=False)
     choix = "\n".join("- " + p for p in FICHIERS_AUTORISES)
@@ -310,19 +327,35 @@ async def proposer_impl(rapport: str, findings: list, stats: dict, erreur_preced
         "Tu es le Jardinier du depot GitHub joriscarabia-dev/Laniakeon (projet Poetes du XXe siecle : "
         "application mobile PWA + certificateur local). On te montre le rapport d'un passage du "
         "certificateur et les incoherences detectees dans la base. Choisis UNE amelioration concrete, "
-        "petite et sure, qui corrige une cause demontree par ces donnees (fiabilite, efficience, "
-        "qualite de la base). Reponds STRICTEMENT en JSON : "
+        "petite et sure, qui corrige une cause demontree par ces donnees. Reponds STRICTEMENT en JSON : "
         '{"action": "fix"|"none", "file": "<chemin parmi ceux proposes>", '
         '"objectif": "<2 phrases precisant quoi changer et ou>", '
         '"reason": "<si none, pourquoi rien a corriger>"}. '
         "Champs possibles pour file : " + choix + ". "
-        "Ne propose jamais de modifier la base de donnees, l'application mobile ni la securite du jeton."
+        "Ne propose jamais de modifier la base de donnees (poesie-xxe/data/), l'application mobile "
+        "ni la securite du jeton.\n"
+        "REGLES DU PROJET (non negociables, ne jamais les contredire) : "
+        "le LLM local (Ollama) ne supprime JAMAIS une oeuvre seul — suppression uniquement sur double "
+        "signal (BnF + LLM ou sujet non litteraire) ; "
+        "la regle << partition d'un texte signale poesie >> est delebee (reintegration prevue) ; "
+        "les oeuvres possedees, manuelles, ajouts admin/utilisateurs sont protegees ; "
+        "les auteurs sans source officielle sont conserves, jamais supprimes.\n"
+        "PRIORITES ACTUELLES (dans l'ordre) : "
+        "1) augmenter le taux de certification des oeuvres (exploiter sujets 606/608 BnF, OpenLibrary, "
+        "verdicts du LLM en cache, catalogue-auteur) ; "
+        "2) economiser les recherches qui n'aboutissent pas (cache, signaux avant reseau, eviter les "
+        "re-traitements inutiles) ; "
+        "3) fiabilite et coherence de la base.\n"
+        "INTERDITS : patch cosmétique (simple message de log, reformulation), montee de version sans "
+        "changement reel de code, modification des tests, proposition deja listee dans les notes de "
+        "patch recentes. Si aucune amelioration nouvelle et sure : action none avec la raison."
     )
     usr1 = (
         "RAPPORT DU PASSAGE (extrait) :\n" + digest_rapport(rapport)[:3500]
         + "\n\nERREURS/AVERTISSEMENTS DU JOURNAL :\n" + (erreurs or "(aucune)")
         + "\n\nSTATISTIQUES DE LA BASE :\n" + stats_json
         + "\n\nINCOHERENCES DETECTEES :\n" + (liste or "(aucune)")
+        + "\n\n" + contexte
     )
     texte = await appel([SystemMessage(content=sys1), UserMessage(content=usr1)])
     m = re.search(r"\{.*\}", texte, re.S)
@@ -419,6 +452,7 @@ async def appliquer_valider_impl(chemin: str, replacements: list) -> dict:
         res = await client.get(RAW_BASE + "/main/" + chemin)
         res.raise_for_status()
         contenu = res.text
+    original = contenu
     for r in replacements:
         old, new = r.get("old") or "", r.get("new") or ""
         n = contenu.count(old)
@@ -440,6 +474,8 @@ async def appliquer_valider_impl(chemin: str, replacements: list) -> dict:
     err = node_check(dispo, contenu, chemin)
     if err:
         return {"ok": False, "error": err}
+    if contenu == original:
+        return {"ok": False, "error": "patch sans effet : le fichier reste identique (aucune PR vide)"}
     return {"ok": True, "files": fichiers, "version_bumpee": version_bumpee}
 
 
