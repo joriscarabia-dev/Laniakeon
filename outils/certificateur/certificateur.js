@@ -1602,8 +1602,7 @@ async function main() {
       console.log(bar);
       return;
     }
-    console.log('Mode continu : reste ' + pendingLeft + ' nouveau(x) auteur(s) et ' + reprisesLeft + ' fiche(s) avec des \u0153uvres sans verdict \u2014 passage suivant dans 60 s (Ctrl+C pour arr\u00eater)\u2026');
-    await new Promise(r => setTimeout(r, 60000));
+    console.log('Mode continu : reste ' + pendingLeft + ' nouveau(x) auteur(s) et ' + reprisesLeft + ' fiche(s) avec des \u0153uvres sans verdict \u2014 passage suivant imm\u00e9diat (Ctrl+C pour arr\u00eater)\u2026');
     const { spawn: spawnNode } = require('child_process');
     await new Promise(r => {
       const nxt = spawnNode(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: process.env, windowsHide: true });
