@@ -1,5 +1,8 @@
 # Notes de patch — Certificateur
 
+## V63 — 2026-12-21 21:55 UTC
+- Instance unique : ouvrir le certificateur alors qu'une instance tourne déjà ferme maintenant la première (arrêt gracieux demandé via /__fermer, sinon arrêt du processus node qui écoute sur le port, vérifié tasklist). La nouvelle instance prend ensuite le port toute seule — plus jamais deux interfaces ouvertes en même temps, y compris lors d'un double lancement manuel.
+
 ## V62 — 2026-12-21 21:10 UTC
 - Fin de l'incohérence journal/liste : un verdict Wikidata « neutre » ne bloque plus le double signal BnF + LLM — « Péguy », « Debussy », « Puissances de Pascal »… sont réellement retirées comme l'annonçait le journal.
 - Règle du projet : une pièce de théâtre n'est plus jamais retirée par le double signal (l'application inclut le théâtre). Le LLM local reçoit un verdict « théâtre » dédié ; les pièces restent dans la base, à vérifier.
