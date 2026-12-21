@@ -1670,9 +1670,10 @@ async function main() {
     .filter(a => a.authorCert.status !== 'a-verifier' && a.workTried !== APP_VER && flaggedWorksOf(a).length)
     .slice(0, opts.limit || 200);
   const aAdmin = dejaTraites.filter(a => a.repriseAnalyses);
-  const targets = aAdmin
+  let targets = aAdmin
     .concat(opts.limit ? pending.slice(0, opts.limit) : pending)
     .concat(aReprendre);
+  if (opts.limit && targets.length > opts.limit) targets = targets.slice(0, opts.limit);
   process.stderr.write('Base charg\u00e9e : ' + (base.authors || []).length + ' fiches \u2014 ' + authors.length + ' avec des \u0153uvres \u2014 ' + dejaTraites.length + ' d\u00e9j\u00e0 trait\u00e9(s) \u2014 ' + pending.length + ' nouveau(x) \u00e0 traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + ' \u2014 ' + aReprendre.length + ' repris pour leurs \u0153uvres sans verdict' + (aAdmin.length ? ' \u2014 ' + aAdmin.length + ' fiche(s) d\u2019admin \u00e0 compl\u00e9ter en priorit\u00e9' : '') + '\n');
   process.stderr.write('Étape 1/4 : biographies et drapeaux (Wikipédia + Wikidata)…\n');
   await enrichAuthors(targets, opts);

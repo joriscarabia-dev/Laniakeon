@@ -368,18 +368,23 @@ function selfUpdateAndRestart(resumeOpts) {
           try { fs.unlinkSync(backup); } catch (e) {}
         }
       } catch (e) { /* base absente ou illisible : rien \u00e0 restaurer */ }
-      if (resumeOpts) {
+      const resume = !!(resumeOpts && resumeOpts.continu);
+      if (resume) {
         try { fs.writeFileSync(RESTART_MARKER, JSON.stringify({ resume: true, opts: resumeOpts })); } catch (e) {}
       }
       state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
       saveMaj();
-      pushLog('\u2705 Mise \u00e0 jour install\u00e9e (V' + localCertVersion() + ') \u2014 relancement du certificateur\u2026');
+      pushLog(resume
+        ? '\u2705 Mise \u00e0 jour install\u00e9e (V' + localCertVersion() + ') \u2014 relancement et reprise du mode continu\u2026'
+        : '\u2705 Mise \u00e0 jour install\u00e9e (V' + localCertVersion() + ') \u2014 le certificateur s\'arr\u00eate. Relancez Lancer-Certificateur.bat pour repartir sur la nouvelle version.');
       broadcast({ type: 'state', state: publicState() });
       try { server.close(() => {}); } catch (e) {}
       setTimeout(() => {
-        try {
-          spawn(process.execPath, [path.join(DIR, 'interface.js')], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref();
-        } catch (e) {}
+        if (resume) {
+          try {
+            spawn(process.execPath, [path.join(DIR, 'interface.js')], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref();
+          } catch (e) {}
+        }
         setTimeout(() => process.exit(0), 800);
       }, 500);
     });
@@ -1250,8 +1255,13 @@ function openAppWindow(url) {
   return false;
 }
 
+let listenTries = 0;
 server.on('error', (e) => {
   if (e && e.code === 'EADDRINUSE') {
+    if (++listenTries <= 15) {
+      setTimeout(() => { try { server.listen(PORT, '127.0.0.1'); } catch (err) {} }, 1000);
+      return;
+    }
     process.exit(0);
   }
   throw e;
