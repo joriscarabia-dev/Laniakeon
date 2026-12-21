@@ -1,5 +1,8 @@
 # Notes de patch — Certificateur
 
+## V54 — 2026-12-21 14:30 UTC
+- Doublons d'œuvres par variante de titre supprimés : « Païenne », « Païenne (édition imprimée) », « Païenne (première édition) » ne font plus qu'une seule entrée (titre le plus court gardé, verdicts et années transférés, œuvres possédées/manuelles toujours protégées).
+
 ## V53 — 2026-12-21 14:20 UTC (Jardinier)
 - Amélioration automatique mineure (aucun changement fonctionnel — montée de version seule).
 

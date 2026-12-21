@@ -103,6 +103,46 @@ function repairBase(base) {
       kept.push(w);
     }
     if (kept.length !== (a.works || []).length) a.works = kept;
+    /* Variants du même titre (« Païenne », « Païenne (édition imprimée) », « Païenne (première édition) ») :
+     * regroupement par titre nettoyé (parenthèses retirées), le titre le plus court est gardé,
+     * les verdicts et années des variantes retirées sont transférés ; œuvres possédées/manuelles protégées. */
+    {
+      const chosen = new Map(), sources = new Map();
+      const merged = [];
+      for (const w of (a.works || [])) {
+        const wKey = normWorkKey(w) || String(w).toLowerCase().trim();
+        const prot = owned.some(o => normWorkKey(o) === wKey) || manual.has(w);
+        const vk = normWorkKey(String(w).replace(/\([^)]*\)/g, ' ')) || wKey;
+        if (!prot && vk) {
+          const prev = chosen.get(vk);
+          if (prev != null) {
+            rep.doublonsOeuvres++;
+            const list = sources.get(vk);
+            list.push(w);
+            if (w.length < prev.length) {
+              merged[merged.indexOf(prev)] = w;
+              chosen.set(vk, w);
+            }
+            continue;
+          }
+          chosen.set(vk, w);
+          sources.set(vk, [w]);
+        }
+        merged.push(w);
+      }
+      if (merged.length !== (a.works || []).length) {
+        for (const [vk, c] of chosen) {
+          const ck = normWorkKey(c) || String(c).toLowerCase();
+          for (const s of sources.get(vk)) {
+            if (s === c) continue;
+            const sk = normWorkKey(s) || String(s).toLowerCase();
+            if (a.workCert && a.workCert[sk] && !a.workCert[ck]) a.workCert[ck] = a.workCert[sk];
+            if (a.workYears && a.workYears[s] && !a.workYears[c]) a.workYears[c] = a.workYears[s];
+          }
+        }
+        a.works = merged;
+      }
+    }
   }
   const byName = new Map();
   const merged = [];
