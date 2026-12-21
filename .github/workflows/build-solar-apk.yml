@@ -92,21 +92,49 @@ jobs:
           done
           cp ../../.github/appicon/ic_launcher_background.xml "$R/values/ic_launcher_background.xml"
 
-      - name: Construire l’APK debug
+      - name: Installer la clé de signature de test
+        run: |
+          mkdir -p "$HOME/.android"
+          cp ../../.github/keystore/debug.keystore "$HOME/.android/debug.keystore"
+
+      - name: Associer la build release à la signature de test
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('android/app/build.gradle')
+          content = path.read_text(encoding='utf-8')
+          needle = '        release {\n            minifyEnabled false'
+          replacement = '        release {\n            signingConfig signingConfigs.debug\n            minifyEnabled false'
+          if needle not in content:
+              raise SystemExit('Configuration release Gradle introuvable')
+          path.write_text(content.replace(needle, replacement, 1), encoding='utf-8')
+          PY
+
+      - name: Construire release.apk
         working-directory: solar-3d/android/android
         run: |
           chmod +x gradlew
           for i in 1 2 3 4 5; do
             echo "=== Tentative $i/5 ==="
-            if ./gradlew assembleDebug --no-daemon; then exit 0; fi
+            if ./gradlew assembleRelease --no-daemon; then
+              cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/release.apk
+              exit 0
+            fi
             if [ "$i" = "5" ]; then exit 1; fi
             echo "Nouvel essai dans 120 s après une erreur de dépendances distante."
             sleep 120
           done
 
-      - name: Publier l’APK comme artefact de test
+      - name: Vérifier la signature de release.apk
+        working-directory: solar-3d/android/android
+        run: |
+          APK=app/build/outputs/apk/release/release.apk
+          APKSIGNER=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -type f -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify "$APK"
+
+      - name: Publier release.apk comme artefact
         uses: actions/upload-artifact@v4
         with:
-          name: laniakeon-solar-apk-${{ github.run_number }}
-          path: solar-3d/android/android/app/build/outputs/apk/debug/app-debug.apk
+          name: release-apk-${{ github.run_number }}
+          path: solar-3d/android/android/app/build/outputs/apk/release/release.apk
           retention-days: 14

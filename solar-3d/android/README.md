@@ -51,4 +51,4 @@ L’APK debug est alors créé dans `android/app/build/outputs/apk/debug/app-deb
 
 ## Build GitHub Actions
 
-Le workflow **Build APK Laniakeon Solar** exécute les tests puis compile l’APK sur les pushs et pull requests qui modifient cette application. L’APK est disponible dans les artefacts du run sous le nom `laniakeon-solar-apk-<numéro>`, avec une rétention de 14 jours. Il est signé en mode debug et destiné aux tests, pas à une publication sur le Play Store.
+Le workflow **Build APK Laniakeon Solar** exécute les tests puis compile **`release.apk`** en mode release sur les pushs et pull requests qui modifient cette application. Sa signature est vérifiée avec `apksigner` avant publication de l’artefact `release-apk-<numéro>`, conservé 14 jours. Conformément au choix de test validé, il utilise la clé debug existante du dépôt : cette signature ne convient pas à une distribution de production ou au Play Store.
