@@ -1062,7 +1062,13 @@ function authorCertStatus(a, cert) {
   const proof = poetProof(a, cert);
   if (proof) return proof;
   if (/^u\d+/.test(addedBy)) return { status: 'a-verifier', src: 'ajout\u00e9 par un utilisateur — relecture admin' };
-  if (suspectAuthor(a) || isMusicianAuthor(a)) return { status: 'ecarte', src: 'profil non po\u00e9tique : ' + (nonPoetReason(a) || 'm\u00e9tier non po\u00e9tique') + ' (aucune \u0153uvre de po\u00e9sie certifi\u00e9e)' };
+  if (suspectAuthor(a) || isMusicianAuthor(a)) {
+    const hasCertifiedWorks = Object.keys(cert || {}).length > 0;
+    if (!hasCertifiedWorks) {
+      return { status: 'ecarte', src: 'profil non po\u00e9tique : ' + (nonPoetReason(a) || 'm\u00e9tier non po\u00e9tique') + ' (aucune \u0153uvre de po\u00e9sie certifi\u00e9e)' };
+    }
+    return { status: 'certifie', src: Object.keys(cert || {}).length + ' \u0153uvre(s) certifi\u00e9e(s) (profil non po\u00e9tique mais \u0153uvres valid\u00e9es)' };
+  }
   return { status: 'inconnu', src: officialSources(a).length ? 'sources officielles sans preuve po\u00e9tique' : 'aucune information en ligne' };
 }
 
@@ -1655,7 +1661,7 @@ async function main() {
     const st = authorCertStatus(a, a.workCert);
     if (st.status !== a.authorCert.status) {
       reJugees++;
-      if (st.status === 'ecarte') { reEcartes++; ecartesNow.push({ nom: authorName(a), raison: st.src, date: nowIso }); }
+      if (st.status === 'ecarte' && !Object.keys(a.workCert || {}).length) { reEcartes++; ecartesNow.push({ nom: authorName(a), raison: st.src, date: nowIso }); }
       stampAuthorCert(a, st);
     }
 
@@ -1673,7 +1679,7 @@ async function main() {
     const kept = [];
     for (const a of base.authors) {
       const stNow = (a.status === 'library' && (a.works || []).length) ? authorCertStatus(a, a.workCert) : null;
-      if (stNow && stNow.status === 'ecarte' && !(a.owned || []).length && !(a.manualWorks || []).length
+      if (stNow && stNow.status === 'ecarte' && !Object.keys(a.workCert || {}).length && !(a.owned || []).length && !(a.manualWorks || []).length
           && a.addedBy !== 'admin' && !/^u\d+/.test(String(a.addedBy || ''))) {
         ecartesNow.push({ nom: authorName(a), raison: stNow.src, date: nowIso });
       } else { kept.push(a); }
