@@ -50,6 +50,29 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Configurer le miroir Maven Central
+        run: |
+          mkdir -p "$HOME/.gradle"
+          cat > "$HOME/.gradle/init.gradle" <<'GROOVY'
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+                  }
+              }
+              repositories {
+                  maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+              }
+          }
+          settingsEvaluated { s ->
+              s.pluginManagement {
+                  repositories {
+                      maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+                  }
+              }
+          }
+          GROOVY
+
       - name: Cache Gradle
         uses: actions/cache@v4
         with:
@@ -73,7 +96,13 @@ jobs:
         working-directory: solar-3d/android/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          for i in 1 2 3 4 5; do
+            echo "=== Tentative $i/5 ==="
+            if ./gradlew assembleDebug --no-daemon; then exit 0; fi
+            if [ "$i" = "5" ]; then exit 1; fi
+            echo "Nouvel essai dans 120 s après une erreur de dépendances distante."
+            sleep 120
+          done
 
       - name: Publier l’APK comme artefact de test
         uses: actions/upload-artifact@v4
