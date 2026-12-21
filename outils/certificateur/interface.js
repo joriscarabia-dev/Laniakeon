@@ -8,7 +8,7 @@
 'use strict';
 const http = require('http');
 const https = require('https');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -1102,6 +1102,14 @@ const server = http.createServer((req, res) => {
     if (child) child.kill();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
+  } else if (u.pathname === '/__fermer') {
+    pushLog('\ud83d\udd12 Fermeture demand\u00e9e par une nouvelle ouverture du certificateur \u2014 arr\u00eat.');
+    broadcast({ type: 'state', state: publicState() });
+    if (child) { try { child.kill(); } catch (e) {} }
+    try { server.close(() => {}); } catch (e) {}
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+    setTimeout(() => process.exit(0), 300);
   } else if (u.pathname === '/test-token' && req.method === 'POST') {
     const t = ghToken();
     if (!t) {
@@ -1267,10 +1275,76 @@ server.on('error', (e) => {
   throw e;
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  const url = 'http://localhost:' + PORT;
-  const appMode = openAppWindow(url);
-  console.log('Interface du certificateur : ' + url + (appMode ? '  (fenetre autonome ouverte — laissez ce CMD ouvert, minimisez-le)' : '  (Ctrl+C pour quitter)'));
-});
+/* Instance unique : une nouvelle ouverture ferme l'instance déjà en place.
+ * 1) demande d'arrêt gracieux via /__fermer ; 2) sinon arrêt du processus node
+ * qui écoute sur le port (vérifié via tasklist/lsof) ; 3) on attend le port libre. */
+function sonderInstance(chemin, delai) {
+  return new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port: PORT, path: chemin, timeout: delai }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(false));
+  });
+}
+function tuerViaOS() {
+  return new Promise((resolve) => {
+    if (os.platform() === 'win32') {
+      const n = spawn('netstat', ['-ano', '-p', 'tcp'], { windowsHide: true });
+      let out = '';
+      n.stdout.on('data', (d) => { out += d; });
+      n.on('error', () => resolve(false));
+      n.on('close', () => {
+        const pids = new Set();
+        for (const ligne of out.split(/\r?\n/)) {
+          const m = /\sTCP\s+\S*:8477\s+\S+\s+LISTENING\s+(\d+)\s*$/.exec(ligne);
+          if (m) pids.add(m[1]);
+        }
+        if (!pids.size) { resolve(false); return; }
+        let restantes = pids.size;
+        for (const pid of pids) {
+          execFile('tasklist', ['/FI', 'PID eq ' + pid, '/FO', 'CSV', '/NH'], { windowsHide: true }, (err, stdout) => {
+            const ok = !err && /node\.exe/i.test(String(stdout || ''));
+            if (ok) {
+              const k = spawn('taskkill', ['/PID', pid, '/F', '/T'], { windowsHide: true });
+              k.on('error', () => {});
+              k.on('close', () => { if (--restantes === 0) resolve(true); });
+            } else if (--restantes === 0) resolve(true);
+          });
+        }
+      });
+      return;
+    }
+    const n = spawn('sh', ['-c', 'lsof -ti tcp:' + PORT + ' 2>/dev/null'], { windowsHide: true });
+    let out = '';
+    n.stdout.on('data', (d) => { out += d; });
+    n.on('error', () => resolve(false));
+    n.on('close', () => {
+      const pids = out.split(/\s+/).filter(Boolean);
+      if (!pids.length) { resolve(false); return; }
+      const k = spawn('sh', ['-c', 'kill ' + pids.join(' ')], { windowsHide: true });
+      k.on('error', () => resolve(false));
+      k.on('close', () => resolve(true));
+    });
+  });
+}
+(async () => {
+  try {
+    if (await sonderInstance('/state', 1500)) {
+      const ferme = await sonderInstance('/__fermer', 2000);
+      if (!ferme) await tuerViaOS();
+      for (let i = 0; i < 15; i++) {
+        if (!(await sonderInstance('/state', 1500))) break;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+  } catch (e) { /* on tente d'écouter quand même */ }
+  server.listen(PORT, '127.0.0.1', () => {
+    const url = 'http://localhost:' + PORT;
+    const appMode = openAppWindow(url);
+    console.log('Interface du certificateur : ' + url + (appMode ? '  (fenetre autonome ouverte — laissez ce CMD ouvert, minimisez-le)' : '  (Ctrl+C pour quitter)'));
+  });
+})();
 
 process.on('SIGINT', () => { if (child) child.kill(); process.exit(0); });
