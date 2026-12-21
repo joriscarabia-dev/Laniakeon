@@ -571,7 +571,25 @@ const PAGE = `<!doctype html>
   <div class="tabs">
     <button class="tab active" id="tabbtn-main">📋 Certificateur</button>
     <button class="tab" id="tabbtn-base">📚 Base des poètes</button>
+    <button class="tab" id="tabbtn-params">⚙️ Paramètres</button>
   </div>
+
+  <div id="tab-params" style="display:none">
+    <div class="tabs" style="margin-top:4px">
+      <button class="tab active" id="ptab-notes">📝 Notes de patch</button>
+      <button class="tab" id="ptab-credits">ℹ️ Crédits</button>
+    </div>
+    <div id="ptab-notes-body" class="card">
+      <h2>Notes de patch</h2>
+      <p style="margin:0 0 10px;font-size:13.5px;color:var(--mut)">Historique des améliorations du certificateur — les dernières versions viennent du Jardinier automatique, qui analyse chaque rapport de passage.</p>
+      <div id="notes-body" style="font-size:14px;line-height:1.55">Chargement…</div>
+    </div>
+    <div id="ptab-credits-body" class="card" style="display:none">
+      <h2>Crédits</h2>
+      <div id="credits-body" style="font-size:14px;line-height:1.7"></div>
+    </div>
+  </div>
+
   <div id="tab-main">
 
   <div class="card">
@@ -743,15 +761,61 @@ $('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(0);
 let baseTabActive = false;
 function showTab(which) {
   const main = which === 'main';
-  baseTabActive = !main;
+  baseTabActive = which === 'base';
   $('tab-main').style.display = main ? '' : 'none';
-  $('tab-base').style.display = main ? 'none' : '';
+  $('tab-base').style.display = which === 'base' ? '' : 'none';
+  $('tab-params').style.display = which === 'params' ? '' : 'none';
   $('tabbtn-main').className = 'tab' + (main ? ' active' : '');
-  $('tabbtn-base').className = 'tab' + (main ? '' : ' active');
+  $('tabbtn-base').className = 'tab' + (which === 'base' ? ' active' : '');
+  $('tabbtn-params').className = 'tab' + (which === 'params' ? ' active' : '');
   if (baseTabActive && !$('bres').innerHTML) doBase(0);
+  if (which === 'params' && !paramsLoaded) loadParams();
 }
 $('tabbtn-main').addEventListener('click', () => showTab('main'));
 $('tabbtn-base').addEventListener('click', () => showTab('base'));
+$('tabbtn-params').addEventListener('click', () => showTab('params'));
+
+/* ===== Onglet Paramètres : notes de patch + crédits ===== */
+let paramsLoaded = false;
+function showParamsTab(which) {
+  const notes = which === 'notes';
+  $('ptab-notes-body').style.display = notes ? '' : 'none';
+  $('ptab-credits-body').style.display = notes ? 'none' : '';
+  $('ptab-notes').className = 'tab' + (notes ? ' active' : '');
+  $('ptab-credits').className = 'tab' + (notes ? '' : ' active');
+}
+$('ptab-notes').addEventListener('click', () => showParamsTab('notes'));
+$('ptab-credits').addEventListener('click', () => showParamsTab('credits'));
+function mdLite(t) {
+  return escHtml(t).split('\\n').map(l => {
+    if (/^## /.test(l)) return '<h3 style="margin:14px 0 4px">' + l.slice(3) + '</h3>';
+    if (/^- /.test(l)) return '<div style="margin:2px 0 2px 14px">• ' + l.slice(2) + '</div>';
+    if (!l.trim()) return '<div style="height:6px"></div>';
+    return '<div>' + l + '</div>';
+  }).join('');
+}
+async function loadParams() {
+  paramsLoaded = true;
+  showParamsTab('notes');
+  try {
+    const r = await fetch('/api/notes');
+    const t = await r.text();
+    $('notes-body').innerHTML = t.trim() ? mdLite(t) : '<p style="color:var(--mut)">Aucune note pour l\\'instant — les prochaines améliorations automatiques y apparaîtront.</p>';
+  } catch (e) {
+    $('notes-body').innerHTML = '<p style="color:var(--mut)">Notes indisponibles : ' + escHtml(String(e)) + '</p>';
+  }
+  const v = (cur && cur.version) ? cur.version : '?';
+  $('credits-body').innerHTML =
+    '<p><b>Certificateur de la base poétique — « Poètes du XXe siècle »</b></p>' +
+    '<p>Version de l\\'application : <b>V' + escHtml(v) + '</b> — le badge en haut à droite donne aussi la date et l\\'heure de téléchargement.<br>' +
+    'Version de la base : badge « Base v… » en haut à droite, numérotée à chaque publication sur GitHub.</p>' +
+    '<p><b>Composants de l\\'écosystème</b></p>' +
+    '<div style="margin-left:14px">• <b>Application mobile</b> (PWA « Poètes du XXe siècle ») — lecture, abonnements par liste, marqueurs de certification, mise à jour de la base depuis GitHub.</div>' +
+    '<div style="margin-left:14px">• <b>Certificateur local</b> (ce logiciel) — certification des œuvres par BnF, Wikidata et OpenLibrary, aide du LLM local Ollama, audit des auteurs ; serveur local, rien n\\'est exposé sur le réseau.</div>' +
+    '<div style="margin-left:14px">• <b>Gardien</b> (automatisation GitHub) — validation et fusion automatiques des PR, journal des publications de base (#86).</div>' +
+    '<div style="margin-left:14px">• <b>Jardinier</b> (automatisation GitHub) — analyse chaque rapport de passage sur #110 et propose une amélioration du certificateur en PR automatique ; ses interventions apparaissent dans les notes de patch.</div>' +
+    '<p style="margin-top:10px">Sources et données : dépôt GitHub joriscarabia-dev/Laniakeon. Le jeton GitHub est stocké uniquement sur ce PC. Aucune donnée personnelle n\\'est collectée.</p>';
+}
 const BSTAT = {
   'certifie': ['✅ Certifié (œuvres)', 'ok'],
   'poete': ['✒️ Poète (biographie)', 'ok'],
@@ -1112,6 +1176,11 @@ const server = http.createServer((req, res) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
     });
+  } else if (u.pathname === '/api/notes') {
+    let t = '';
+    try { t = fs.readFileSync(path.join(DIR, 'notes-patch.md'), 'utf8'); } catch (e) {}
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(t);
   } else if (u.pathname === '/api/etat') {
     loadBase().then((base) => {
       let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0;

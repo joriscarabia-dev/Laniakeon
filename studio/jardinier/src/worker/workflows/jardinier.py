@@ -459,6 +459,31 @@ async def publier_pr_impl(fichiers: dict, pr_title: str, pr_body: str, summary: 
         )
         if ref_res.status_code not in (201, 422):
             ref_res.raise_for_status()
+        if FICHIER_VERSION in fichiers:
+            notes = "# Notes de patch — Certificateur\n"
+            try:
+                nres = await client.get(
+                    f"{API}/repos/{REPO}/contents/outils/certificateur/notes-patch.md",
+                    headers=gh_headers(token), params={"ref": "main"},
+                )
+                if nres.status_code == 200:
+                    notes = base64.b64decode(nres.json()["content"]).decode("utf-8")
+            except Exception:
+                notes = "# Notes de patch — Certificateur\n"
+            version = (fichiers.get(FICHIER_VERSION) or "").strip() or "?"
+            date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            entree = "\n## V" + version + " — " + date + " (Jardinier, rapport #" + str(report_id) + ")\n"
+            sources = [l for l in ((pr_body or "") + "\n" + (summary or "")).splitlines() if l.strip()]
+            for ligne in sources[:6]:
+                entree += "- " + ligne.lstrip("-").strip() + "\n"
+            if len(entree) < 60:
+                entree += "- Amelioration automatique du certificateur\n"
+            lignes = notes.split("\n")
+            if lignes and lignes[0].startswith("#"):
+                notes = lignes[0] + "\n" + entree + "\n".join(lignes[1:]).lstrip("\n")
+            else:
+                notes = entree.lstrip("\n") + notes
+            fichiers["outils/certificateur/notes-patch.md"] = notes
         for path, content in fichiers.items():
             get_res = await client.get(
                 f"{API}/repos/{REPO}/contents/{path}", headers=gh_headers(token), params={"ref": "main"}
