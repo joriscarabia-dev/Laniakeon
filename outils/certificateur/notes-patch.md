@@ -1,6 +1,6 @@
 # Notes de patch — Certificateur
 
-## V50 — 2026-12-21
+## V51 — 2026-12-21
 - Étape 1 (bios et drapeaux) limitée aux fiches réellement traitées dans le passage : avec « Nouveaux auteurs = 5 », on ne lit plus 300 notices BnF / IdRef / 300 biographies pour rien — la base complète reste enrichissable via la case « Compléter les fiches ».
 
 ## V49 — 2026-12-21 (PR #152)
