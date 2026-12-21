@@ -672,7 +672,7 @@ const PAGE = `<!doctype html>
   </div>
 
   <div class="card">
-    <h2>Journal</h2>
+    <h2 style="display:flex;align-items:center;justify-content:space-between;gap:10px">Journal <button class="secondary" id="logcopy" style="flex:0 0 auto">📋 Copier tout le journal</button></h2>
     <pre id="log"></pre>
     <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">Chaque décision est affichée en direct dans le journal ci-dessus, œuvre par œuvre, avec sa source.</p>
   </div>
@@ -973,6 +973,21 @@ function render(s) {
   $('s-eca').textContent = s.ecartes == null ? '—' : s.ecartes;
   $('log').textContent = s.log.join('\\n');
   $('log').scrollTop = $('log').scrollHeight;
+}
+$('logcopy').addEventListener('click', () => {
+  const b = $('logcopy');
+  const done = () => { b.textContent = '✅ Copié'; setTimeout(() => { b.textContent = '📋 Copier tout le journal'; }, 1500); };
+  const txt = $('log').textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done, () => { fallbackCopy(txt); done(); });
+  } else { fallbackCopy(txt); done(); }
+});
+function fallbackCopy(txt) {
+  const ta = document.createElement('textarea');
+  ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
 }
 $('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
 const OPTKEY = 'certificateur_options';
