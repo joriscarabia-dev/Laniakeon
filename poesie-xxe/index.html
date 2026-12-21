@@ -537,7 +537,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v80';
+const APP_VERSION = 'v81';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '21/12/2026';
 try {
@@ -774,34 +774,81 @@ $('btn-credit-back').addEventListener('click', () => switchTab('library'));
 window.checkAppUpdate = async function() {
   const st = $('credit-maj-status');
   const set = t => { if (st) st.textContent = t; };
+  const btn = $('btn-credit-maj');
+  if (btn) btn.disabled = true;
   set('Recherche d’une mise à jour…');
-  if (typeof window.__checkAppUpdate === 'function' && navigator.serviceWorker && navigator.serviceWorker.controller) {
-    return window.__checkAppUpdate();
-  }
+  let dist = null;
+  let anyOk = false;
+  const SOURCES = [
+    'app-version.json?b=',
+    'https://raw.githubusercontent.com/joriscarabia-dev/Laniakeon/main/poesie-xxe/app-version.json?b='
+  ];
   try {
-    const r = await fetch('index.html?maj=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) throw new Error('http ' + r.status);
-    const m = (await r.text()).match(/APP_VERSION\s*=\s*'([^']+)'/);
-    const dist = m ? m[1] : null;
-    if (!dist || dist === APP_VERSION) {
+    for (const src of SOURCES) {
+      for (let i = 0; i < 2 && !dist; i++) {
+        try {
+          const r = await fetch(src + Date.now() + '-' + i, { cache: 'no-store' });
+          if (!r.ok) throw new Error('http ' + r.status);
+          const m = (await r.text()).match(/"version"\s*:\s*"([^"]+)"/);
+          if (m && m[1]) {
+            anyOk = true;
+            if (m[1] !== APP_VERSION) dist = m[1];
+            break;
+          }
+        } catch (e) { await new Promise(res => setTimeout(res, 700)); }
+      }
+      if (dist) break;
+    }
+  } catch (e) { /* traité ci-dessous */ }
+  if (!dist) {
+    if (anyOk) {
       set('Vous avez déjà la dernière version (' + APP_VERSION + ').');
+      if (btn) btn.disabled = false;
       return 'latest';
     }
-    set('Nouvelle version ' + dist + ' trouvée — installation…');
-    try {
-      if (window.caches) {
-        const ks = await caches.keys();
-        await Promise.all(ks.map(k => caches.delete(k)));
-      }
-    } catch (e) { /* caches indisponibles */ }
-    const u = new URL(location.href);
-    u.searchParams.set('v', dist);
-    setTimeout(() => location.replace(u.href), 800);
-    return 'installing';
-  } catch (e) {
     set('Recherche impossible — vérifiez la connexion.');
+    if (btn) btn.disabled = false;
     return 'error';
   }
+  set('Nouvelle version ' + dist + ' trouvée — installation…');
+  try {
+    if (navigator.serviceWorker) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        await reg.update().catch(() => {});
+        const sw = reg.waiting || reg.installing;
+        if (sw) {
+          await new Promise(res => {
+            if (sw.state === 'installed') return res();
+            const h = () => {
+              if (sw.state === 'installed' || sw.state === 'redundant') {
+                sw.removeEventListener('statechange', h);
+                res();
+              }
+            };
+            sw.addEventListener('statechange', h);
+            setTimeout(res, 15000);
+          });
+          if (sw.state === 'installed') {
+            window.__updRequested = true;
+            sw.postMessage({ type: 'SKIP_WAITING' });
+            setTimeout(() => location.reload(), 1500);
+            return 'installing';
+          }
+        }
+      }
+    }
+  } catch (e) { /* on passe par la voie directe */ }
+  try {
+    if (window.caches) {
+      const ks = await caches.keys();
+      await Promise.all(ks.map(k => caches.delete(k)));
+    }
+  } catch (e) { /* caches indisponibles */ }
+  const u = new URL(location.href);
+  u.searchParams.set('v', dist);
+  setTimeout(() => location.replace(u.href), 800);
+  return 'installing';
 };
 const bcmaj = $('btn-credit-maj');
 if (bcmaj) bcmaj.addEventListener('click', async () => {
@@ -4890,8 +4937,6 @@ function esc(s) {
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   let hadController = !!navigator.serviceWorker.controller;
-  let updRequested = false;
-  let manualCheck = false;
   let updSw = null;
   function showUpdBanner(sw) {
     updSw = sw || updSw;
@@ -4906,52 +4951,21 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
       const sw = reg.installing;
       if (!sw) return;
       sw.addEventListener('statechange', () => {
-        if (sw.state === 'installed' && navigator.serviceWorker.controller) {
-          if (manualCheck) {
-            const st = $('credit-maj-status');
-            if (st) st.textContent = 'Nouvelle version trouvée — installation…';
-            updRequested = true;
-            sw.postMessage({ type: 'SKIP_WAITING' });
-          } else showUpdBanner(sw);
-        }
+        if (sw.state === 'installed' && navigator.serviceWorker.controller) showUpdBanner(sw);
       });
     });
     if (reg.waiting && navigator.serviceWorker.controller) showUpdBanner(reg.waiting);
-    window.__checkAppUpdate = async function() {
-      const st = $('credit-maj-status');
-      const set = t => { if (st) st.textContent = t; };
-      if (!navigator.serviceWorker.controller) { set('Mise à jour indisponible ici.'); return 'na'; }
-      try {
-        set('Recherche d’une mise à jour…');
-        manualCheck = true;
-        updRequested = false;
-        await reg.update();
-        if (reg.waiting) {
-          set('Nouvelle version trouvée — installation…');
-          updRequested = true;
-          reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-          return 'installing';
-        }
-        manualCheck = false;
-        set('Vous avez déjà la dernière version (' + APP_VERSION + ').');
-        return 'latest';
-      } catch (e) {
-        manualCheck = false;
-        set('Recherche impossible — vérifiez la connexion.');
-        return 'error';
-      }
-    };
   }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (hadController) {
-      if (updRequested) location.reload();
+      if (window.__updRequested) location.reload();
       else toast('Nouvelle version installée — fermez puis rouvrez l’app pour l’appliquer.');
     }
     hadController = true;
   });
   const b = $('upd-install');
   if (b) b.addEventListener('click', () => {
-    updRequested = true;
+    window.__updRequested = true;
     $('upd-banner').classList.add('hidden');
     toast('Installation de la nouvelle version…');
     if (updSw) updSw.postMessage({ type: 'SKIP_WAITING' });
