@@ -1,9 +1,0 @@
-{
-  "appId": "com.joriscarabia.laniakeon.solar",
-  "appName": "Laniakeon Solar",
-  "webDir": "www",
-  "backgroundColor": "#000103",
-  "server": {
-    "androidScheme": "https"
-  }
-}
