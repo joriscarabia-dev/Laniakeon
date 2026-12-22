@@ -1,0 +1,18 @@
+{
+  "name": "laniakeon-solar-organic",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Organisme solaire biologique interactif pour Android",
+  "scripts": {
+    "test": "node --test tests/*.test.js && node --check www/app.js && node --check www/organic.js",
+    "sync": "cap sync android",
+    "build": "npm run sync && cd android && ./gradlew assembleDebug --no-daemon"
+  },
+  "dependencies": {
+    "@capacitor/android": "6.2.1",
+    "@capacitor/core": "6.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "6.2.1"
+  }
+}
