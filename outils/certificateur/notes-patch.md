@@ -1,5 +1,9 @@
 # Notes de patch — Certificateur
 
+## V64 — 2026-12-22 00:10 UTC
+- Certification par les descriptions Wikidata des œuvres (« recueil de poèmes de… », « pièce de théâtre de… », « roman de… ») : les entités déjà téléchargées sont maintenant lues, sans requête supplémentaire. Beaucoup d'œuvres « à vérifier » deviennent certifiées, et les descriptions « roman/biographie/essai » alimentent le retrait sur double signal. Le théâtre issu des descriptions est conservé (jamais retiré).
+- Avertissement en début de passage quand le LLM local (Ollama) est désactivé : des œuvres resteront « à vérifier » — cochez « Utiliser le LLM local (Ollama) » dans les réglages (sur un nouveau PC, la case est décochée).
+
 ## V63 — 2026-12-21 21:55 UTC
 - Instance unique : ouvrir le certificateur alors qu'une instance tourne déjà ferme maintenant la première (arrêt gracieux demandé via /__fermer, sinon arrêt du processus node qui écoute sur le port, vérifié tasklist). La nouvelle instance prend ensuite le port toute seule — plus jamais deux interfaces ouvertes en même temps, y compris lors d'un double lancement manuel.
 

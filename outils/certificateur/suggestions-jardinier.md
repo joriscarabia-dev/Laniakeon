@@ -4,13 +4,7 @@ Pistes analysées sur les journaux réels (V60-V62). Choisis-en UNE par PR si el
 sûre et absente des notes de patch. Ne re-proposes jamais une suggestion déjà réalisée
 (vérifie les notes de patch et le code sur main).
 
-## S1 — Exploiter les descriptions Wikidata des œuvres (priorité 1, coût réseau nul)
-`wikidataAuthorWorks` télécharge déjà les entités Wikidata : aujourd'hui seul P136 est lu, d'où
-la majorité de verdicts « neutral ». Ajoute la lecture de la description (fr, puis en) de chaque
-œuvre : « recueil de poèmes », « poème(s) », « poésie », « vers » → verdict poetic ;
-« roman », « essai », « biographie » → prose ; « pièce de théâtre », « théâtre » → theatre
-(le théâtre est conservé, jamais retiré — voir THEATRE_RE) ; rien d'exploitable → neutral.
-Aucune requête supplémentaire.
+## S1 — Exploiter les descriptions Wikidata des œuvres — RÉALISÉE en V64, ne pas re-proposer
 
 ## S2 — Sujets des notices BnF individuelles (priorité 1)
 Quand `bnfWorkVerdict` renvoie 'texte' (imprimé sans genre), l'ark de la notice est déjà connu
