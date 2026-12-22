@@ -348,22 +348,49 @@ async function apiJSON(url) {
 
 async function wikidataAuthorWorks(qid) {
   const query =
-    'SELECT ?work ?workLabel ?gLabel ?cLabel ?lLabel ?date WHERE { ?work wdt:P50 wd:' + qid + ' .' +
+    'SELECT ?work ?workLabel ?gLabel ?cLabel ?lLabel ?date ?desc WHERE { ?work wdt:P50 wd:' + qid + ' .' +
     ' OPTIONAL { ?work wdt:P136 ?g } OPTIONAL { ?work wdt:P31 ?c } OPTIONAL { ?work wdt:P407 ?l } OPTIONAL { ?work wdt:P577 ?date }' +
-    ' SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT 250';
+    ' OPTIONAL { ?work schema:description ?desc . FILTER(LANG(?desc) = "fr" || LANG(?desc) = "en") }' +
+    ' SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT 500';
   const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
-  const out = [];
+  const byWork = new Map();
   for (const b of ((data.results && data.results.bindings) || [])) {
+    const uri = (b.work && b.work.value) || '';
     const title = (b.workLabel && b.workLabel.value) || '';
     if (!title || /^[Qq]\d+$/.test(title)) continue;
-    out.push({
+    const cur = byWork.get(uri) || {
       title,
-      verdict: workVerdict([b.gLabel && b.gLabel.value, b.cLabel && b.cLabel.value]),
+      labels: [],
+      descs: [],
       lang: (b.lLabel && b.lLabel.value) || null,
       year: b.date ? rawYear(b.date.value) : null
-    });
+    };
+    if (b.gLabel && b.gLabel.value) cur.labels.push(b.gLabel.value);
+    if (b.cLabel && b.cLabel.value) cur.labels.push(b.cLabel.value);
+    if (b.desc && b.desc.value) cur.descs.push(b.desc.value);
+    byWork.set(uri, cur);
+  }
+  const out = [];
+  for (const cur of byWork.values()) {
+    let v = workVerdict(cur.labels);
+    if (v === 'neutral') v = descVerdict(cur.descs) || 'neutral';
+    out.push({ title: cur.title, verdict: v, lang: cur.lang, year: cur.year });
   }
   return out;
+}
+
+/* Verdict d'après les descriptions Wikidata des œuvres (« recueil de poèmes de… »,
+ * « pièce de théâtre de… », « roman de… ») — déjà téléchargées, aucun coût réseau. */
+const WD_POETRY_DESC_RE = /(recueil (de |d')?po|po[e\u00e8\u00e9]mes?\b|po[e\u00e9]sie|poetry|poems?\b|sonnets?\b)/i;
+const WD_THEATRE_DESC_RE = /(pi[e\u00e8]ce de th|th[e\u00e9][\u00e2a]tre|\bplay\b|trag[e\u00e9]die|com[e\u00e9]die|drame|opera\b|op[e\u00e9]ra)/i;
+const WD_PROSE_DESC_RE = /(\broman\b|\bnovels?\b|\bessai\b|\bessays?\b|biographie|biography|correspondance|correspondence|m[e\u00e9]moires|\bessai sur|r[e\u00e9]cit|chansons?\b|discours)/i;
+function descVerdict(descs) {
+  const t = (descs || []).join(' ').toLowerCase();
+  if (!t) return null;
+  if (WD_POETRY_DESC_RE.test(t) && !/(symphonique|symphonic|choral)/i.test(t)) return 'poetic';
+  if (WD_THEATRE_DESC_RE.test(t)) return 'theatre';
+  if (WD_PROSE_DESC_RE.test(t)) return 'prose';
+  return null;
 }
 
 function rawYear(v) { const m = /(\d{4})/.exec(String(v || '')); return m ? m[1] : null; }
@@ -547,6 +574,7 @@ async function httpText(url, which) {
 
 const VERDICTS_CACHE_FILE = path.join(__dirname, 'cache-verdicts.json');
 const VERDICTS_TTL = 30 * 24 * 3600 * 1000;
+let warnLlmOff = false;
 const VERDICTS_MAX = 60000;
 let verdictsCache = {};
 let verdictsNew = 0;
@@ -723,6 +751,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
       works.push(w);
       continue;
     }
+    if (v === 'theatre') { note(w, 'conserv\u00e9e \u2014 th\u00e9\u00e2tre', vsrc || 'Wikidata'); works.push(w); continue; }
     if (v === 'prose') {
       if (THEATRE_RE.test(w) && vsrc.indexOf('BnF : partition') !== 0 && vsrc.indexOf('musique enregistr') < 0) { note(w, 'conserv\u00e9e \u2014 th\u00e9\u00e2tre (r\u00e8gle du projet)', vsrc + ' (prose)'); works.push(w); continue; }
       if (vsrc.indexOf('BnF') === 0) { note(w, 'retir\u00e9e \u2014 type de document', vsrc); removed++; continue; }
@@ -763,6 +792,10 @@ async function certifyAuthor(a, opts) {
     const v = wdWorks.find(x => normWorkKey(x.title) === k);
     return !v || v.verdict === 'neutral';
   });
+  if (!opts.ollama && ambigu.length && !warnLlmOff) {
+    warnLlmOff = true;
+    process.stderr.write('\u26a0 LLM local (Ollama) d\u00e9sactiv\u00e9 : des \u0153uvres resteront \u00ab \u00e0 v\u00e9rifier \u00bb faute de verdict. Cochez \u00ab Utiliser le LLM local (Ollama) \u00bb dans les r\u00e9glages de l\u2019interface pour certifier bien plus d\u2019\u0153uvres par passage.\n');
+  }
   if (opts.ollama && opts.model && ambigu.length) {
     llmMap = {};
     const pending = [];
@@ -797,7 +830,7 @@ async function certifyAuthor(a, opts) {
     if ((a.manualWorks || []).indexOf(w) >= 0 || (a.owned || []).indexOf(w) >= 0) return false;
     const k = normWorkKey(w);
     const wd = wdWorks.find(x => normWorkKey(x.title) === k);
-    if (wd && (wd.verdict === 'poetic' || wd.verdict === 'prose')) return false;
+    if (wd && (wd.verdict === 'poetic' || wd.verdict === 'prose' || wd.verdict === 'theatre')) return false;
     if (llmMap && (llmMap[w] || llmMap[k]) === 'poesie') return false;
     if (!isPoetryWork(w)) return false;
     return true;
@@ -1941,4 +1974,4 @@ function editionKey(s) {
 }
 
 
-module.exports = { isPoetryWork, workVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
+module.exports = { isPoetryWork, workVerdict, descVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
