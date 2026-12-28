@@ -1,3 +1,10 @@
+## V83 — 2026-12-28 22:24 UTC
+- Le second contrôle rapide consulte le catalogue BnF des auteurs uniquement lorsqu’aucune preuve fiable suffisante n’est déjà disponible.
+- Les codes Dewey BnF `841` et `841.91` sont injectés dans les preuves des œuvres : ils produisent `workCert = bnf` et peuvent certifier l'auteur, comme demandé.
+- Les candidats déjà certifiés par Wikidata ne refont pas de requête BnF ; les autres restent sauvegardés dans la file locale pendant le contrôle.
+- Le journal et l’interface affichent le chemin de `attente.json`, les compteurs de la file et une ligne explicite pour chaque candidat certifié.
+- Test de bout en bout ajouté : une notice BnF `841.91` fait passer le candidat de `attente` à `certifie`.
+
 ## V82 — 2026-12-28 22:14 UTC
 - Supprime l’attente de toutes les œuvres d’une année avant la première certification : le premier auteur part dans son propre lot, puis les candidats suivants circulent par lots bornés en parallèle.
 - La file de certification consomme chaque candidat dès sa réception, sans attendre la fin de la découverte annuelle.

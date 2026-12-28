@@ -307,6 +307,8 @@ traités, et la base avance toute seule.
 - Les notices BnF lues aux champs MARC `080`, `082`, `606` et `608` exposent leurs codes Dewey.
   `841.91` et le préfixe large `841` sont reconnus comme indices de poésie française pour les œuvres ;
   les exclusions de supports musicaux, sonores ou iconographiques restent prioritaires.
+  Pendant **Rechercher**, si aucun indice fiable ne suffit encore, le catalogue BnF de l’auteur est consulté
+  pour ce second contrôle : un Dewey `841`/`841.91` peut alors certifier l’œuvre (`bnf`) et fournir la preuve d’auteur.
 - Les mentions VIAF `Occupation` et le champ MARC `300` sont lus, y compris les accents décomposés.
   Une occupation explicite `poet`/`poète` certifie **l’auteur** ; une occupation non poétique claire,
   sans mention de poète, permet un écartement rapide. LoC JSON-LD est pris en charge de la même façon.
