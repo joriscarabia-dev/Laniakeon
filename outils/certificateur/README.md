@@ -6,8 +6,8 @@ de certification et de tri des œuvres que l'Auto-pilote du téléphone fait en 
 - **Sans dépendance** : Node.js 18 ou plus récent, rien à installer d'autre.
 - **Mêmes règles que l'APK** : certification BnF + Wikidata, double signal avant toute
   suppression, œuvres possédées et manuelles toujours protégées.
-- **LLM local en option** (Ollama, votre GPU) : classifie les titres ambigus. Le LLM
-  **certifie** mais ne supprime jamais seul (voir règles plus bas).
+- **LLM local en option** (Ollama, votre GPU) : fournit un indice sur les titres ambigus.
+  Le second contrôle exige ensuite une source fiable ; Ollama ne certifie jamais seul.
 
 ## Installation
 
@@ -40,17 +40,16 @@ En variante, la même fenêtre s'ouvre aussi avec :
 node outils/certificateur\interface.js
 ```
 
-Fenêtre autonome, sans barre d'adresse ni onglets, sur http://localhost:8477
-(serveur local uniquement, rien n'est exposé sur le réseau) : bouton de
-lancement, barre de progression, compteurs en direct (œuvres certifiées,
-retirées, à vérifier ; auteurs validés, suspects, sans source) et le journal
-complet, décision par décision avec sa source. Le journal se termine toujours
-par une ligne explicite **« ✅ PASSAGE TERMINÉ »** : quand elle apparaît, tout
-est fini et vous pouvez relancer ou fermer.
+Fenêtre autonome sur http://localhost:8477 (serveur local uniquement, rien n'est exposé sur le réseau).
+L'écran principal ne contient que la recherche de nouveaux auteurs et œuvres, avec la case
+**Continuer automatiquement** à côté. La base est publiée à la fin du passage ; le jeton GitHub,
+Ollama et l'état du passage sont regroupés dans **Paramètres**. Les deux compteurs de la base
+indiquent le nombre d'auteurs et le nombre d'œuvres poétiques certifiées.
 
-Le journal détaille chaque étape en temps réel : enrichissement
-(biographies et drapeaux), audit des auteurs, certification œuvre par œuvre
-(chaque œuvre traitée apparaît avec sa décision et sa source).
+L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider un auteur en répondant
+à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction
+empêchera sa répétition. Le journal complet reste disponible avec les décisions et leurs sources.
+Le journal se termine par **« ✅ PASSAGE TERMINÉ »** lorsque le passage est fini.
 
 ### En ligne de commande
 
@@ -76,9 +75,9 @@ node outils/certificateur/certificateur.js --download --push --ollama http://loc
 ```
 
 
-Le LLM **certifie uniquement** : quand il reconnaît un recueil, l'œuvre reçoit le tampon
-`llm`. S'il ne connaît pas l'œuvre, il répond « inconnu » et **rien ne change** : l'œuvre
-reste dans la base. Le LLM n'a techniquement aucun moyen de supprimer quoi que ce soit.
+Le LLM fournit seulement un **indice** : une certification `llm` est ensuite revue par le
+contrôleur. Sans confirmation BnF, Wikidata, OpenLibrary ou Google Books, elle est retirée
+et l'œuvre reste conservée **à vérifier**. Le LLM ne supprime jamais une œuvre.
 
 **Travailler sur un fichier local :**
 
@@ -100,7 +99,8 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
 | `--model M` | modèle Ollama à utiliser |
 | `--bio-cap N` | biographies complétées par passage (défaut 300) |
-| `--prune-authors` | retire les fiches d'auteurs non poétiques (hors musique) de la base |
+| `--prune-authors` | compatible avec l'ancien CLI ; la recherche avec `--decouvrir` filtre déjà ces fiches automatiquement |
+| `--sans-controle` | désactive le second contrôle pour un diagnostic ; déconseillé pour publier |
 | `--reprise` | **une seule commande dédiée** (hors passage normal) : réintègre les auteurs écartés et les œuvres retirées à tort, puis nettoie le journal |
 | `--reset` | **repartir sur une base saine** : efface tous les verdicts (certifiés, écartés, à vérifier) puis re-juge toute la base avec les règles actuelles. Œuvres possédées/manuelles et ajouts admin/utilisateurs toujours protégés ; les œuvres retirées lors des passages précédents ne reviennent pas (voir `--reprise`) |
 | `--dry-run` | avec `--push` : calcule tout mais ne publie pas |
@@ -172,7 +172,8 @@ base ») pour chercher dans la dernière version.
 | type = poésie | peu importe | **certifiée** (tampon `bnf`/`wd`) |
 | type = prose | hors poésie | **retirée** (double signal) |
 | type = prose | titre neutre | conservée (le doute profite à la poésie) |
-| LLM dit « poesie » | peu importe | **certifiée** (tampon `llm`) |
+| LLM dit « poesie » | source fiable absente | **à vérifier** : le second contrôle retire le tampon `llm` sans supprimer l'œuvre |
+| LLM dit « poesie » | BnF, Wikidata, OpenLibrary ou Google Books confirme | **certifiée** avec la source fiable |
 | LLM dit « prose » | — | **aucun effet** : l'œuvre reste |
 | aucun verdict | — | **conservée**, comptée « à vérifier » |
 | lien Gallica, sonate, revue, manuel… | — | retirée (filtres de titres) |
@@ -210,9 +211,9 @@ Claude Delarue;Le Mal du pays
 - **Une œuvre absente d'Internet n'est jamais supprimée.** Sans verdict BnF ni Wikidata,
   elle est conservée et simplement comptée « à vérifier ». Le LLM ne peut pas la retirer,
   même s'il ne la connaît pas : il ne répond « inconnu » et passe à la suivante.
-- **Le LLM ne supprime rien.** Il ajoute uniquement le tampon `llm` quand il *connaît*
-  l'œuvre comme un recueil. La suppression ne peut venir que du double signal
-  Wikidata (« type = prose ») + titre hors poésie — deux sources, jamais une seule.
+- **Le LLM ne supprime rien et ne certifie rien seul.** Son indice `llm` est revu par le
+  second contrôle ; seule une source fiable peut le confirmer. La suppression ne peut venir
+  que du double signal existant (par exemple Wikidata « type = prose » + titre hors poésie).
 - **Vos données sont intouchables** : œuvres possédées et ajoutées manuellement, jamais modifiées.
 
 ## Consultation d'Internet : BnF, OpenLibrary et Google Books, œuvre par œuvre
@@ -258,7 +259,7 @@ n'est perdue : la fiche est simplement jugée sur des sources fiables.
 |---|---|---|
 | **certifié** | au moins une œuvre de poésie certifiée, ou biographie « poète » | validé, ne sera plus retraité |
 | **à vérifier** | auteur ajouté par un utilisateur, sans preuve en ligne | réservé à la relecture admin, jamais écarté automatiquement |
-| **écarté** | identité non poétique claire (journaliste, musicien, homme politique…) ET aucune œuvre de poésie certifiée | retiré seulement avec `--prune-authors` |
+| **écarté** | identité non poétique claire (journaliste, musicien, homme politique…) ET aucune œuvre de poésie certifiée | exclu lors de la recherche/découverte ; les protections utilisateur restent actives |
 | **inconnu** | aucune information exploitable en ligne | conservé en l'état, ne sera plus retraité |
 
 Règles qui découlent de vos cas : un auteur avec une œuvre certifiée mais sans
@@ -267,7 +268,7 @@ bio est **certifié par conséquence** ; un auteur « poète » dans sa bio sans
 **gardé pour l'instant** (inconnu) ; un auteur ajouté par un utilisateur avec
 une œuvre non référencée part en **à vérifier** — seul l'admin tranche.
 
-Le champ « Nouveaux auteurs à traiter » de la fenêtre (ou `--limit`) compte
+Le paramètre CLI `--limit` compte
 parmi les auteurs **sans statut** : les déjà traités (certifiés, inconnus…) sont
 sautés. Laissez 10 : chaque passage traite les 10 auteurs suivants jamais
 traités, et la base avance toute seule.
@@ -291,9 +292,9 @@ Résultat affiché en fin de passage, trois catégories :
 
 Chaque décision (certifiée / retirée / conservée à vérifier / possédée protégée)
 est affichée dans le journal de l'interface, avec sa source (BnF, Wikidata, LLM
-local, filtre de titre…). Avec `--prune-authors`, seules les fiches
-**suspects** sont retirées de la base — et encore : celles dont vous possédez des œuvres
-ou que vous avez complétées à la main sont toujours protégées.
+local, filtre de titre…). La recherche avec `--decouvrir` exclut les fiches **suspectes**
+avant intégration ; les œuvres possédées, manuelles, les ajouts admin et utilisateurs
+restent protégés. Les invalidations manuelles sont conservées avec leur analyse.
 
 ## En cas de problème réseau
 
@@ -305,10 +306,30 @@ s'interrompt de lui-même en quelques secondes avec un message clair au lieu de
 bloquer. Relancez plus tard : les auteurs déjà traités sont sautés, le passage
 reprend là où il s'était arrêté.
 
+## Second contrôle et invalidations
+
+Le contrôleur relit les certifications avant publication. Les tampons `bnf`, `wd`, `ol` et `gb`
+sont acceptés comme sources fiables ; `fiable` et `admin` restent des protections utilisateur.
+Un tampon `llm` sans confirmation fiable est retiré, mais l'œuvre est conservée à vérifier.
+Le second contrôle peut aussi reclasser un auteur dont la certification ne repose plus sur aucune
+preuve fiable. `--sans-controle` existe uniquement pour diagnostiquer l'ancien comportement.
+
+Depuis la fiche d'un auteur, **Invalider cet auteur** demande :
+
+1. **Pourquoi ?** le motif de l'invalidation ;
+2. **Quelle erreur a été commise ?** le diagnostic du certificateur ;
+3. **Quelle correction** empêchera que l'erreur se reproduise ?
+
+La fiche est archivée dans `removals.json → invalidations`, puis retirée de `base.json`. Le journal
+`ecartes` bloque aussi sa réintégration automatique. Une invalidation manuelle n'est pas réintégrée
+par `--reprise`. Les champs `categorie`, `correction` et `statut` permettent de suivre l'analyse ;
+les invalidations sans analyse restent marquées `a-analyser`.
+
 ## Tests
 
 ```
 node outils/certificateur/test.js
+node outils/certificateur/test-controleur.js
 ```
 
 ## Durées indicatives
@@ -319,7 +340,7 @@ les œuvres déjà certifiées sont simplement confirmées.
 
 ## Découverte de nouveaux auteurs (ordinateur)
 
-La case « **Découvrir de nouveaux auteurs** » (ou `--decouvrir`) lance avant le
+Le bouton **Rechercher et mettre à jour** (ou `--decouvrir` en CLI) lance avant le
 passage la même recherche que l'onglet Découvrir de l'application : les 6 pistes
 Wikidata (nés avec article FR, langue française, nationalité française, langue
 arabe, francophonie élargie, poétesses, Afrique & Caraïbes), année par année de

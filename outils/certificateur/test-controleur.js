@@ -1,0 +1,50 @@
+'use strict';
+const assert = require('assert');
+const {
+  integrationDecision, secondWork, secondControl, secondAuthor, analyzeInvalidation, normKey
+} = require('./controleur');
+const { parseArgs, planReprise } = require('./certificateur');
+const page = require('./interface-page');
+
+assert.strictEqual(integrationDecision({ fullName: 'Poète Test' }, [{ title: 'Recueil', verdict: 'poetic' }]).integrate, true);
+assert.strictEqual(integrationDecision({ fullName: 'Sans Œuvre' }, [{ title: 'Roman', verdict: 'prose' }]).integrate, false);
+assert.strictEqual(integrationDecision({ fullName: 'Musicien', description: 'compositeur' }, []).integrate, false);
+assert.strictEqual(integrationDecision({ fullName: 'Poète Wikidata', poetProfile: true }, []).integrate, true);
+assert.strictEqual(integrationDecision({ fullName: 'Musicien', description: 'compositeur', poetProfile: true }, []).integrate, false);
+
+assert.strictEqual(secondWork('Recueil', 'llm', []).cert, null);
+assert.strictEqual(secondWork('Recueil', 'llm', [{ title: 'Recueil', verdict: 'poetic', src: 'BnF : poésie' }]).cert, 'bnf');
+assert.strictEqual(secondWork('Recueil', 'wd', []).cert, 'wd');
+assert.strictEqual(secondWork('Recueil', 'wd', [{ title: 'Recueil', verdict: 'prose', src: 'Wikidata' }]).cert, null);
+assert.strictEqual(secondWork('Recueil', 'fiable', []).cert, 'fiable');
+
+const author = { id: 'a1', first: 'Auteur', last: 'Test', authorCert: { status: 'certifie' }, works: ['Recueil'], workCert: { [normKey('Recueil')]: 'llm' } };
+const result = { works: ['Recueil'], cert: { [normKey('Recueil')]: 'llm' } };
+const controlled = secondControl(author, result, []);
+assert.strictEqual(controlled.cert[normKey('Recueil')], undefined);
+assert.strictEqual(controlled.withdrawn, 1);
+assert.strictEqual(controlled.authorDecision.status, 'inconnu');
+assert.strictEqual(secondAuthor({ description: 'compositeur', authorCert: { status: 'certifie' } }, {}).status, 'ecarte');
+assert.strictEqual(secondAuthor({ description: 'compositeur', poetProfile: true, authorCert: { status: 'certifie' } }, {}).status, 'ecarte');
+assert.strictEqual(secondAuthor({ description: 'poète', wikidataId: 'Q1', authorCert: { status: 'certifie' } }, {}).status, 'poete');
+assert.strictEqual(secondAuthor({ poetProfile: true, wikidataId: 'Q1', authorCert: { status: 'certifie' } }, {}).status, 'poete');
+
+const invalidation = analyzeInvalidation({ nom: 'Exemple', raison: 'Homonymie avec un autre poète', erreur: 'Mauvaise identité Wikidata', analyse: 'Le QID était incorrect.' });
+assert.strictEqual(invalidation.categorie, 'homonymie');
+assert.strictEqual(invalidation.statut, 'analyse');
+assert.ok(invalidation.correction.length > 0);
+assert.strictEqual(analyzeInvalidation({ raison: 'filtre de titre', erreur: 'trop large' }).statut, 'a-analyser');
+assert.strictEqual(parseArgs(['node', 'x', '--sans-controle']).secondControl, false);
+const reprise = planReprise([{ fullName: 'Exemple', works: [] }], [], { ecartes: [{ nom: 'Exemple' }], invalidations: [{ nom: 'Exemple' }] });
+assert.strictEqual(reprise.toAdd.length, 0);
+assert.strictEqual(reprise.ecartes.length, 1);
+
+assert.ok(page.includes('id="continu"'));
+assert.ok(page.includes('id="e-auteurs"'));
+assert.ok(page.includes('id="e-oeuvres"'));
+assert.ok(page.includes('id="ollamaUrl"'));
+assert.ok(!page.includes('id="pruneAuthors"'));
+assert.ok(!page.includes('id="reset"'));
+assert.ok(!page.includes('id="limit"'));
+
+console.log('Tests du contrôleur et de l’interface : OK');

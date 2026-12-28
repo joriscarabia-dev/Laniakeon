@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
+const { integrationDecision, secondControl, secondAuthor, analyzeInvalidation } = require('./controleur');
 
 /* ================= Règles de classification (portées de l'APK, identiques) ================= */
 
@@ -994,7 +995,21 @@ async function certifyAuthor(a, opts) {
       process.stderr.write('  ' + authorName(a) + ' : \u00ab ' + w + ' \u00bb absente du catalogue BnF de l\u2019auteur (' + cat.length + ' notice(s)) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
     }
   }
+  const previousCert = Object.assign({}, a.workCert || {});
   const r = applyCertification(a, wdWorks.concat(extra), llmMap, opts);
+  if (opts.secondControl !== false) {
+    const control = secondControl(a, r, wdWorks.concat(extra));
+    r.cert = control.cert;
+    const previousKeys = new Set(Object.keys(previousCert));
+    r.certified = Object.keys(r.cert).filter(key => !previousKeys.has(key)).length;
+    r.flagged = (r.flagged || 0) + control.withdrawn;
+    r.secondControl = { withdrawn: control.withdrawn };
+    if (control.authorDecision) r.authorDecision = control.authorDecision;
+    for (const item of control.notes) {
+      if (opts.detail) opts.detail.push({ id: a.id, auteur: authorName(a), oeuvre: item.oeuvre, action: item.action, source: item.source });
+    }
+    if (control.withdrawn) process.stderr.write('  ' + authorName(a) + ' : second contrôle — ' + control.withdrawn + ' certification(s) non confirmée(s) par une source fiable\n');
+  }
   return r;
 }
 
@@ -1310,7 +1325,7 @@ function poetProof(a, cert) {
   const nCert = Object.keys(cert || {}).length;
   if (nCert) return { status: 'certifie', src: nCert + ' \u0153uvre(s) certifi\u00e9e(s)' };
   const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
-  if (POET_STRONG_RE.test(txt)) return { status: 'poete', src: 'po\u00e8te confirm\u00e9 par sa biographie (aucune \u0153uvre certifi\u00e9e)' };
+  if (POET_STRONG_RE.test(txt) || a.poetProfile) return { status: 'poete', src: a.poetProfile && !POET_STRONG_RE.test(txt) ? 'po\u00e8te confirm\u00e9 par Wikidata (aucune \u0153uvre certifi\u00e9e)' : 'po\u00e8te confirm\u00e9 par sa biographie (aucune \u0153uvre certifi\u00e9e)' };
   return null;
 }
 
@@ -1364,15 +1379,16 @@ async function ghDownloadRemovals(repo) {
   try {
     const url = 'https://raw.githubusercontent.com/' + repo + '/main/poesie-xxe/data/removals.json';
     const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
-    if (!res.ok) return { ecartes: [], oeuvres: [] };
+    if (!res.ok) return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [], invalidations: [] };
     const d = JSON.parse(await res.text());
     return {
       ecartes: Array.isArray(d.ecartes) ? d.ecartes : [],
       oeuvres: Array.isArray(d.oeuvres) ? d.oeuvres : [],
       reprisesAuteurs: Array.isArray(d.reprisesAuteurs) ? d.reprisesAuteurs : [],
-      reprisesOeuvres: Array.isArray(d.reprisesOeuvres) ? d.reprisesOeuvres : []
+      reprisesOeuvres: Array.isArray(d.reprisesOeuvres) ? d.reprisesOeuvres : [],
+      invalidations: Array.isArray(d.invalidations) ? d.invalidations : []
     };
-  } catch (e) { return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [] }; }
+  } catch (e) { return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [], invalidations: [] }; }
 }
 
 async function ghPushFile(repo, token, filePath, obj, message) {
@@ -1409,13 +1425,14 @@ function planReprise(oldAuthors, curAuthors, removals) {
   const oldByName = new Map();
   for (const a of (oldAuthors || [])) { const k = normNameKey(authorName(a)); if (k && !oldByName.has(k)) oldByName.set(k, a); }
   const dejaAuteurs = new Set((removals.reprisesAuteurs || []).map(n => normNameKey(n)));
+  const invalidations = new Set((removals.invalidations || []).map(e => normNameKey(e && (e.nom || e.auteur))));
   const toAdd = [];
   const seen = new Set();
   const ecartes = [];
   const nomsRepris = [];
   for (const e of (removals.ecartes || [])) {
     const k = normNameKey(e && e.nom);
-    if (!k || dejaAuteurs.has(k)) { ecartes.push(e); continue; }
+    if (!k || dejaAuteurs.has(k) || invalidations.has(k)) { ecartes.push(e); continue; }
     if (curByName.has(k) || seen.has(k)) { continue; }
     seen.add(k);
     const old = oldByName.get(k);
@@ -1502,7 +1519,8 @@ async function runReprise(opts) {
     ecartes: plan.ecartes,
     oeuvres: plan.oeuvres,
     reprisesAuteurs: (rem.reprisesAuteurs || []).concat(plan.nomsRepris).slice(-2000),
-    reprisesOeuvres: (rem.reprisesOeuvres || []).concat(plan.oeuvresReprises).slice(-4000)
+    reprisesOeuvres: (rem.reprisesOeuvres || []).concat(plan.oeuvresReprises).slice(-4000),
+    invalidations: rem.invalidations || []
   };
   if (opts.out) {
     fs.writeFileSync(opts.out, JSON.stringify(base));
@@ -1745,8 +1763,13 @@ async function decouvrirAuteurs(base, opts) {
           seenQ.add(row.qid);
           if (existingN.has(normNameKey(row.label))) { skipped++; continue; }
           let works = [];
+          let rawWorks = [];
           try {
-            works = dedupeWorksList(await wikidataAuthorWorks(row.qid));
+            rawWorks = await wikidataAuthorWorks(row.qid);
+            const candidate = { fullName: row.label, wikidataId: row.qid, description: row.description || '', occupations: row.occupations || [], poetProfile: true };
+            const decision = integrationDecision(candidate, rawWorks);
+            if (!decision.integrate) { skipped++; continue; }
+            works = dedupeWorksList(rawWorks);
           } catch (e) {
             process.stderr.write('  Découverte : œuvres de ' + row.label + ' indisponibles (' + e.message + ') — fiche ignorée, revue au prochain passage\n');
             continue;
@@ -1760,6 +1783,7 @@ async function decouvrirAuteurs(base, opts) {
             fullName: row.label.trim(),
             status: 'library',
             wikidataId: row.qid,
+            poetProfile: true,
             source: src.source(year),
             addedBy: 'certificateur',
             addedAt: Date.now(),
@@ -1801,6 +1825,7 @@ function parseArgs(argv) {
     else if (a === '--model') o.model = argv[++i];
     else if (a === '--prune-authors') o.pruneAuthors = true;
     else if (a === '--reset') o.reset = true;
+    else if (a === '--sans-controle') o.secondControl = false;
     else if (a === '--reprise') o.reprise = true;
     else if (a === '--push') o.push = true;
     else if (a === '--download') o.download = true;
@@ -1922,7 +1947,7 @@ async function main() {
   let reJugees = 0, reEcartes = 0;
   for (const a of libAll) {
     if (!a.authorCert || !a.authorCert.status || a.authorCert.status === 'a-verifier') continue;
-    const st = authorCertStatus(a, a.workCert);
+    const st = secondAuthor(a, a.workCert) || authorCertStatus(a, a.workCert);
     if (st.status !== a.authorCert.status) {
       reJugees++;
       if (st.status === 'ecarte' && !Object.keys(a.workCert || {}).length) { reEcartes++; ecartesNow.push({ nom: authorName(a), raison: st.src, date: nowIso }); }
@@ -1938,7 +1963,7 @@ async function main() {
   console.log('validés (notice BnF, ISNI/VIAF, GND, LoC ou Wikidata) : ' + audit.valide.length);
   console.log('suspects non poétiques (musiciens, politiques…) : ' + audit.suspect.length);
   console.log('sans source officielle (aucune ancre en ligne) : ' + audit['sans-source'].length + ' — conservés, jamais supprimés');
-  if (opts.pruneAuthors) {
+  if (opts.pruneAuthors || opts.decouvrir) {
     const before = base.authors.length;
     const kept = [];
     for (const a of base.authors) {
@@ -1949,19 +1974,20 @@ async function main() {
       } else { kept.push(a); }
     }
     base.authors = kept;
-    console.log('\u00c9lagage auteurs : ' + (before - base.authors.length) + ' fiche(s) non po\u00e9tique(s) retir\u00e9e(s) (journalistes, musiciens, politiques\u2026 sans aucune \u0153uvre de po\u00e9sie certifi\u00e9e ; \u0153uvres poss\u00e9d\u00e9es, manuelles, ajouts admin et users toujours prot\u00e9g\u00e9s).');
+    console.log('Filtrage auteurs : ' + (before - base.authors.length) + ' fiche(s) non po\u00e9tique(s) exclue(s) de la base (journalistes, musiciens, politiques\u2026 sans aucune \u0153uvre de po\u00e9sie certifi\u00e9e ; \u0153uvres poss\u00e9d\u00e9es, manuelles, ajouts admin et users toujours prot\u00e9g\u00e9s).');
   }
 
+  const activeTargets = targets.filter(a => (base.authors || []).indexOf(a) >= 0);
   const detail = [];
   opts.detail = detail;
-  process.stderr.write('Étape 3/4 : certification des œuvres (' + targets.length + ' auteurs, ' + (opts.workers || 3) + ' requêtes en parallèle)…\n');
+  process.stderr.write('Étape 3/4 : certification des œuvres (' + activeTargets.length + ' auteurs, ' + (opts.workers || 3) + ' requêtes en parallèle)…\n');
   let totalCertified = 0, totalRemoved = 0, totalFlagged = 0, done = 0;
-  await pool(targets, opts.workers, async a => {
+  await pool(activeTargets, opts.workers, async a => {
     const before = detail.length;
     const r = await certifyAuthor(a, opts);
     a.works = r.works;
     a.workCert = r.cert;
-    stampAuthorCert(a, authorCertStatus(a, r.cert));
+    stampAuthorCert(a, r.authorDecision || authorCertStatus(a, r.cert));
     delete a.repriseAnalyses;
     if (!r.certified && !r.removed) a.workTried = APP_VER; else delete a.workTried;
     totalCertified += r.certified;
@@ -1973,13 +1999,23 @@ async function main() {
     const nCert = d.filter(x => x.action.indexOf('certifi\u00e9e') >= 0).length;
     const nVerif = d.filter(x => x.action.indexOf('\u00e0 v\u00e9rifier') >= 0).length;
     const nProt = d.filter(x => x.action.indexOf('prot\u00e9g\u00e9e') >= 0).length;
-    process.stderr.write('[' + done + '/' + targets.length + '] ' + authorName(a) + ' — ' + r.works.length + ' \u0153uvre(s) : +' + nCert + ' certifi\u00e9e(s), -' + rem.length + ' retir\u00e9e(s), ' + nVerif + ' \u00e0 v\u00e9rifier' + (nProt ? ', ' + nProt + ' prot\u00e9g\u00e9e(s)' : '') + '\n');
+    process.stderr.write('[' + done + '/' + activeTargets.length + '] ' + authorName(a) + ' — ' + r.works.length + ' \u0153uvre(s) : +' + nCert + ' certifi\u00e9e(s), -' + rem.length + ' retir\u00e9e(s), ' + nVerif + ' \u00e0 v\u00e9rifier' + (nProt ? ', ' + nProt + ' prot\u00e9g\u00e9e(s)' : '') + '\n');
     for (const x of d) {
       process.stderr.write('    \u2022 ' + x.oeuvre + ' \u2192 ' + x.action + (x.source ? ' [' + x.source + ']' : '') + '\n');
     }
-    if (done % 50 === 0) process.stderr.write('—— bilan : ' + done + '/' + targets.length + ' auteurs (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées, ' + totalFlagged + ' à vérifier)\n');
+    if (done % 50 === 0) process.stderr.write('—— bilan : ' + done + '/' + activeTargets.length + ' auteurs (+' + totalCertified + ' certifiées, -' + totalRemoved + ' retirées, ' + totalFlagged + ' à vérifier)\n');
     if (opts.sleep) await sleep(opts.sleep);
   });
+
+  if (opts.decouvrir) {
+    const excluded = activeTargets.filter(a => a.authorCert && a.authorCert.status === 'ecarte' && !Object.keys(a.workCert || {}).length
+      && !(a.owned || []).length && !(a.manualWorks || []).length && a.addedBy !== 'admin' && !/^u\d+/.test(String(a.addedBy || '')));
+    if (excluded.length) {
+      base.authors = base.authors.filter(a => excluded.indexOf(a) < 0);
+      for (const a of excluded) ecartesNow.push({ nom: authorName(a), raison: a.authorCert.src, date: nowIso, secondControl: true });
+      console.log('Second contrôle : ' + excluded.length + ' auteur(s) non poétique(s) exclu(s) de la base.');
+    }
+  }
 
   process.stderr.write('\u00c9tape 4/4 : journal des \u00e9cart\u00e9s\u2026\n');
   const removedWorks = detail.filter(x => String(x.action).indexOf('retir\u00e9e') >= 0)
@@ -1991,7 +2027,8 @@ async function main() {
     ecartes: dedupeKey(ecartesNow.concat(prior.ecartes || []), x => x.nom).slice(0, 2000),
     oeuvres: dedupeKey(removedWorks.concat(prior.oeuvres || []), x => x.auteur + '|' + x.oeuvre).slice(0, 4000),
     reprisesAuteurs: prior.reprisesAuteurs || [],
-    reprisesOeuvres: prior.reprisesOeuvres || []
+    reprisesOeuvres: prior.reprisesOeuvres || [],
+    invalidations: prior.invalidations || []
   };
   const removalsPath = opts.out ? opts.out.replace(/\.json$/, '') + '-removals.json' : path.join(__dirname, 'removals.json');
   fs.writeFileSync(removalsPath, JSON.stringify(removals, null, 1));
@@ -2031,8 +2068,9 @@ async function main() {
   }
 
   if (opts.continu) {
-    const pendingLeft = authors.filter(a => !(a.authorCert && a.authorCert.status)).length;
-    const reprisesLeft = dejaTraites.filter(a => a.authorCert.status !== 'a-verifier' && flaggedWorksOf(a).length).length;
+    const remainingAuthors = authors.filter(a => (base.authors || []).indexOf(a) >= 0);
+    const pendingLeft = remainingAuthors.filter(a => !(a.authorCert && a.authorCert.status)).length;
+    const reprisesLeft = dejaTraites.filter(a => remainingAuthors.indexOf(a) >= 0 && a.authorCert.status !== 'a-verifier' && flaggedWorksOf(a).length).length;
     if (!pendingLeft && !reprisesLeft) {
       const bar = '='.repeat(64);
       console.log('\n' + bar);
@@ -2126,4 +2164,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
+module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };

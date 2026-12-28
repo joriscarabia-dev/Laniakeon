@@ -1,3 +1,10 @@
+## V70 — 2026-12-28 19:03 UTC
+- Interface simplifiée : l’écran principal ne propose plus que la recherche de nouveaux auteurs et œuvres, avec le mode continu à côté. Les réglages Ollama, le jeton GitHub et l’état du passage sont déplacés dans **Paramètres → Options / Jeton et état**.
+- Les compteurs de la base affichent maintenant le nombre d’auteurs et le nombre d’œuvres poétiques certifiées, au lieu des anciens indicateurs de passage.
+- Nouveau contrôleur de second passage : Ollama ne certifie plus seul. Une certification doit être confirmée par BnF, Wikidata, OpenLibrary ou Google Books ; les références `fiable` et `admin` restent protégées. La découverte s’appuie sur le profil poète Wikidata et, quand il est disponible, sur une œuvre poétique sourcée ; les profils non poétiques sont filtrés.
+- L’utilisateur peut invalider un auteur depuis sa fiche. Le motif, l’erreur commise et la correction sont obligatoires, la fiche est archivée dans `removals.json`, et une invalidation manuelle ne peut pas être réintégrée par `--reprise`.
+- Le périmètre reste volontairement centré sur les poètes et les œuvres poétiques du XXe siècle ; les essais de débit et de qualité précèdent toute extension du projet.
+
 ## V69 — 2026-12-28 19:05 UTC
 - REMISE À ZÉRO de la base sur décision de Joris : base.json vidée (17 655 fiches → 0), journal des écartés vidé. Le certificateur cherchera à nouveau quand il sera relancé avec --decouvrir.
 - Consigne claire, affichée dans l'appli (écran vide, crédits, description) : « Auteurs de poésie et œuvres de poésie (vers et prose hors théâtre) du XXe siècle » — moins d'auteurs étrangers et de fiches hors sujet.
