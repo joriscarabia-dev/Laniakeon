@@ -67,14 +67,13 @@ module.exports = `<!doctype html>
   <div id="tab-main">
     <div class="card">
       <h2>Rechercher et certifier</h2>
-      <p class="muted">Rechercher explore en continu les auteurs de poésie française du XXe siècle et leurs œuvres sur Internet. Les candidats sont sauvegardés dans la file locale, pas encore dans la base partagée. La certification rapide valide les choix en parallèle. Arrêter interrompt la découverte et conserve la file. Mettre à jour arrête la recherche en cours, intègre les candidats certifiés et publie la base.</p>
+      <p class="muted">Le second agent démarre avec le logiciel : il intègre et invalide les auteurs, enrichit les fiches, puis certifie ou invalide les œuvres. Rechercher explore en continu de nouveaux auteurs et leurs œuvres ; chaque candidat certifié est intégré et publié automatiquement, puis revérifié par le second agent, sans bouton supplémentaire. Arrêter conserve la file et termine la passe en cours.</p>
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px">
         <button id="go">Rechercher</button>
-        <button class="secondary" id="updateBase">Mettre à jour</button>
         <button id="stop" class="stop" style="display:none">Arrêter</button>
       </div>
       <p class="muted" id="attente">File locale : chargement…</p>
-      <p class="muted" style="margin-bottom:0">Rechercher ne publie rien. Mettre à jour nécessite votre jeton dans Paramètres.</p>
+      <p class="muted" style="margin-bottom:0">La publication automatique utilise le jeton GitHub enregistré dans Paramètres ; sans jeton, une copie locale hors dépôt est mise à jour.</p>
       <div class="bar"><i id="barfill"></i></div>
       <div class="pct" id="pct"></div>
       <div class="stats">
@@ -386,8 +385,7 @@ function render(s) {
   $('tokforget').style.display = s.token ? '' : 'none';
   $('etat').textContent = s.running ? 'traitement en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
   $('etat').className = 'badge ' + (s.running ? 'warn' : 'ok');
-  $('go').disabled = s.running;
-  $('updateBase').disabled = s.running && s.job === 'integration';
+  $('go').disabled = s.running && s.job === 'recherche';
   $('stop').style.display = s.running ? '' : 'none';
   $('barfill').style.width = s.progress + '%';
   $('pct').textContent = s.total ? s.done + ' / ' + s.total + ' auteurs (' + s.progress + ' %)' : '';
@@ -431,15 +429,9 @@ loadOpts();
 $('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
 $('go').addEventListener('click', () => {
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-    recherche: true, decouvrir: true, push: false,
+    recherche: true, decouvrir: true, push: true, autoIntegrate: true,
     ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value.trim() || 'http://localhost:11434', model: $('model').value.trim()
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
-});
-$('updateBase').addEventListener('click', () => {
-  if (!cur || !cur.token) { alert('Ajoutez d’abord votre jeton GitHub dans Paramètres.'); showTab('params'); return; }
-  if (!confirm('Intégrer les candidats certifiés de la file locale et publier la base sur GitHub ?')) return;
-  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ integrerAttente: true, push: true })})
-    .then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
 $('toksave').addEventListener('click', async () => {

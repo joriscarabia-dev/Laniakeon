@@ -64,6 +64,7 @@ const NAT_MAP = {
 };
 
 const LOCAL_BASE = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'base.json');
+const AGENT_LOCAL_BASE = path.join(os.homedir(), '.laniakeon', 'base-agent.json');
 const LOCAL_REMOVALS = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'removals.json');
 function emptyRemovals() {
   return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [], invalidations: [] };
@@ -114,6 +115,10 @@ async function putRemoteJson(filePath, value, message) {
   return true;
 }
 async function loadBase() {
+  if (!ghToken()) {
+    try { return JSON.parse(fs.readFileSync(AGENT_LOCAL_BASE, 'utf8')); }
+    catch (e) { if (e.code !== 'ENOENT') throw new Error('lecture de la copie locale du second agent : ' + e.message); }
+  }
   try {
     return JSON.parse(fs.readFileSync(LOCAL_BASE, 'utf8'));
   } catch (e) {
@@ -271,7 +276,7 @@ try { state.codeVersion = null; } catch (e) {}
 })();
 
 let child = null;
-let queuedIntegration = null;
+let queuedJob = null;
 const clients = new Set();
 let shutTimer = null;
 let manualStop = false;
@@ -453,16 +458,23 @@ function scheduleUpdateCheck(delay) {
 }
 scheduleUpdateCheck(60000);
 function startJob(opts) {
+  opts = Object.assign({}, opts);
+  if (opts.recherche) {
+    opts.push = Boolean(ghToken());
+    opts.out = opts.push ? null : AGENT_LOCAL_BASE;
+    opts.autoIntegrate = true;
+  }
+  if (opts.agent && opts.integrerAttente && !opts.push && !opts.out) opts.out = AGENT_LOCAL_BASE;
   if (state.running) {
-    if (!opts.integrerAttente) return { error: 'Un traitement est déjà en cours.' };
-    queuedIntegration = opts;
+    if (!opts.integrerAttente && !opts.recherche) return { error: 'Un traitement est déjà en cours.' };
+    queuedJob = opts;
     manualStop = true;
-    pushLog('⏳ Mise à jour demandée — arrêt de la recherche puis intégration des candidats certifiés…');
+    pushLog(opts.recherche ? '⏳ Recherche demandée — le second agent termine sa passe puis la recherche démarre…' : '⏳ Intégration demandée — arrêt du traitement puis intégration automatique…');
     if (child) child.kill('SIGINT');
     broadcast({ type: 'state', state: publicState() });
     return { ok: true, queued: true };
   }
-  queuedIntegration = null;
+  queuedJob = null;
   let args;
   if (opts.reprise) {
     if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans Paramètres, puis relancez.' };
@@ -474,10 +486,19 @@ function startJob(opts) {
   } else {
     args = ['certificateur.js', '--download'];
   }
+  if (opts.agent) args.push('--agent');
+  if (opts.agentContinuous) args.push('--agent-continuous');
+  if (opts.agentInterval) args.push('--agent-interval', String(+opts.agentInterval || 60000));
+  if (opts.autoIntegrate) args.push('--auto-integrate');
+  if (opts.out) args.push('--out', opts.out);
+  if (opts.out === AGENT_LOCAL_BASE) args.push('--local-base', AGENT_LOCAL_BASE);
   if (opts.limit) args.push('--limit', String(+opts.limit || 200));
   if (opts.workers) args.push('--workers', String(+opts.workers || 3));
   if (opts.sourceWorkers) args.push('--source-workers', String(+opts.sourceWorkers || 3));
   if (opts.bulkSize) args.push('--bulk-size', String(+opts.bulkSize || 10));
+  if (opts.bioCap) args.push('--bio-cap', String(+opts.bioCap || 300));
+  if (opts.agentLimit) args.push('--agent-limit', String(+opts.agentLimit || 200));
+  if (opts.enrichLimit) args.push('--enrich-limit', String(+opts.enrichLimit || 300));
   if (opts.ollama) {
     args.push('--ollama', opts.ollamaUrl || 'http://localhost:11434');
     if (opts.model) args.push('--model', String(opts.model));
@@ -525,19 +546,19 @@ function startJob(opts) {
     child.stdout.on('data', onData);
     child.stderr.on('data', onData);
     child.on('exit', (code, signal) => {
-      const nextIntegration = queuedIntegration;
-      queuedIntegration = null;
+      const nextIntegration = queuedJob;
+      queuedJob = null;
       if (buf.trim()) pushLog(buf);
       const successMessage = state.job === 'reprise'
         ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s.'
         : state.job === 'recherche'
           ? nextIntegration
-            ? '\u23f3  RECHERCHE ARR\u00c9T\u00c9E — intégration des candidats certifiés…'
+            ? '\u23f3  RECHERCHE ARR\u00c9T\u00c9E — le second agent reprend sa priorité automatique.'
             : manualStop
-              ? '\u23f9  RECHERCHE ARR\u00c9T\u00c9E \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
-              : '\u2705  RECHERCHE ET CERTIFICATION TERMIN\u00c9ES \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
+              ? '\u2705  RECHERCHE ARR\u00c9T\u00c9E \u2014 le second agent a intégré et publié les candidats certifi\u00e9s.'
+              : '\u2705  RECHERCHE ET SECOND AGENT TERMIN\u00c9S \u2014 intégration et publication automatiques.'
           : state.job === 'integration'
-            ? '\u2705  MISE \u00c0 JOUR TERM\u00c9E \u2014 la base certifi\u00e9e est publi\u00e9e.'
+            ? '\u2705  SECOND AGENT TERMIN\u00c9 — invalidations, intégration, enrichissement et certification traités.'
             : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour.';
       pushLog(code === 0 ? successMessage : '\u26a0  Traitement arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
       state.running = false;
@@ -581,10 +602,19 @@ function startJob(opts) {
         }
       });
     });
-    if (manualStop || queuedIntegration) child.kill('SIGINT');
+    if (manualStop || queuedJob) child.kill('SIGINT');
     broadcast({ type: 'state', state: publicState() });
   });
   return { ok: true };
+}
+
+let automaticAgentStarted = false;
+function startAutomaticAgent() {
+  if (automaticAgentStarted) return;
+  automaticAgentStarted = true;
+  const push = Boolean(ghToken());
+  const started = startJob({ integrerAttente: true, agent: true, agentContinuous: true, agentInterval: 60000, autoIntegrate: true, bioCap: 50, push, out: push ? null : AGENT_LOCAL_BASE });
+  if (started.error) pushLog('⛔ Second agent : ' + started.error);
 }
 
 const PAGE = require('./interface-page');
@@ -930,6 +960,7 @@ function tuerViaOS() {
     const url = 'http://localhost:' + PORT;
     const appMode = openAppWindow(url);
     console.log('Interface du certificateur : ' + url + (appMode ? '  (fenetre autonome ouverte — laissez ce CMD ouvert, minimisez-le)' : '  (Ctrl+C pour quitter)'));
+    startAutomaticAgent();
   });
 })();
 

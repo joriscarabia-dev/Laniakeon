@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
 const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
-const { runParallelResearch, integrateCertified, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats } = require('./pipeline');
+const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats } = require('./pipeline');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 
 /* ================= Règles de classification (portées de l'APK, identiques) ================= */
@@ -587,7 +587,7 @@ function enrichApply(a, row) {
 
 function needsEnrich(a) { return !a.imageUrl || !a.birth || !a.death || !a.description; }
 
-async function enrichAuthors(base, opts) {
+async function enrichAuthorProfiles(base, opts) {
   const authors = base.authors || [];
   const BATCH = 150;
   const qidTargets = [], arkTargets = [];
@@ -1039,7 +1039,7 @@ async function certifyAuthor(a, opts) {
       }
     }
   }
-  if (opts.quickOnly && (hasResearchEvidence || quickDecision)) {
+  if (opts.quickOnly && !identityConflict) {
     const r = applyCertification(a, wdWorks, null, opts);
     if (opts.secondControl !== false) {
       const control = secondControl(a, r, wdWorks);
@@ -1302,7 +1302,7 @@ function bioTrim(txt) {
   return (dot > 120 ? cut.slice(0, dot + 1) : cut) + ' […]';
 }
 
-async function enrichAuthors(authors, opts) {
+async function enrichAuthorAuthorities(authors, opts) {
   const cap = opts.bioCap || 300;
   const needNat = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.wikidataId);
   const nNatChunks = [];
@@ -2192,7 +2192,7 @@ async function loadRunBase(opts) {
   if (opts.in) return JSON.parse(fs.readFileSync(opts.in, 'utf8'));
   const download = opts.downloadBase || ghDownloadBase;
   const localFile = opts.localBase || localDataPath('base.json');
-  const local = opts.recherche ? readLocalJson(localFile) : null;
+  const local = (opts.recherche || opts.out || opts.agent) ? readLocalJson(localFile) : null;
   if (local) process.stderr.write('Base locale disponible (' + ((local && local.authors) || []).length + ' auteur(s)) — repli automatique si GitHub est lent.\n');
   process.stderr.write('Téléchargement de la base partagée…\n');
   try {
@@ -2218,34 +2218,385 @@ function needsCertification(a) {
   return uncertified || !status;
 }
 
+function applyAnalyzedInvalidations(base, removals) {
+  const entries = (removals.invalidations || []).concat((removals.ecartes || []).filter(entry => entry && entry.invalidation));
+  const seen = new Set();
+  let removed = 0;
+  base.authors = base.authors || [];
+  for (const entry of entries) {
+    if (!entry || !(entry.statut === 'analyse' || (entry.analyse && !/^Analyse à compléter/.test(entry.analyse)))) continue;
+    const fiche = entry.fiche || {};
+    const id = entry.id || fiche.id || null;
+    const qid = entry.wikidataId || entry.qid || fiche.wikidataId || null;
+    const name = normNameKey(entry.nom || entry.auteur || fiche.fullName || [fiche.first, fiche.last].filter(Boolean).join(' '));
+    const marker = [id ? 'i:' + id : '', qid ? 'q:' + String(qid).toUpperCase() : '', name ? 'n:' + name : ''].filter(Boolean).join('|');
+    if (!marker || seen.has(marker)) continue;
+    seen.add(marker);
+    const before = base.authors.length;
+    base.authors = base.authors.filter(author => {
+      const sameId = id && author.id === id;
+      const sameQid = qid && author.wikidataId && String(author.wikidataId).toUpperCase() === String(qid).toUpperCase();
+      const sameName = name && normNameKey(authorName(author)) === name;
+      return !(sameId || sameQid || sameName);
+    });
+    removed += before - base.authors.length;
+  }
+  return removed;
+}
+
+function agentAborted(opts) {
+  return !!(opts.signal && opts.signal.aborted);
+}
+
+function agentNeedsEnrichment(author) {
+  if (author.enrichTried === APP_VER) return false;
+  return !author.natQid && !(author.natQids || []).length || !author.imageUrl || !author.bio || !author.birth || !author.death || !author.description;
+}
+
+function agentNeedsCertification(author) {
+  const status = author.authorCert && author.authorCert.status;
+  if (status === 'inconnu' || status === 'ecarte' || status === 'a-verifier' || author.workTried === APP_VER) return false;
+  return needsCertification(author) || !author.authorCert;
+}
+
+function agentMatchesEntry(author, entry) {
+  const authorQid = author.wikidataId && String(author.wikidataId).toUpperCase();
+  const entryQid = entry.wikidataId && String(entry.wikidataId).toUpperCase();
+  if (authorQid && entryQid) return authorQid === entryQid;
+  return normNameKey(authorName(author)) === normNameKey(authorName(entry));
+}
+
+function agentProtected(author) {
+  const values = Object.values(author.workCert || {});
+  return (author.owned || []).length > 0 || (author.manualWorks || []).length > 0 || author.addedBy === 'admin' || /^u\d+/.test(String(author.addedBy || '')) || values.some(value => value === 'fiable' || value === 'admin' || RELIABLE_CERTS.has(value));
+}
+
+function pruneAgentExclusions(base, authors) {
+  const before = base.authors.length;
+  base.authors = base.authors.filter(author => !authors.some(candidate => agentMatchesEntry(author, candidate)) || agentProtected(author));
+  return before - base.authors.length;
+}
+
+function agentTargets(base, predicate, limit, entries) {
+  let authors = (base.authors || []).filter(author => author.status === 'library');
+  if (entries) authors = authors.filter(author => entries.some(entry => agentMatchesEntry(author, entry)));
+  else authors = authors.filter(predicate);
+  return authors.slice(0, Math.max(1, limit || 200));
+}
+
+async function enrichAgentAuthors(authors, opts) {
+  if (!authors.length) return { changed: 0 };
+  const profiles = opts.enrichProfiles || enrichAuthorProfiles;
+  const authorities = opts.enrichAuthorities || enrichAuthorAuthorities;
+  let profileStats = {};
+  let authorityStats = {};
+  let failed = false;
+  if (opts.enrichProfiles !== false) {
+    try { profileStats = await profiles({ authors }, opts); }
+    catch (error) { failed = true; process.stderr.write('Enrichissement des portraits indisponible (' + error.message + ') — certification poursuivie.\n'); }
+  }
+  if (opts.enrichAuthorities !== false) {
+    try { authorityStats = await authorities(authors, opts); }
+    catch (error) { failed = true; process.stderr.write('Enrichissement des autorités indisponible (' + error.message + ') — certification poursuivie.\n'); }
+  }
+  if (!failed) for (const author of authors) author.enrichTried = APP_VER;
+  const p = profileStats || {};
+  const a = authorityStats || {};
+  const changed = (p.photos || 0) + (p.dates || 0) + (p.qids || 0) + (p.descs || 0) + (a.natFlags || 0) + (a.nBio || 0);
+  return { changed, profiles: p, authorities: a };
+}
+
+async function certifyAgentAuthors(authors, opts) {
+  const stats = { changed: 0, certified: 0, removed: 0, flagged: 0, statusChanged: 0, processed: [], excludedAuthors: [] };
+  const certify = opts.certifyAgent || certifyAuthor;
+  const reliable = new Set(['bnf', 'wd', 'ol', 'gb', 'fiable', 'admin']);
+  const countCert = cert => Object.values(cert || {}).filter(value => reliable.has(value)).length;
+  await pool(authors, Math.max(1, Math.min(4, opts.workers || 3)), async author => {
+    if (agentAborted(opts)) return;
+    const beforeWorks = JSON.stringify(author.works || []);
+    const beforeCert = Object.assign({}, author.workCert || {});
+    const beforeStatus = author.authorCert && author.authorCert.status;
+    const beforeSource = author.authorCert && author.authorCert.src;
+    const result = await certify(author, Object.assign({}, opts, { quickOnly: opts.agentFull ? false : true }));
+    stats.processed.push(author);
+    if (!result) { author.workTried = APP_VER; return; }
+    author.works = result.works || author.works || [];
+    author.workCert = result.cert || author.workCert || {};
+    const madeProgress = (result.certified || 0) > 0 || (result.removed || 0) > 0 || countCert(author.workCert) > countCert(beforeCert) || beforeWorks !== JSON.stringify(author.works);
+    if (madeProgress) delete author.workTried;
+    else author.workTried = APP_VER;
+    const decision = result.authorDecision || authorCertStatus(author, author.workCert);
+    stampAuthorCert(author, decision);
+    if (decision.status === 'ecarte') {
+      stats.excludedAuthors.push(author);
+      if (opts.onAuthorDecision) opts.onAuthorDecision(author, decision);
+    }
+    stats.certified += Math.max(0, countCert(author.workCert) - countCert(beforeCert));
+    stats.removed += result.removed || 0;
+    stats.flagged += result.flagged || 0;
+    if (beforeStatus !== author.authorCert.status || beforeSource !== author.authorCert.src) stats.statusChanged++;
+    if (beforeWorks !== JSON.stringify(author.works) || JSON.stringify(beforeCert) !== JSON.stringify(author.workCert) || beforeStatus !== author.authorCert.status || beforeSource !== author.authorCert.src) stats.changed++;
+  });
+  return stats;
+}
+
+async function runAgentCycle(opts, base, removals, context) {
+  const options = opts || {};
+  const ctx = context || {};
+  const journal = Object.assign({}, removals || {}, normalizeRemovalsData(removals));
+  const stats = { invalidated: 0, excluded: 0, pruned: 0, integrated: 0, enriched: 0, certified: 0, removed: 0, flagged: 0, statusChanged: 0, changed: 0, finalized: 0, published: false, written: false, processed: [], excludedAuthors: [] };
+  const entries = ctx.entries;
+  let dirty = false;
+  const persist = async () => {
+    if (options.dryRun || (!options.push && !options.out)) {
+      if (ctx.persist) ctx.persist();
+      dirty = false;
+      return;
+    }
+    if (options.push) {
+      if (!options.token) throw new Error('--push nécessite un jeton : --token ghp_… ou variable d\'environnement GH_TOKEN.');
+      const now = new Date().toISOString();
+      base.baseVersion = (base.baseVersion || 0) + 1;
+      base.publishedAt = now;
+      const nextRemovals = Object.assign({}, journal, { maj: now });
+      const pushBase = options.pushBase || ghPushBase;
+      await pushBase(options.repo, options.token, base, 'Certificateur — second agent — base v' + base.baseVersion, nextRemovals);
+      stats.published = true;
+    }
+    if (options.out) {
+      fs.writeFileSync(options.out, JSON.stringify(base, null, 1) + '\n');
+      stats.written = true;
+    }
+    if (entries) {
+      stats.finalized += markIntegratedEntries(entries);
+      if (ctx.persist) ctx.persist();
+    } else {
+      stats.finalized += finalizeIntegration(options.attenteFile);
+    }
+    dirty = false;
+  };
+  const checkpoint = async () => { if (dirty) await persist(); };
+  const accumulate = certification => {
+    stats.certified += certification.certified || 0;
+    stats.removed += certification.removed || 0;
+    stats.flagged += certification.flagged || 0;
+    stats.statusChanged += certification.statusChanged || 0;
+    stats.changed += certification.changed || 0;
+    stats.processed.push(...(certification.processed || []));
+    stats.excludedAuthors.push(...(certification.excludedAuthors || []));
+  };
+  const pruneExcluded = () => {
+    if (options.agentPrune === false || !stats.excludedAuthors.length) return;
+    const pruned = pruneAgentExclusions(base, stats.excludedAuthors);
+    stats.pruned += pruned;
+    if (pruned) dirty = true;
+  };
+  stats.invalidated = applyAnalyzedInvalidations(base, journal);
+  const certificationOptions = Object.assign({}, options, {
+    onAuthorDecision: (author, decision) => {
+      const key = normNameKey(authorName(author));
+      if (!key || journal.ecartes.some(entry => normNameKey(entry && (entry.nom || entry.auteur)) === key)) return;
+      const analyzed = analyzeInvalidation({
+        nom: authorName(author),
+        raison: decision.src || 'profil non poétique sans œuvre poétique fiable',
+        erreur: 'certification automatique sans preuve poétique suffisante',
+        analyse: 'Le second contrôle doit exiger une preuve poétique explicite avant toute certification.'
+      });
+      analyzed.invalidation = false;
+      journal.ecartes.push(analyzed);
+      stats.excluded++;
+    }
+  });
+  if (entries && entries.length) {
+    stats.integrated = integrateCertified(base, options.attenteFile, false, journal, entries);
+    pruneExcluded();
+    dirty = dirty || stats.invalidated > 0 || stats.integrated > 0 || stats.excluded > 0 || stats.pruned > 0;
+    await checkpoint();
+    const priorityAuthors = agentTargets(base, null, options.enrichLimit || options.bioCap || 300, entries);
+    for (const author of priorityAuthors) { delete author.enrichTried; delete author.workTried; }
+    if (options.agentCertify !== false && !agentAborted(options)) {
+      const restoredEvidence = [];
+      for (const author of priorityAuthors) {
+        const entry = entries.find(candidate => agentMatchesEntry(author, candidate));
+        if (entry && Array.isArray(entry.researchEvidence) && !author.researchEvidence) {
+          author.researchEvidence = entry.researchEvidence;
+          if (entry.researchAuthorLabel && !author.researchAuthorLabel) author.researchAuthorLabel = entry.researchAuthorLabel;
+          restoredEvidence.push(author);
+        }
+      }
+      let certification;
+      try {
+        certification = await certifyAgentAuthors(priorityAuthors, certificationOptions);
+        accumulate(certification);
+      } finally {
+        for (const author of restoredEvidence) {
+          delete author.researchEvidence;
+          delete author.researchAuthorLabel;
+        }
+      }
+      if (certification && (certification.changed || certification.excludedAuthors.length)) dirty = true;
+    }
+    pruneExcluded();
+    if (options.agentEnrich !== false && !agentAborted(options)) {
+      const enriched = await enrichAgentAuthors(priorityAuthors.filter(author => base.authors.includes(author)), options);
+      stats.enriched = enriched.changed;
+      stats.changed += enriched.changed;
+      if (enriched.changed) dirty = true;
+    }
+  } else {
+    stats.integrated = integrateCertified(base, options.attenteFile, false, journal);
+    dirty = dirty || stats.invalidated > 0 || stats.integrated > 0;
+    await checkpoint();
+    if (options.agentEnrich !== false && !agentAborted(options)) {
+      const enriched = await enrichAgentAuthors(agentTargets(base, agentNeedsEnrichment, options.enrichLimit || options.bioCap || 300), options);
+      stats.enriched = enriched.changed;
+      stats.changed += enriched.changed;
+      if (enriched.changed) dirty = true;
+    }
+    if (options.agentCertify !== false && !agentAborted(options)) {
+      const targets = agentTargets(base, agentNeedsCertification, options.agentLimit || 200);
+      const certification = await certifyAgentAuthors(targets, certificationOptions);
+      accumulate(certification);
+      if (certification.changed || certification.excludedAuthors.length) dirty = true;
+    }
+  }
+  pruneExcluded();
+  stats.changed += stats.invalidated + stats.excluded + stats.pruned + stats.integrated;
+  if (dirty) await persist();
+  else if (ctx.persist) ctx.persist();
+  return stats;
+}
+
+async function runSecondAgent(opts) {
+  if (opts.push && !opts.dryRun && !opts.token) throw new Error('--push nécessite un jeton : --token ghp_… ou variable d\'environnement GH_TOKEN.');
+  let lastStats = null;
+  do {
+    if (opts.signal && opts.signal.aborted) break;
+    const base = await loadRunBase(opts);
+    const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : await ghDownloadRemovals(opts.repo));
+    const stats = await runAgentCycle(opts, base, removals, {});
+    lastStats = stats;
+    console.log('Second agent : ' + stats.invalidated + ' invalidation(s) manuelle(s), ' + stats.pruned + ' auteur(s) écarté(s), ' + stats.integrated + ' auteur(s) intégré(s), ' + stats.enriched + ' enrichment(s), ' + stats.certified + ' œuvre(s) certifiée(s), ' + stats.removed + ' œuvre(s) retirée(s).');
+    if (!opts.agentContinuous || (opts.signal && opts.signal.aborted)) break;
+    await decPause(opts, opts.agentInterval == null ? 60000 : opts.agentInterval);
+  } while (!opts.signal || !opts.signal.aborted);
+  return lastStats || {};
+}
+
 async function runRecherche(opts) {
   resetSourceQuotas();
   const base = await loadRunBase(opts);
   const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
+  const autoIntegrate = opts.autoIntegrate === true || opts.push === true || !!opts.out;
   const initialQueue = queueStats(queueFile);
   process.stderr.write('File locale : ' + queueFile + ' — ' + initialQueue.enAttente + ' en attente, ' + initialQueue.certifiesAttente + ' certifié(s) à intégrer.\n');
-  process.stderr.write('Recherche : initialisation de la file et de la découverte…\n');
-  const result = await runParallelResearch(base, opts, {
-    initial: (base.authors || []).filter(needsCertification),
-    discover: opts.decouvrir === false ? null : (baseToSearch, options) => decouvrirAuteurs(baseToSearch, options),
-    certify: async (author, progress) => {
-      const localOpts = Object.assign({}, opts, {
-        quickOnly: true,
-        onQuickDecision: (current, decision) => {
-          stampAuthorCert(current, decision);
-          progress();
-        }
-      });
-      const certification = await certifyAuthor(author, localOpts);
-      author.works = certification.works;
-      author.workCert = certification.cert;
-      const decision = certification.authorDecision || authorCertStatus(author, certification.cert);
-      stampAuthorCert(author, decision);
-      if (decision.status === 'certifie') process.stderr.write('  ✅ ' + authorName(author) + ' : ' + Object.keys(certification.cert || {}).length + ' œuvre(s) certifiée(s) — candidat certifié\n');
-      return author;
+  const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : (opts.push || opts.download || autoIntegrate ? await ghDownloadRemovals(opts.repo) : null));
+  let controllerFailure = null;
+  let initialProcessed = new Set();
+  const certifiedEntries = new Set();
+  let certifiedTotal = autoIntegrate ? initialQueue.certifiesAttente : 0;
+  if (autoIntegrate) {
+    process.stderr.write('Second agent : intégration, enrichissement puis certification…\n');
+    try {
+      const initialStats = await runAgentCycle(opts, base, removals, {});
+      initialProcessed = new Set(initialStats.processed || []);
+    } catch (error) {
+      controllerFailure = error;
+      process.stderr.write('Second agent : première passe interrompue (' + error.message + ') — la recherche continue avec la file conservée.\n');
     }
-  });
-  console.log('Recherche terminée : ' + result.certified.length + ' auteur(s) certifié(s), ' + result.pending + ' en attente — file : ' + result.file);
+  }
+  const controllerQueue = [];
+  let controllerTimer = null;
+  let controllerRunning = false;
+  const persistBatch = batch => {
+    for (const item of batch) {
+      try {
+        item.persist();
+        if (typeof item.persist.flush === 'function') item.persist.flush();
+      } catch (error) { controllerFailure = controllerFailure || error; }
+    }
+  };
+  const flushController = async () => {
+    if (controllerRunning) return;
+    const batch = controllerQueue.splice(0);
+    if (!batch.length) return;
+    controllerRunning = true;
+    try {
+      const stats = await runAgentCycle(opts, base, removals, {
+        entries: batch.map(item => item.entry),
+        persist: () => persistBatch(batch)
+      });
+      if (stats.published || stats.written) process.stderr.write('Second agent : ' + stats.integrated + ' auteur(s) intégré(s), base ' + (stats.published ? 'publiée' : 'écrite localement') + '.\n');
+    } catch (error) {
+      controllerFailure = controllerFailure || error;
+      process.stderr.write('Second agent : intégration différée (' + error.message + ') — les candidats restent certifiés dans la file.\n');
+    } finally {
+      controllerRunning = false;
+      persistBatch(batch);
+      if (controllerQueue.length && !controllerTimer) {
+        controllerTimer = setTimeout(() => { controllerTimer = null; flushController(); }, 100);
+      }
+    }
+  };
+  const scheduleController = (entry, persist) => {
+    if (!certifiedEntries.has(entry)) {
+      certifiedEntries.add(entry);
+      certifiedTotal++;
+    }
+    controllerQueue.push({ entry, persist });
+    if (!controllerRunning && !controllerTimer) {
+      controllerTimer = setTimeout(() => { controllerTimer = null; flushController(); }, 150);
+    }
+  };
+  const drainController = async () => {
+    if (controllerTimer) { clearTimeout(controllerTimer); controllerTimer = null; }
+    while (controllerQueue.length || controllerRunning) {
+      if (!controllerRunning) await flushController();
+      else await new Promise(resolve => setTimeout(resolve, 25));
+      if (controllerTimer) { clearTimeout(controllerTimer); controllerTimer = null; }
+    }
+  };
+  process.stderr.write('Recherche : initialisation de la file et de la découverte…\n');
+  const researchOpts = Object.assign({}, opts);
+  if (removals) researchOpts.removals = removals;
+  let result;
+  let researchError = null;
+  try {
+    result = await runParallelResearch(base, researchOpts, {
+      initial: (base.authors || []).filter(author => (autoIntegrate ? agentNeedsCertification(author) : needsCertification(author)) && !initialProcessed.has(author)),
+      discover: opts.decouvrir === false ? null : (baseToSearch, options) => (opts.discoverAuthors || decouvrirAuteurs)(baseToSearch, options),
+      certify: async (author, progress) => {
+        const localOpts = Object.assign({}, opts, {
+          quickOnly: true,
+          onQuickDecision: (current, decision) => {
+            stampAuthorCert(current, decision);
+            progress();
+          }
+        });
+        const certification = await (opts.certifyResearch || certifyAuthor)(author, localOpts);
+        author.works = certification.works;
+        author.workCert = certification.cert;
+        const decision = certification.authorDecision || authorCertStatus(author, certification.cert);
+        stampAuthorCert(author, decision);
+        if (decision.status === 'certifie') process.stderr.write('  ✅ ' + authorName(author) + ' : ' + Object.keys(certification.cert || {}).length + ' œuvre(s) certifiée(s) — candidat certifié\n');
+        return author;
+      },
+      onCertified: autoIntegrate ? scheduleController : undefined
+    });
+  } catch (error) {
+    researchError = error;
+  }
+  if (autoIntegrate) {
+    try { await drainController(); }
+    catch (error) { controllerFailure = controllerFailure || error; }
+    try {
+      await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentCertify: false }), base, removals, {});
+    } catch (error) { controllerFailure = controllerFailure || error; }
+  }
+  if (researchError) throw researchError;
+  if (controllerFailure) throw controllerFailure;
+  if (!autoIntegrate) certifiedTotal = result.certified.length;
+  console.log('Recherche terminée : ' + certifiedTotal + ' auteur(s) certifié(s) détecté(s), ' + result.pending + ' en attente — file : ' + result.file);
 }
 
 async function runIntegration(opts) {
@@ -2287,6 +2638,7 @@ function parseArgs(argv) {
     else if (a === '--token') o.token = argv[++i];
     else if (a === '--in') o.in = argv[++i];
     else if (a === '--out') o.out = argv[++i];
+    else if (a === '--local-base') o.localBase = argv[++i];
     else if (a === '--workers') o.workers = parseInt(argv[++i], 10) || 3;
     else if (a === '--source-workers') o.sourceWorkers = parseInt(argv[++i], 10) || 3;
     else if (a === '--bulk-size') o.bulkSize = parseInt(argv[++i], 10) || 10;
@@ -2303,6 +2655,13 @@ function parseArgs(argv) {
     else if (a === '--download') o.download = true;
     else if (a === '--dry-run') o.dryRun = true;
     else if (a === '--recherche') { o.recherche = true; o.decouvrir = true; }
+    else if (a === '--agent') o.agent = true;
+    else if (a === '--auto-integrate') o.autoIntegrate = true;
+    else if (a === '--agent-limit') o.agentLimit = parseInt(argv[++i], 10) || 200;
+    else if (a === '--enrich-limit') o.enrichLimit = parseInt(argv[++i], 10) || 300;
+    else if (a === '--agent-full') o.agentFull = true;
+    else if (a === '--agent-continuous') o.agentContinuous = true;
+    else if (a === '--agent-interval') o.agentInterval = parseInt(argv[++i], 10) || 60000;
     else if (a === '--integrer-attente') o.integrerAttente = true;
     else if (a === '--decouvrir') o.decouvrir = true;
     else if (a === '--enrichir') o.enrichir = true;
@@ -2331,17 +2690,17 @@ async function main() {
   const t0 = Date.now();
 
   if (opts.reprise) { await runReprise(opts); return; }
-  if (opts.recherche) {
+  if (opts.recherche || opts.agent) {
     const controller = new AbortController();
     const requestStop = () => {
       if (controller.signal.aborted) return;
       controller.abort();
-      process.stderr.write('Arrêt demandé — fin de la découverte et sauvegarde de la file…\n');
+      process.stderr.write('Arrêt demandé — fin du cycle en cours et sauvegarde de la file…\n');
     };
     opts.signal = controller.signal;
     process.once('SIGINT', requestStop);
     process.once('SIGTERM', requestStop);
-    try { await runRecherche(opts); }
+    try { if (opts.agent) await runSecondAgent(opts); else await runRecherche(opts); }
     finally {
       process.removeListener('SIGINT', requestStop);
       process.removeListener('SIGTERM', requestStop);
@@ -2388,7 +2747,7 @@ async function main() {
     if (mig) process.stderr.write('Statuts : ' + mig + ' auteur(s) reclassé(s) « poète (biographie) » — « certifié » signifie désormais au moins une œuvre certifiée.\n');
   }
   if (opts.enrichir) {
-    const en = await enrichAuthors(base, opts);
+    const en = await enrichAuthorProfiles(base, opts);
     console.log('Enrichissement : +' + en.photos + ' photo(s), +' + en.dates + ' date(s), +' + en.qids + ' identifiant(s) Wikidata, +' + en.descs + ' description(s)');
   }
   if (opts.reset) {
@@ -2420,10 +2779,10 @@ async function main() {
   if (opts.limit && targets.length > opts.limit) targets = targets.slice(0, opts.limit);
   process.stderr.write('Base charg\u00e9e : ' + (base.authors || []).length + ' fiches \u2014 ' + authors.length + ' avec des \u0153uvres \u2014 ' + dejaTraites.length + ' d\u00e9j\u00e0 trait\u00e9(s) \u2014 ' + pending.length + ' nouveau(x) \u00e0 traiter' + (opts.limit ? ' (--limit ' + opts.limit + ')' : '') + ' \u2014 ' + aReprendre.length + ' repris pour leurs \u0153uvres sans verdict' + (aAdmin.length ? ' \u2014 ' + aAdmin.length + ' fiche(s) d\u2019admin \u00e0 compl\u00e9ter en priorit\u00e9' : '') + '\n');
   process.stderr.write('Étape 1/4 : biographies et drapeaux (Wikipédia + Wikidata)…\n');
-  await enrichAuthors(targets, opts);
+  await enrichAuthorAuthorities(targets, opts);
   if (aAdmin.length && !opts.enrichir) {
     process.stderr.write('  fiches d\u2019admin : compl\u00e9tion bio, drapeau et langue (' + aAdmin.length + ')\u2026\n');
-    await enrichAuthors(aAdmin, opts);
+    await enrichAuthorAuthorities(aAdmin, opts);
   }
   const nowIso = new Date().toISOString();
   const ecartesNow = [];
@@ -2628,4 +2987,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { certificationStats, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
