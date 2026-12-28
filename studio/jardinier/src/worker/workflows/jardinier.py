@@ -45,7 +45,6 @@ API = "https://api.github.com"
 RAW_BASE = "https://raw.githubusercontent.com/" + REPO
 MODEL = os.environ.get("JARDINIER_MODEL", "mistral-medium-latest")
 BRANCH_PREFIX = "vibe/jardinier-"
-THROTTLE_SECONDS = 3600
 
 FICHIERS_AUTORISES = (
     "outils/certificateur/certificateur.js",
@@ -234,27 +233,18 @@ async def rapport_a_traiter_impl(comment_id: int | None) -> dict:
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=3), retry_policy_max_attempts=3)
-async def garde_fou_impl() -> dict:
+async def garde_fou_impl(report_id: int) -> dict:
     import httpx
 
     token = gh_token()
-    now = datetime.now(timezone.utc)
     async with httpx.AsyncClient(timeout=60) as client:
         prs = await gh_json(
             client, token, f"/repos/{REPO}/pulls?state=all&sort=created&direction=desc&per_page=40"
         )
+    branch = BRANCH_PREFIX + str(report_id)
     for pr in prs:
-        ref = (pr.get("head") or {}).get("ref") or ""
-        if re.match(r"^vibe/jardinier-\d", ref):
-            created = (pr.get("created_at") or "").replace("Z", "+00:00")
-            try:
-                dt = datetime.fromisoformat(created)
-            except ValueError:
-                continue
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            if (now - dt).total_seconds() < THROTTLE_SECONDS and pr.get("state") in ("open", "closed"):
-                return {"ok": False, "reason": "une PR jardinier existe deja (moins d'une heure)"}
+        if (pr.get("head") or {}).get("ref") == branch and pr.get("state") == "open":
+            return {"ok": False, "reason": "une PR ouverte existe deja pour ce rapport"}
     return {"ok": True}
 
 
@@ -615,7 +605,7 @@ async def traiter_rapport(comment_id: int | None) -> dict:
         return {"ignored": sel.get("reason", "aucun rapport")}
     rapport = sel["report"]
     rid = rapport["id"]
-    garde = await garde_fou_impl()
+    garde = await garde_fou_impl(rid)
     if not garde.get("ok"):
         return {"deferred": garde.get("reason", "")}
     analyse = await analyser_base_impl()

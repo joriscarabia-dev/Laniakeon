@@ -13,6 +13,6 @@ Pour chaque rapport non encore traite :
 5. Marque le rapport traite par un commentaire sur #110 (`[jardinier:ok <id>]`).
 
 Gardes-fous : jamais `poesie-xxe/data/` ni `main` directement, pas de force-push,
-maximum une PR par heure, un rapport = une tentative (marquee ok/skip/fail).
+une PR ouverte par rapport pour éviter les doublons, un rapport = une tentative (marquee ok/skip/fail).
 
 Demarrage : `python -m worker.entrypoints.worker` (voir `Dockerfile.worker`).

@@ -461,20 +461,43 @@ async function wikidataAuthorWorks(qid, opts) {
   return out;
 }
 
+function wikidataServerError(error) {
+  return /HTTP (?:429|500|502|503|504)\b/.test(String(error && error.message || error || ''));
+}
+
 async function wikidataAuthorsWorksBulk(qids, opts) {
   const unique = Array.from(new Set((qids || []).map(normalizeWikidataQid).filter(Boolean)));
   const size = Math.max(1, Math.min(20, opts && opts.bulkSize || 10));
   const chunks = [];
   for (let i = 0; i < unique.length; i += size) chunks.push(unique.slice(i, i + size));
   const out = new Map();
+  let fallbackOpen = true;
+  const markUnavailable = chunk => {
+    for (const qid of chunk) if (!out.has(qid)) out.set(qid, []);
+  };
   await pool(chunks, Math.max(1, Math.min(3, opts && opts.workers || 2)), async chunk => {
+    if (!fallbackOpen) { markUnavailable(chunk); return; }
     try {
       const works = await fetchWikidataWorks(chunk, opts);
       for (const [qid, value] of works) out.set(qid, value);
     } catch (e) {
-      process.stderr.write('  Wikidata : lot d’œuvres indisponible (' + e.message + ') — reprise individuelle\n');
+      process.stderr.write('  Wikidata : lot d’œuvres indisponible (' + e.message + ') — reprise individuelle bornée\n');
+      await pool(chunk, Math.max(1, Math.min(4, opts && opts.sourceWorkers || 2)), async qid => {
+        if (!fallbackOpen) { out.set(qid, []); return; }
+        try {
+          out.set(qid, await wikidataAuthorWorks(qid, opts));
+        } catch (error) {
+          out.set(qid, []);
+          process.stderr.write('  Wikidata : ' + qid + ' indisponible (' + (error.message || error) + ')\n');
+          if (wikidataServerError(error)) {
+            fallbackOpen = false;
+            process.stderr.write('  Wikidata : service indisponible — repli individuel suspendu pour ce passage\n');
+          }
+        }
+      });
     }
   });
+  for (const qid of unique) if (!out.has(qid)) out.set(qid, []);
   return out;
 }
 

@@ -373,8 +373,9 @@ node outils/certificateur/test-authorites.js
 
 - Les œuvres indécises d’un même auteur sont traitées avec `--source-workers` workers ;
   les preuves sont réordonnées selon la liste initiale pour garder des décisions déterministes.
-- Les œuvres Wikidata sont récupérées par lots de QID (`--bulk-size`), avec repli sur la
-  requête individuelle si un lot est indisponible. Le cache des verdicts reste actif.
+- Les œuvres Wikidata sont récupérées par lots de QID (`--bulk-size`), avec repli individuel
+  borné si un lot est indisponible. Après une erreur serveur, le repli est suspendu pour le
+  passage afin d’éviter une rafale de requêtes ; le cache des verdicts reste actif.
 - La file `attente.json` est écrite par petits intervalles et vidée à la fin du traitement ;
   la déduplication utilise des ensembles partagés au lieu de parcourir toute la file.
 - Le quota Google Books est réinitialisé à chaque passage, comme l’indique son journal.
