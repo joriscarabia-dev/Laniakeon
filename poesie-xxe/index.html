@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Poètes du XXe siècle</title>
-<meta name="description" content="Base personnelle d'auteurs de poésie du XXe siècle : saisie, bios, œuvres et découverte d'auteurs.">
+<meta name="description" content="Auteurs de poésie et œuvres de poésie (vers et prose hors théâtre) du XXe siècle : saisie, bios, œuvres et découverte d'auteurs.">
 <meta name="theme-color" content="#171226">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
@@ -437,6 +437,7 @@
       <button class="btn secondary small" id="btn-credit-back" style="margin-bottom:14px">← Retour</button>
       <div style="font-size:34px">✒︎</div>
       <h2 class="sub" style="margin:6px 0 2px">Poètes du XX<sup>e</sup> siècle</h2>
+      <div style="font-size:13px;color:var(--ink-dim);margin-top:2px;margin-bottom:10px">Auteurs de poésie et œuvres de poésie (vers et prose hors théâtre) du XX<sup>e</sup> siècle</div>
       <div style="margin-bottom:14px"><span id="credit-version" style="display:inline-block;font-size:12px;font-weight:600;color:var(--accent,#7aa2ff);background:rgba(122,162,255,.12);border:1px solid rgba(122,162,255,.3);border-radius:999px;padding:3px 12px"></span> <span id="credit-baseversion" style="display:none;font-size:12px;font-weight:600;color:var(--ok,#57c785);background:rgba(87,199,133,.12);border:1px solid rgba(87,199,133,.3);border-radius:999px;padding:3px 12px"></span><div id="credit-date" style="font-size:12px;color:var(--ink-dim);margin-top:6px"></div></div>
       <div style="font-size:15px;margin-bottom:4px">Conçu et développé par</div>
       <div style="font-size:19px;font-weight:600;letter-spacing:.5px">Joris Carabia</div>
@@ -537,7 +538,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v85';
+const APP_VERSION = 'v86';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '21/12/2026';
 try {
@@ -1222,7 +1223,7 @@ function renderLibrary() {
   if (!authors.length) {
     html = '<div class="empty">' + (filter
       ? 'Aucun auteur ne correspond \u00e0 ce filtre.'
-      : 'Votre base est vide. Ajoutez un auteur ci-dessus, ou laissez l\'onglet D\u00e9couvrir vous en proposer.') + '</div>';
+      : 'Votre base est vide. Consigne : <b>auteurs de po\u00e9sie et \u0153uvres de po\u00e9sie (vers et prose hors th\u00e9\u00e2tre) du XX<sup>e</sup> si\u00e8cle</b>. Ajoutez un auteur ci-dessus, ou laissez l\'onglet D\u00e9couvrir vous en proposer.') + '</div>';
   }
   for (const a of authors.slice(0, libShown)) {
     const nat = natInfo(a);

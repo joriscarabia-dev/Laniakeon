@@ -1,3 +1,8 @@
+## V69 — 2026-12-28 19:05 UTC
+- REMISE À ZÉRO de la base sur décision de Joris : base.json vidée (17 655 fiches → 0), journal des écartés vidé. Le certificateur cherchera à nouveau quand il sera relancé avec --decouvrir.
+- Consigne claire, affichée dans l'appli (écran vide, crédits, description) : « Auteurs de poésie et œuvres de poésie (vers et prose hors théâtre) du XXe siècle » — moins d'auteurs étrangers et de fiches hors sujet.
+- La découverte d'auteurs reste manuelle (--decouvrir) : rien ne se recharge tant que Joris ne le demande pas.
+
 ## V68 — 2026-12-28 17:39 UTC
 - Google Books ajouté comme 3e source de genre (après BnF et OpenLibrary) : catégorie « Poetry » → certifiée (tampon gb), « Fiction / Literary Criticism / Science… » → signal prose. Interrogé seulement si BnF et OpenLibrary n'ont rien tranché, plafonné à 150 requêtes par passage, repli silencieux.
 - Garde d'identité Wikidata : si l'élément Wikidata de la fiche porte un autre nom que l'auteur (cas « Lilach Lachman » récupérant les œuvres de John Keats), ses œuvres sont ignorées et le journal affiche un avertissement — les autres sources continuent.
