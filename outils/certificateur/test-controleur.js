@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('assert');
 const {
-  integrationDecision, secondWork, secondControl, secondAuthor, analyzeInvalidation, normKey
+  integrationDecision, quickAuthorDecision, secondWork, secondControl, secondAuthor, analyzeInvalidation, normKey
 } = require('./controleur');
 const { parseArgs, planReprise } = require('./certificateur');
 const page = require('./interface-page');
@@ -11,6 +11,8 @@ assert.strictEqual(integrationDecision({ fullName: 'Sans Œuvre' }, [{ title: 'R
 assert.strictEqual(integrationDecision({ fullName: 'Musicien', description: 'compositeur' }, []).integrate, false);
 assert.strictEqual(integrationDecision({ fullName: 'Poète Wikidata', poetProfile: true }, []).integrate, true);
 assert.strictEqual(integrationDecision({ fullName: 'Musicien', description: 'compositeur', poetProfile: true }, []).integrate, false);
+assert.strictEqual(quickAuthorDecision({ wikidataId: 'Q1', researchEvidence: [{ title: 'Poème', verdict: 'poetic', src: 'Wikidata' }] }).status, 'certifie');
+assert.strictEqual(quickAuthorDecision({ poetProfile: true }), null);
 
 assert.strictEqual(secondWork('Recueil', 'llm', []).cert, null);
 assert.strictEqual(secondWork('Recueil', 'llm', [{ title: 'Recueil', verdict: 'poetic', src: 'BnF : poésie' }]).cert, 'bnf');
@@ -39,7 +41,9 @@ const reprise = planReprise([{ fullName: 'Exemple', works: [] }], [], { ecartes:
 assert.strictEqual(reprise.toAdd.length, 0);
 assert.strictEqual(reprise.ecartes.length, 1);
 
-assert.ok(page.includes('id="continu"'));
+assert.ok(!page.includes('id="continu"'));
+assert.ok(page.includes('id="go"'));
+assert.ok(page.includes('id="updateBase"'));
 assert.ok(page.includes('id="e-auteurs"'));
 assert.ok(page.includes('id="e-oeuvres"'));
 assert.ok(page.includes('id="ollamaUrl"'));

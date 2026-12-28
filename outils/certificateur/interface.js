@@ -15,6 +15,7 @@ const os = require('os');
 const { URL } = require('url');
 const { sendReport, ghReq, REPO } = require('./journal');
 const { analyzeInvalidation, authorName } = require('./controleur');
+const { queueStats } = require('./pipeline');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -374,8 +375,6 @@ function gitUpdate(cb) {
 
 /* ================= Mise à jour automatique : télécharge la nouvelle version et se relance ================= */
 
-const RESTART_MARKER = path.join(DIR, 'reprise-auto.json');
-let lastRunOpts = null;
 let updating = false;
 let updateCheckTimer = null;
 function localCertVersion() {
@@ -390,7 +389,7 @@ function checkRemoteCertVersion(cb) {
   req.on('error', (e) => cb(e));
   req.setTimeout(10000, () => req.destroy(new Error('d\u00e9lai d\u00e9pass\u00e9')));
 }
-function selfUpdateAndRestart(resumeOpts) {
+function selfUpdateAndRestart() {
   if (updating || state.running) return;
   updating = true;
   if (updateCheckTimer) { clearTimeout(updateCheckTimer); updateCheckTimer = null; }
@@ -418,25 +417,12 @@ function selfUpdateAndRestart(resumeOpts) {
           try { fs.unlinkSync(backup); } catch (e) {}
         }
       } catch (e) { /* base absente ou illisible : rien \u00e0 restaurer */ }
-      const resume = !!(resumeOpts && resumeOpts.continu);
-      if (resume) {
-        try { fs.writeFileSync(RESTART_MARKER, JSON.stringify({ resume: true, opts: resumeOpts })); } catch (e) {}
-      }
       state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
       saveMaj();
-      pushLog(resume
-        ? '\u2705 Mise \u00e0 jour install\u00e9e (V' + localCertVersion() + ') \u2014 relancement et reprise du mode continu\u2026'
-        : '\u2705 Mise \u00e0 jour install\u00e9e (V' + localCertVersion() + ') \u2014 le certificateur s\'arr\u00eate. Relancez Lancer-Certificateur.bat pour repartir sur la nouvelle version.');
+      pushLog('\u2705 Mise \u00e0 jour install\u00e9e (V' + localCertVersion() + ') \u2014 le certificateur s\'arr\u00eate. Relancez Lancer-Certificateur.bat pour repartir sur la nouvelle version.');
       broadcast({ type: 'state', state: publicState() });
       try { server.close(() => {}); } catch (e) {}
-      setTimeout(() => {
-        if (resume) {
-          try {
-            spawn(process.execPath, [path.join(DIR, 'interface.js')], { cwd: DIR, detached: true, stdio: 'ignore', windowsHide: true }).unref();
-          } catch (e) {}
-        }
-        setTimeout(() => process.exit(0), 800);
-      }, 500);
+      setTimeout(() => process.exit(0), 800);
     });
   });
 }
@@ -448,7 +434,7 @@ function scheduleUpdateCheck(delay) {
     checkRemoteCertVersion((err, remote) => {
       const local = localCertVersion();
       if (!err && remote && local && parseInt(remote, 10) > parseInt(local, 10)) {
-        selfUpdateAndRestart(lastRunOpts);
+        selfUpdateAndRestart();
       } else {
         scheduleUpdateCheck(300000);
       }
@@ -456,26 +442,16 @@ function scheduleUpdateCheck(delay) {
   }, delay);
 }
 scheduleUpdateCheck(60000);
-try {
-  const m = JSON.parse(fs.readFileSync(RESTART_MARKER, 'utf8'));
-  try { fs.unlinkSync(RESTART_MARKER); } catch (e) {}
-  if (m && m.resume && m.opts) {
-    lastRunOpts = m.opts;
-    pushLog('\ud83d\udd01 Reprise automatique du passage apr\u00e8s mise \u00e0 jour\u2026');
-    setTimeout(() => {
-      const r = startJob(m.opts);
-      if (r && r.error) pushLog('\u26a0\ufe0f Reprise automatique impossible : ' + r.error);
-    }, 4000);
-  }
-} catch (e) { /* aucune reprise en attente */ }
-
 function startJob(opts) {
-  if (state.running) return { error: 'Un passage est déjà en cours.' };
-  lastRunOpts = opts;
+  if (state.running) return { error: 'Un traitement est déjà en cours.' };
   let args;
   if (opts.reprise) {
-    if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans le champ « Jeton GitHub » en haut de la page, puis relancez.' };
+    if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans Paramètres, puis relancez.' };
     args = ['certificateur.js', '--reprise', '--push'];
+  } else if (opts.recherche) {
+    args = ['certificateur.js', '--download', '--recherche'];
+  } else if (opts.integrerAttente) {
+    args = ['certificateur.js', '--download', '--integrer-attente'];
   } else {
     args = ['certificateur.js', '--download'];
   }
@@ -487,24 +463,22 @@ function startJob(opts) {
   }
   if (opts.pruneAuthors) args.push('--prune-authors');
   if (opts.reset) args.push('--reset');
-  if (opts.decouvrir) args.push('--decouvrir');
+  if (opts.decouvrir && !opts.recherche) args.push('--decouvrir');
   if (opts.enrichir) args.push('--enrichir');
-  if (opts.continu) {
-    if (!opts.push) return { error: 'Le mode continu encha\u00eene les passages en publiant \u00e0 chaque fois : cochez aussi \u00ab Publier la base \u00bb.' };
-    args.push('--continu');
-  }
   if (opts.push) {
-    if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans le champ « Jeton GitHub » en haut de la page, puis relancez.' };
+    if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans Paramètres, puis relancez.' };
     args.push('--push');
   }
   Object.assign(state, {
     running: true, done: 0, total: 0, certified: 0, removed: 0, unverified: 0,
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
-    log: [], job: opts.reprise ? 'reprise' : 'passage'
+    log: [], job: opts.reprise ? 'reprise' : opts.recherche ? 'recherche' : opts.integrerAttente ? 'integration' : 'passage'
   });
   manualStop = false;
   const optBits = [];
   if (opts.reprise) optBits.push('reprise');
+  if (opts.recherche) optBits.push('recherche + certification parallèle');
+  if (opts.integrerAttente) optBits.push('intégration de la file certifiée');
   if (opts.limit) optBits.push('limite ' + opts.limit);
   if (opts.workers) optBits.push('parallèle ' + opts.workers);
   if (opts.ollama) optBits.push('LLM local ' + (opts.model || ''));
@@ -512,7 +486,6 @@ function startJob(opts) {
   if (opts.reset) optBits.push('re-audit complet');
   if (opts.decouvrir) optBits.push('découverte');
   if (opts.enrichir) optBits.push('enrichissement');
-  if (opts.continu) optBits.push('mode continu');
   if (opts.push) optBits.push('publication');
   jobMeta = { startedAt: Date.now(), opts: optBits.join(', ') };
   broadcast({ type: 'state', state: publicState() });
@@ -530,8 +503,14 @@ function startJob(opts) {
     child.stderr.on('data', onData);
     child.on('exit', (code, signal) => {
       if (buf.trim()) pushLog(buf);
-      pushLog(code === 0 ? (state.job === 'reprise' ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s. Lancez maintenant un passage normal pour les rejuger avec les r\u00e8gles \u00e0 jour.' : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour. Vous pouvez relancer ou fermer.')
-                         : '\u26a0  Passage arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
+      const successMessage = state.job === 'reprise'
+        ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s.'
+        : state.job === 'recherche'
+          ? '\u2705  RECHERCHE ET CERTIFICATION TERMIN\u00c9ES \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
+          : state.job === 'integration'
+            ? '\u2705  MISE \u00c0 JOUR TERM\u00c9E \u2014 la base certifi\u00e9e est publi\u00e9e.'
+            : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour.';
+      pushLog(code === 0 ? successMessage : '\u26a0  Traitement arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
       state.running = false;
       state.exitCode = code;
       child = null;
@@ -776,6 +755,7 @@ const server = http.createServer((req, res) => {
   } else if (u.pathname === '/api/etat') {
     loadBase().then((base) => {
       const authors = base.authors || [];
+      const attente = queueStats();
       let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0, oeuvresPoetiques = 0;
       for (const a of authors) {
         const cert = a.workCert || {};
@@ -792,7 +772,7 @@ const server = http.createServer((req, res) => {
         sansVerdict += Math.max(0, nW - Object.keys(cert).length);
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ auteurs: authors.length, oeuvresPoetiques, aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
+      res.end(JSON.stringify({ auteurs: authors.length, oeuvresPoetiques, enAttente: attente.enAttente, certifiesAttente: attente.certifiesAttente, aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
     }).catch((e) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));

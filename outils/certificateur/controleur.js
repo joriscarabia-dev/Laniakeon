@@ -66,6 +66,26 @@ function matchingEvidence(title, evidence) {
   });
 }
 
+function quickAuthorDecision(a) {
+  const cert = Object.assign({}, a && a.workCert || {});
+  const evidence = a && Array.isArray(a.researchEvidence) ? a.researchEvidence : [];
+  for (const item of evidence) {
+    if (!item || item.verdict !== 'poetic') continue;
+    const source = evidenceSource(item.src || (a.wikidataId ? 'Wikidata' : ''));
+    if (source && normKey(item.title)) cert[normKey(item.title)] = source;
+  }
+  if (Object.values(cert).some(value => RELIABLE_CERTS.has(value))) {
+    return { status: 'certifie', src: 'au moins une œuvre associée est poétique dans une source fiable' };
+  }
+  const text = authorText(a);
+  const textualPoet = POET_RE.test(text);
+  const nonPoet = NON_PERSON_RE.test((a && a.description) || '') || (NON_POET_RE.test(text) && !textualPoet);
+  if (!nonPoet && officialSources(a).length && (textualPoet || (a && a.poetProfile === true))) {
+    return { status: 'poete', src: 'poète confirmé par les indices biographiques et une ancre officielle' };
+  }
+  return null;
+}
+
 function secondWork(title, source, evidence) {
   if (USER_CERTS.has(source)) return { cert: source };
   const matches = matchingEvidence(title, evidence);
@@ -162,6 +182,7 @@ module.exports = {
   authorName,
   officialSources,
   integrationDecision,
+  quickAuthorDecision,
   secondWork,
   secondAuthor,
   secondControl,

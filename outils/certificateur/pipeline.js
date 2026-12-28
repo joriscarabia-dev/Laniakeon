@@ -1,0 +1,243 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const DEFAULT_QUEUE_FILE = path.join(os.homedir(), '.laniakeon', 'attente.json');
+const RELIABLE_CERTS = new Set(['bnf', 'wd', 'ol', 'gb', 'fiable', 'admin']);
+
+function hasReliableCertification(author) {
+  return Object.values(author && author.workCert || {}).some(value => RELIABLE_CERTS.has(value));
+}
+
+function certificationState(author) {
+  const status = author && author.authorCert && author.authorCert.status;
+  if (status === 'certifie' && hasReliableCertification(author)) return 'certifie';
+  if (status === 'ecarte') return 'ecarte';
+  return 'attente';
+}
+
+function isCertifiedQueueEntry(author) {
+  return !!author && author.state === 'certifie' && certificationState(author) === 'certifie';
+}
+
+function nameKeyOf(author) {
+  if (!author) return '';
+  const name = [author.first, author.last].filter(Boolean).join(' ') || author.fullName || '';
+  return String(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0600-\u06ff]+/g, '').toLowerCase();
+}
+
+function keyOf(author) {
+  if (!author) return '';
+  if (author.wikidataId) return 'q:' + String(author.wikidataId).toUpperCase();
+  const normalized = nameKeyOf(author);
+  if (normalized) return 'n:' + normalized;
+  return author.id ? 'i:' + String(author.id) : '';
+}
+
+function loadQueue(filePath) {
+  const file = filePath || DEFAULT_QUEUE_FILE;
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const authors = Array.isArray(data) ? data : data.authors || [];
+    return authors.map(author => Object.assign({}, author, { state: author.state === 'certification' ? 'attente' : author.state || 'attente' }));
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+function saveQueue(filePath, authors) {
+  const file = filePath || DEFAULT_QUEUE_FILE;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ maj: new Date().toISOString(), authors }, null, 1) + '\n');
+}
+
+function queueStats(filePath) {
+  const authors = loadQueue(filePath);
+  return {
+    enAttente: authors.filter(author => author.state === 'attente' || author.state === 'certification' || (author.state === 'certifie' && !isCertifiedQueueEntry(author))).length,
+    certifiesAttente: authors.filter(isCertifiedQueueEntry).length
+  };
+}
+
+async function runParallelResearch(base, opts, handlers) {
+  const file = opts.attenteFile || DEFAULT_QUEUE_FILE;
+  const entries = loadQueue(file);
+  const queue = entries.filter(author => author.state === 'attente');
+  const waiters = new Set();
+  let active = 0;
+  let done = !handlers.discover;
+  let discoveryError = null;
+  const changed = () => {
+    for (const resolve of waiters) resolve();
+    waiters.clear();
+  };
+  const save = () => saveQueue(file, entries);
+  const enqueue = async author => {
+    const key = keyOf(author);
+    if (key && entries.some(entry => keyOf(entry) === key)) return false;
+    const item = Object.assign({}, author, { state: 'attente', addedAt: author.addedAt || new Date().toISOString() });
+    entries.push(item);
+    queue.push(item);
+    save();
+    changed();
+    return true;
+  };
+  for (const author of handlers.initial || []) await enqueue(author);
+
+  const process = async item => {
+    item.state = 'certification';
+    save();
+    try {
+      const updated = await handlers.certify(item, save);
+      if (updated && updated !== item) Object.assign(item, updated);
+      item.state = certificationState(item);
+      if (item.state === 'certifie') {
+        item.certifiedAt = new Date().toISOString();
+        delete item.lastError;
+      } else {
+        delete item.certifiedAt;
+      }
+    } catch (error) {
+      item.state = 'attente';
+      item.lastError = error.message;
+    } finally {
+      save();
+      active--;
+      changed();
+    }
+  };
+
+  const worker = async () => {
+    while (true) {
+      if (queue.length) {
+        const item = queue.shift();
+        active++;
+        await process(item);
+        continue;
+      }
+      if (done && active === 0) return;
+      await new Promise(resolve => waiters.add(resolve));
+    }
+  };
+
+  const workers = Array.from({ length: Math.max(1, Math.min(4, opts.workers || 3)) }, () => worker());
+  let discovery = Promise.resolve();
+  if (handlers.discover) {
+    const knownKeys = new Set(entries.map(keyOf).filter(Boolean));
+    const knownNames = new Set(entries.map(nameKeyOf).filter(Boolean));
+    discovery = Promise.resolve()
+      .then(() => handlers.discover(base, Object.assign({}, opts, { onCandidate: enqueue, knownKeys, knownNames })))
+      .then(() => { done = true; changed(); }, error => { discoveryError = error; done = true; changed(); });
+  } else {
+    done = true;
+    changed();
+  }
+  await Promise.all([discovery].concat(workers));
+  if (discoveryError) throw discoveryError;
+  return {
+    file,
+    certified: entries.filter(isCertifiedQueueEntry),
+    pending: entries.filter(author => author.state === 'attente' || author.state === 'certification' || (author.state === 'certifie' && !isCertifiedQueueEntry(author))).length
+  };
+}
+
+function integrateCertified(base, filePath, markIntegrated, removals) {
+  const file = filePath || DEFAULT_QUEUE_FILE;
+  const entries = loadQueue(file);
+  base.authors = base.authors || [];
+  const byQid = new Map();
+  const byName = new Map();
+  const nameKey = nameKeyOf;
+  const blockedNames = new Set();
+  const blockedQids = new Set();
+  const invalidations = ((removals && removals.invalidations) || []).concat(((removals && removals.ecartes) || []).filter(entry => entry && entry.invalidation));
+  for (const entry of invalidations) {
+    const name = nameKey({ fullName: entry && (entry.nom || entry.auteur || (entry.fiche && (entry.fiche.fullName || [entry.fiche.first, entry.fiche.last].filter(Boolean).join(' ')))) });
+    if (name) blockedNames.add(name);
+    const qid = entry && (entry.wikidataId || entry.qid || (entry.fiche && entry.fiche.wikidataId));
+    if (qid) blockedQids.add(String(qid).toUpperCase());
+  }
+  let blocked = 0;
+  for (const author of base.authors) {
+    if (author.wikidataId) byQid.set(String(author.wikidataId).toUpperCase(), author);
+    const key = nameKey(author);
+    if (key && !byName.has(key)) byName.set(key, author);
+  }
+  let integrated = 0;
+  for (const entry of entries) {
+    if (!isCertifiedQueueEntry(entry)) continue;
+    const candidate = JSON.parse(JSON.stringify(entry));
+    for (const field of ['state', 'certifiedAt', 'integratedAt', 'lastError', 'origin', 'researchEvidence', 'researchAuthorLabel']) delete candidate[field];
+    const qid = candidate.wikidataId ? String(candidate.wikidataId).toUpperCase() : '';
+    const name = nameKey(candidate);
+    if ((qid && blockedQids.has(qid)) || (name && blockedNames.has(name))) {
+      entry.state = 'ecarte';
+      entry.lastError = 'Invalidation manuelle conservée : réintégration bloquée.';
+      blocked++;
+      continue;
+    }
+    const nameMatch = name && byName.get(name);
+    const existing = qid
+      ? byQid.get(qid) || (nameMatch && (!nameMatch.wikidataId || nameMatch.wikidataId === candidate.wikidataId) ? nameMatch : null)
+      : nameMatch;
+    if (existing) {
+      const protectedCert = Object.fromEntries(Object.entries(existing.workCert || {}).filter(([, value]) => value === 'fiable' || value === 'admin'));
+      const merged = Object.assign({}, existing, candidate);
+      merged.id = existing.id;
+      merged.status = existing.status;
+      merged.addedBy = existing.addedBy;
+      merged.owned = Array.from(new Set((existing.owned || []).concat(candidate.owned || [])));
+      merged.manualWorks = Array.from(new Set((existing.manualWorks || []).concat(candidate.manualWorks || [])));
+      merged.workCert = Object.assign({}, candidate.workCert || {}, protectedCert);
+      if (existing.addedBy === 'admin' || /^u\d+/.test(String(existing.addedBy || ''))) merged.authorCert = existing.authorCert || candidate.authorCert;
+      Object.assign(existing, merged);
+    } else {
+      base.authors.push(candidate);
+      if (candidate.wikidataId) byQid.set(qid, candidate);
+      if (name) byName.set(name, candidate);
+    }
+    if (markIntegrated !== false) {
+      entry.state = 'integre';
+      entry.integratedAt = new Date().toISOString();
+      delete entry.researchEvidence;
+      delete entry.researchAuthorLabel;
+    }
+    integrated++;
+  }
+  if (markIntegrated !== false || blocked) saveQueue(file, entries);
+  return integrated;
+}
+
+function finalizeIntegration(filePath) {
+  const file = filePath || DEFAULT_QUEUE_FILE;
+  const entries = loadQueue(file);
+  let finalized = 0;
+  for (const entry of entries) {
+    if (!isCertifiedQueueEntry(entry)) continue;
+    entry.state = 'integre';
+    entry.integratedAt = new Date().toISOString();
+    delete entry.researchEvidence;
+    delete entry.researchAuthorLabel;
+    finalized++;
+  }
+  saveQueue(file, entries);
+  return finalized;
+}
+
+module.exports = {
+  DEFAULT_QUEUE_FILE,
+  keyOf,
+  nameKeyOf,
+  loadQueue,
+  saveQueue,
+  queueStats,
+  hasReliableCertification,
+  certificationState,
+  isCertifiedQueueEntry,
+  runParallelResearch,
+  integrateCertified,
+  finalizeIntegration
+};
