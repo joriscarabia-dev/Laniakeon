@@ -1,5 +1,11 @@
 # Notes de patch — Certificateur
 
+## V65 — 2026-12-22 13:40 UTC
+- Audit de performance : le vrai ralentisseur était la liste des œuvres Wikidata de chaque auteur, re-téléchargée à chaque passage (reprises comprises) — c'est elle qui provoquait les « trop de requêtes, nouvelle tentative dans 60 s » et endormait un worker entier. La liste est maintenant mise en cache 30 jours (1 requête par auteur au premier passage, zéro ensuite) : les reprises de 200 fiches ne redemandent plus leurs œuvres Wikidata.
+- Ollama : lots de 80 titres au lieu de 40 — moitié moins d'allers-retours pour les auteurs à beaucoup d'œuvres indécises.
+- OpenLibrary : rythme passé de 1,1 s à 0,8 s par requête (reste sous les limites du service ; repli automatique en cas de 429).
+- Sur le parallélisme : le passage traite déjà plusieurs auteurs en parallèle et chaque site (Wikidata, BnF, OpenLibrary) a son propre rythme global — pendant qu'un auteur attend OpenLibrary, les autres consultent BnF. Réglage « Requêtes en parallèle » jusqu'à 5 dans l'interface.
+
 ## V64 — 2026-12-22 00:10 UTC
 - Certification par les descriptions Wikidata des œuvres (« recueil de poèmes de… », « pièce de théâtre de… », « roman de… ») : les entités déjà téléchargées sont maintenant lues, sans requête supplémentaire. Beaucoup d'œuvres « à vérifier » deviennent certifiées, et les descriptions « roman/biographie/essai » alimentent le retrait sur double signal. Le théâtre issu des descriptions est conservé (jamais retiré).
 - Avertissement en début de passage quand le LLM local (Ollama) est désactivé : des œuvres resteront « à vérifier » — cochez « Utiliser le LLM local (Ollama) » dans les réglages (sur un nouveau PC, la case est décochée).
