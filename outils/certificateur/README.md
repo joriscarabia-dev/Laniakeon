@@ -43,9 +43,10 @@ node outils/certificateur\interface.js
 Fenêtre autonome sur http://localhost:8477 (serveur local uniquement, rien n'est exposé sur le réseau).
 L'écran principal propose deux actions distinctes :
 
-- **Rechercher** interroge Internet pour les auteurs de poésie française du XXe siècle et leurs œuvres,
-  puis lance en parallèle une certification rapide. Les candidats sont enregistrés dans
-  `~/.laniakeon/attente.json`, sans publication de la base ;
+- **Rechercher** explore en continu les auteurs de poésie française du XXe siècle et leurs œuvres,
+  année de naissance après année de naissance, puis lance en parallèle une certification rapide.
+  Les candidats sont enregistrés dans `~/.laniakeon/attente.json`, sans publication de la base.
+  **Arrêter** interrompt la découverte, sauvegarde la file et laisse les certifications en cours se terminer ;
 - **Mettre à jour** intègre les candidats certifiés de cette file et publie la base après confirmation
   et présence du jeton GitHub. Les candidats encore en attente ne sont pas intégrés.
 
@@ -73,11 +74,16 @@ node outils/certificateur/certificateur.js --download --push
 
 L'APK téléchargera la base à jour au prochain démarrage (bouton « Mettre à jour la base »).
 
-**Recherche et certification en parallèle, sans publication :**
+**Recherche continue et certification en parallèle, sans publication :**
 
 ```
 node outils/certificateur/certificateur.js --download --recherche
 ```
+
+La recherche avance avec un pointeur d’année persistant et recommence un cycle complet après une
+pause, sans re-traiter les QID ou les noms déjà connus. `Ctrl+C` (ou **Arrêter** dans l’interface) arrête
+proprement la découverte. Pour un essai borné en ligne de commande, `--decouvrir-annees N`
+limite le nombre d’années explorées.
 
 **Intégration des candidats certifiés et publication :**
 
@@ -111,7 +117,8 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--in <fichier>` | lit un fichier local à la place |
 | `--out <fichier>` | écrit la base certifiée dans un fichier |
 | `--push` | publie la base certifiée sur `main` (nécessite `GH_TOKEN`) |
-| `--recherche` | recherche les auteurs et œuvres puis certifie en parallèle dans la file locale, sans publier |
+| `--recherche` | recherche continue les auteurs et œuvres puis certifie en parallèle dans la file locale, sans publier ; `Ctrl+C` arrête proprement |
+| `--decouvrir-annees N` | avec `--recherche`, borne l’exploration à N années au lieu de continuer jusqu’à l’arrêt |
 | `--integrer-attente` | intègre les candidats certifiés de la file locale ; avec `--push`, publie la base |
 | `--workers N` | auteurs et lots Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
 | `--source-workers N` | œuvres traitées en parallèle pour un auteur (défaut 3, maximum 4) |

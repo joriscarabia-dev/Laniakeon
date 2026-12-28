@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
 const { quickAuthorDecision, normKey } = require('./controleur');
-const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows } = require('./certificateur');
+const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth } = require('./certificateur');
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-pipeline-'));
@@ -53,6 +53,121 @@ async function main() {
   } finally {
     releaseDiscovery();
     fs.rmSync(directory, { recursive: true, force: true });
+  }
+
+  const discoveryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-discovery-'));
+  try {
+    let discoveryQuery = '';
+    const discovered = await decPoetsFrenchTwentieth(1880, {
+      apiJSON: async url => {
+        discoveryQuery = decodeURIComponent(url);
+        return { results: { bindings: [] } };
+      }
+    });
+    assert.deepStrictEqual(discovered, []);
+    assert.ok(discoveryQuery.includes('FILTER(YEAR(?birth) = 1880)'), 'la recherche continue doit cibler une année');
+    assert.ok(!discoveryQuery.includes('YEAR(?birth) >='), 'la requête annuelle ne doit pas utiliser le filtre large');
+
+    const base = { authors: [] };
+    const rows = [
+      { qid: 'Q1001', label: 'Poète Continu Un', birth: '1830', death: '1950' },
+      { qid: 'Q1002', label: 'Poète Continu Deux', birth: '1831', death: '1951' }
+    ];
+    let sourceCalls = 0;
+    let bulkCalls = 0;
+    const options = {
+      recherche: true,
+      decouvrirAnnees: 2,
+      decouvrirAnnee: 1830,
+      pointerFile: path.join(discoveryDir, 'pointeur.json'),
+      removals: { ecartes: [], invalidations: [] },
+      discoveryPistes: [{
+        key: 'continuousTest', unique: true,
+        sources: [{
+          fn: async () => { sourceCalls++; return rows; },
+          source: year => 'Test Wikidata ' + year
+        }]
+      }],
+      workers: 1,
+      discoveryGap: 0,
+      wikidataAuthorsWorksBulk: async qids => {
+        bulkCalls++;
+        return new Map(qids.map(qid => [qid, [{ title: 'Poèmes ' + qid, verdict: 'poetic' }]]));
+      }
+    };
+    assert.strictEqual(await decouvrirAuteurs(base, options), 2);
+    assert.strictEqual(base.authors.length, 2);
+    assert.strictEqual(sourceCalls, 2, 'la discovery bornée doit avancer sur deux années');
+    assert.strictEqual(bulkCalls, 1, 'les QID déjà vus ne doivent pas être retéléchargés');
+    assert.strictEqual(await decouvrirAuteurs(base, options), 0);
+    assert.strictEqual(base.authors.length, 2, 'un nouveau passage ne doit pas dupliquer les auteurs');
+    assert.strictEqual(bulkCalls, 1, 'les auteurs de la base sont exclus avant la récupération des œuvres');
+
+    const invalidatedBase = { authors: [] };
+    const invalidatedOptions = Object.assign({}, options, {
+      decouvrirAnnees: 1,
+      pointerFile: path.join(discoveryDir, 'pointeur-invalidations.json'),
+      removals: { ecartes: [], invalidations: [{ nom: 'Nom différent', wikidataId: 'Q1001' }] }
+    });
+    assert.strictEqual(await decouvrirAuteurs(invalidatedBase, invalidatedOptions), 1);
+    assert.deepStrictEqual(invalidatedBase.authors.map(author => author.wikidataId), ['Q1002'], 'une invalidation bloque aussi le QID sous un autre libellé');
+
+    const controller = new AbortController();
+    let continuousCalls = 0;
+    const continuousOptions = Object.assign({}, options, {
+      decouvrirAnnees: undefined,
+      signal: controller.signal,
+      discoveryPistes: [{
+        key: 'continuousTest', unique: true,
+        sources: [{
+          fn: async () => {
+            continuousCalls++;
+            if (continuousCalls === 2) controller.abort();
+            return [];
+          },
+          source: year => 'Test Wikidata ' + year
+        }]
+      }]
+    });
+    assert.strictEqual(await decouvrirAuteurs({ authors: [] }, continuousOptions), 0);
+    assert.strictEqual(continuousCalls, 2, 'l’arrêt doit interrompre la boucle continue');
+  } finally {
+    fs.rmSync(discoveryDir, { recursive: true, force: true });
+  }
+
+  const stopDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-stop-'));
+  try {
+    const controller = new AbortController();
+    const stopFile = path.join(stopDir, 'attente.json');
+    let markCertificationStarted;
+    let releaseCertification;
+    const certificationStarted = new Promise(resolve => { markCertificationStarted = resolve; });
+    const certificationGate = new Promise(resolve => { releaseCertification = resolve; });
+    const first = { id: 'first', fullName: 'Premier', wikidataId: 'Q2001', works: ['Poèmes'], status: 'library' };
+    const second = { id: 'second', fullName: 'Second', wikidataId: 'Q2002', works: ['Poèmes'], status: 'library' };
+    const running = runParallelResearch({ authors: [] }, { workers: 1, attenteFile: stopFile, signal: controller.signal }, {
+      discover: async (base, opts) => {
+        await opts.onCandidate(first, true);
+        await certificationStarted;
+        await opts.onCandidate(second, true);
+        controller.abort();
+        releaseCertification();
+      },
+      certify: async author => {
+        markCertificationStarted();
+        await certificationGate;
+        author.authorCert = { status: 'certifie' };
+        author.workCert = { [normKey(author.works[0])]: 'wd' };
+        return author;
+      }
+    });
+    const result = await running;
+    assert.strictEqual(result.certified.length, 1, 'la certification active doit se terminer après l’arrêt');
+    const stoppedEntries = JSON.parse(fs.readFileSync(stopFile, 'utf8')).authors;
+    assert.strictEqual(stoppedEntries.find(author => author.id === 'first').state, 'certifie');
+    assert.strictEqual(stoppedEntries.find(author => author.id === 'second').state, 'attente', 'les candidats non commencés restent en file');
+  } finally {
+    fs.rmSync(stopDir, { recursive: true, force: true });
   }
 
   const searchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-search-'));
