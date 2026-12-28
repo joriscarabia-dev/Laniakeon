@@ -98,10 +98,10 @@ async function main() {
     assert.strictEqual(await decouvrirAuteurs(base, options), 2);
     assert.strictEqual(base.authors.length, 2);
     assert.strictEqual(sourceCalls, 2, 'la discovery bornée doit avancer sur deux années');
-    assert.strictEqual(bulkCalls, 1, 'les QID déjà vus ne doivent pas être retéléchargés');
+    assert.strictEqual(bulkCalls, 2, 'les deux lots initiaux doivent être récupérés une seule fois');
     assert.strictEqual(await decouvrirAuteurs(base, options), 0);
     assert.strictEqual(base.authors.length, 2, 'un nouveau passage ne doit pas dupliquer les auteurs');
-    assert.strictEqual(bulkCalls, 1, 'les auteurs de la base sont exclus avant la récupération des œuvres');
+    assert.strictEqual(bulkCalls, 2, 'les auteurs de la base sont exclus avant la récupération des œuvres');
 
     const invalidatedBase = { authors: [] };
     const invalidatedOptions = Object.assign({}, options, {
@@ -111,6 +111,57 @@ async function main() {
     });
     assert.strictEqual(await decouvrirAuteurs(invalidatedBase, invalidatedOptions), 1);
     assert.deepStrictEqual(invalidatedBase.authors.map(author => author.wikidataId), ['Q1002'], 'une invalidation bloque aussi le QID sous un autre libellé');
+
+    const streamRows = [
+      { qid: 'Q3001', label: 'Premier Flux', birth: '1840', death: '1950' },
+      { qid: 'Q3002', label: 'Second Flux', birth: '1841', death: '1951' },
+      { qid: 'Q3003', label: 'Troisième Flux', birth: '1842', death: '1952' }
+    ];
+    let releaseSlowBatch;
+    let slowReleased = false;
+    const slowBatch = new Promise(resolve => {
+      releaseSlowBatch = () => { slowReleased = true; resolve(); };
+    });
+    let markFirstCertification;
+    const firstCertification = new Promise(resolve => { markFirstCertification = resolve; });
+    const streamed = [];
+    const streamRun = runParallelResearch({ authors: [] }, Object.assign({}, options, {
+      attenteFile: path.join(discoveryDir, 'attente-stream.json'),
+      decouvrirAnnees: 1,
+      decouvrirAnnee: 1850,
+      pointerFile: path.join(discoveryDir, 'pointeur-stream.json'),
+      discoveryPistes: [{
+        key: 'streamTest', unique: true,
+        sources: [{ fn: async () => streamRows, source: () => 'Test flux Wikidata' }]
+      }],
+      bulkSize: 2,
+      workers: 1,
+      sourceWorkers: 2,
+      wikidataAuthorsWorksBulk: async qids => {
+        if (qids.length === 1 && qids[0] === 'Q3001') {
+          return new Map([['Q3001', [{ title: 'Poème initial', verdict: 'poetic' }]]]);
+        }
+        await slowBatch;
+        return new Map(qids.map(qid => [qid, [{ title: 'Poème ' + qid, verdict: 'poetic' }]]));
+      }
+    }), {
+      discover: (base, opts) => decouvrirAuteurs(base, opts),
+      certify: async author => {
+        streamed.push(author.wikidataId);
+        author.authorCert = { status: 'certifie' };
+        author.workCert = { [normKey(author.works[0])]: 'wd' };
+        if (author.wikidataId === 'Q3001') markFirstCertification();
+        return author;
+      }
+    });
+    const fallbackTimer = setTimeout(() => releaseSlowBatch(), 250);
+    await firstCertification;
+    assert.strictEqual(slowReleased, false, 'la première certification ne doit pas attendre les autres lots');
+    clearTimeout(fallbackTimer);
+    releaseSlowBatch();
+    const streamResult = await streamRun;
+    assert.strictEqual(streamResult.certified.length, 3);
+    assert.deepStrictEqual(streamed.slice().sort(), ['Q3001', 'Q3002', 'Q3003']);
 
     const controller = new AbortController();
     let continuousCalls = 0;

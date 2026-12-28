@@ -81,7 +81,9 @@ node outils/certificateur/certificateur.js --download --recherche
 ```
 
 La recherche avance avec un pointeur d’année persistant et recommence un cycle complet après une
-pause, sans re-traiter les QID ou les noms déjà connus. `Ctrl+C` (ou **Arrêter** dans l’interface) arrête
+pause, sans re-traiter les QID ou les noms déjà connus. Le premier auteur est transmis immédiatement
+à la certification ; les suivants circulent par lots bornés en parallèle, sans attendre la fin de l’année.
+`Ctrl+C` (ou **Arrêter** dans l’interface) arrête
 proprement la découverte. Pour un essai borné en ligne de commande, `--decouvrir-annees N`
 limite le nombre d’années explorées.
 
