@@ -41,15 +41,21 @@ node outils/certificateur\interface.js
 ```
 
 Fenêtre autonome sur http://localhost:8477 (serveur local uniquement, rien n'est exposé sur le réseau).
-L'écran principal ne contient que la recherche de nouveaux auteurs et œuvres, avec la case
-**Continuer automatiquement** à côté. La base est publiée à la fin du passage ; le jeton GitHub,
-Ollama et l'état du passage sont regroupés dans **Paramètres**. Les deux compteurs de la base
-indiquent le nombre d'auteurs et le nombre d'œuvres poétiques certifiées.
+L'écran principal propose deux actions distinctes :
+
+- **Rechercher** interroge Internet pour les auteurs de poésie française du XXe siècle et leurs œuvres,
+  puis lance en parallèle une certification rapide. Les candidats sont enregistrés dans
+  `~/.laniakeon/attente.json`, sans publication de la base ;
+- **Mettre à jour** intègre les candidats certifiés de cette file et publie la base après confirmation
+  et présence du jeton GitHub. Les candidats encore en attente ne sont pas intégrés.
+
+Ollama, le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
+d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale.
 
 L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider un auteur en répondant
 à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction
 empêchera sa répétition. Le journal complet reste disponible avec les décisions et leurs sources.
-Le journal se termine par **« ✅ PASSAGE TERMINÉ »** lorsque le passage est fini.
+Il indique explicitement la fin de la recherche, de la certification ou de la mise à jour.
 
 ### En ligne de commande
 
@@ -66,6 +72,18 @@ node outils/certificateur/certificateur.js --download --push
 ```
 
 L'APK téléchargera la base à jour au prochain démarrage (bouton « Mettre à jour la base »).
+
+**Recherche et certification en parallèle, sans publication :**
+
+```
+node outils/certificateur/certificateur.js --download --recherche
+```
+
+**Intégration des candidats certifiés et publication :**
+
+```
+node outils/certificateur/certificateur.js --download --integrer-attente --push
+```
 
 **Avec le LLM local (si Ollama est installé et un modèle téléchargé) :**
 
@@ -93,7 +111,8 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--in <fichier>` | lit un fichier local à la place |
 | `--out <fichier>` | écrit la base certifiée dans un fichier |
 | `--push` | publie la base certifiée sur `main` (nécessite `GH_TOKEN`) |
-| `--continu` | mode autonome : enchaîne les passages tout seul (avec `--push`) jusqu'à traiter toute la base, puis annonce « BASE ENTIÈREMENT TRAITÉE » |
+| `--recherche` | recherche les auteurs et œuvres puis certifie en parallèle dans la file locale, sans publier |
+| `--integrer-attente` | intègre les candidats certifiés de la file locale ; avec `--push`, publie la base |
 | `--workers N` | requêtes Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
 | `--limit N` | traiter les **N prochains auteurs pas encore traités** (les déjà traités sont sautés — mettez toujours le même chiffre, par ex. 10, la base avance à chaque passage) |
 | `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
@@ -107,8 +126,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 
 ## Reprise : réparer les écartements à tort (optionnel, jamais automatique)
 
-Le passage normal et le mode continu **n'appellent jamais** la reprise : elle ne tourne que si
-vous la lancez explicitement :
+Le passage normal **n'appelle jamais** la reprise : elle ne tourne que si vous la lancez explicitement :
 
 ```bash
 node outils/certificateur/certificateur.js --reprise --push
@@ -330,6 +348,7 @@ les invalidations sans analyse restent marquées `a-analyser`.
 ```
 node outils/certificateur/test.js
 node outils/certificateur/test-controleur.js
+node outils/certificateur/test-pipeline.js
 ```
 
 ## Durées indicatives
@@ -338,24 +357,24 @@ node outils/certificateur/test-controleur.js
 mais restez sous 6 pour ne pas être bridé par l'API Wikidata. L'outil peut être relancé :
 les œuvres déjà certifiées sont simplement confirmées.
 
-## Découverte de nouveaux auteurs (ordinateur)
+## Recherche, file d'attente et certification rapide
 
-Le bouton **Rechercher et mettre à jour** (ou `--decouvrir` en CLI) lance avant le
-passage la même recherche que l'onglet Découvrir de l'application : les 6 pistes
-Wikidata (nés avec article FR, langue française, nationalité française, langue
-arabe, francophonie élargie, poétesses, Afrique & Caraïbes), année par année de
-1830 à 2005.
+Le bouton **Rechercher** (ou `--recherche` en CLI) lance deux mécanismes en parallèle :
 
-- Chaque nouveau poète est ajouté **avec ses œuvres Wikidata** (dédupliquées),
-  puis bio, drapeaux et certification suivent dans le même passage.
-- Sont ignorés : auteurs déjà connus (Wikidata ou nom normalisé) et noms
-  présents au journal des écartés.
-- La recherche avance de **1 à 3 ans par passage** (par défaut 3) et reprend où
-  elle s'est arrêtée : le pointeur est conservé dans
-  `decouverte-pointeur.json`, à côté du certificateur.
-- Options : `--decouvrir-annees N` (années balayées par passage),
-  `--decouvrir-annee A` (reprendre à une année précise).
+- une requête Wikidata consolidée pour les auteurs de poésie française actifs au XXe siècle,
+  avec récupération parallèle de leurs œuvres ;
+- un worker de certification qui consomme immédiatement les candidats, sans attendre la fin de la recherche.
 
-```
-node certificateur.js --download --decouvrir --push
-```
+Les candidats sont stockés dans `~/.laniakeon/attente.json` avec les états `attente`,
+`certification`, `certifie`, `ecarte` ou `integre`. **Rechercher ne publie rien.** Le bouton
+**Mettre à jour** (ou `--integrer-attente --push`) intègre uniquement les candidats certifiés
+par une source fiable (`bnf`, `wd`, `ol`, `gb`, `fiable` ou `admin`), préserve les œuvres
+possédées, manuelles et les certifications `fiable`/`admin`, puis publie. Un verdict LLM seul
+ne suffit pas. Les invalidations manuelles bloquent aussi la réintégration depuis la file.
+
+La certification rapide utilise les indices déjà récupérés sans relancer les recherches web ou
+Ollama pour chaque candidat. Une œuvre poétique sourcée suffit à certifier son auteur. Un profil
+de poète confirmé par une ancre officielle peut être marqué `poete`, mais reste en attente tant
+qu’aucune œuvre n’est prouvée ; il ne certifie pas automatiquement toutes ses œuvres. Chaque
+œuvre doit avoir sa propre preuve ; un auteur poète peut donc avoir aussi des œuvres non
+poétiques sans être invalidé pour autant.

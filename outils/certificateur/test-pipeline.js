@@ -1,0 +1,162 @@
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
+const { quickAuthorDecision, normKey } = require('./controleur');
+const { certifyAuthor, parseArgs, runRecherche, runIntegration, isTwentiethCentury } = require('./certificateur');
+
+async function main() {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-pipeline-'));
+  const file = path.join(directory, 'attente.json');
+  const events = [];
+  let releaseDiscovery;
+  const discoveryGate = new Promise(resolve => { releaseDiscovery = resolve; });
+  const initial = { id: 'base1', fullName: 'Existant', status: 'library', works: ['Recueil'], workCert: {} };
+  const candidate = {
+    id: 'new1', fullName: 'Nouveau', wikidataId: 'Q2', status: 'library', works: ['Poèmes'],
+    researchEvidence: [{ title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' }]
+  };
+  try {
+    const running = runParallelResearch({ authors: [initial] }, { workers: 2, attenteFile: file }, {
+      initial: [initial],
+      discover: async (base, opts) => {
+        events.push('discover-start');
+        await discoveryGate;
+        await opts.onCandidate(candidate);
+        events.push('discover-end');
+      },
+      certify: async author => {
+        events.push('certify:' + author.fullName);
+        author.authorCert = { status: 'certifie', src: 'test' };
+        author.workCert = { [normKey(author.works[0])]: 'wd' };
+        return author;
+      }
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(events.includes('discover-start'));
+    assert.ok(events.includes('certify:Existant'));
+    releaseDiscovery();
+    const result = await running;
+    assert.strictEqual(result.certified.length, 2);
+    assert.ok(events.includes('certify:Nouveau'));
+    assert.strictEqual(queueStats(file).certifiesAttente, 2);
+
+    const base = { authors: [initial] };
+    assert.strictEqual(integrateCertified(base, file, false), 2);
+    assert.strictEqual(queueStats(file).certifiesAttente, 2);
+    finalizeIntegration(file);
+    assert.strictEqual(queueStats(file).certifiesAttente, 0);
+  } finally {
+    releaseDiscovery();
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+
+  const searchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-search-'));
+  try {
+    const baseFile = path.join(searchDir, 'base.json');
+    const queueFile = path.join(searchDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [{
+      id: 'search1', fullName: 'Recherche Locale', wikidataId: 'Qsearch', status: 'library', works: ['Poemes'],
+      researchEvidence: [{ title: 'Poemes', verdict: 'poetic', src: 'Wikidata' }]
+    }] }));
+    await runRecherche({ in: baseFile, decouvrir: false, attenteFile: queueFile, workers: 1 });
+    const queued = JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors[0];
+    assert.strictEqual(queued.state, 'certifie');
+    assert.strictEqual(queued.workCert.poemes, 'wd');
+    assert.strictEqual(queued.authorCert.status, 'certifie');
+  } finally {
+    fs.rmSync(searchDir, { recursive: true, force: true });
+  }
+
+  const waitingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-waiting-'));
+  try {
+    const waitingFile = path.join(waitingDir, 'attente.json');
+    const poet = { id: 'poet', fullName: 'Poète seul', wikidataId: 'Qpoet', status: 'library', works: ['Inconnu'], workCert: {} };
+    await runParallelResearch({ authors: [poet] }, { workers: 1, attenteFile: waitingFile }, {
+      initial: [poet],
+      certify: async author => {
+        author.authorCert = { status: 'poete', src: 'biographie' };
+        return author;
+      }
+    });
+    assert.strictEqual(queueStats(waitingFile).enAttente, 1);
+    assert.strictEqual(queueStats(waitingFile).certifiesAttente, 0);
+    assert.strictEqual(integrateCertified({ authors: [] }, waitingFile, false), 0);
+
+    const fastPoet = {
+      id: 'fast-poet', fullName: 'Poète rapide', wikidataId: 'Qfastpoet', status: 'library', works: ['Inconnu'],
+      poetProfile: true, researchEvidence: []
+    };
+    const fastPoetResult = await certifyAuthor(fastPoet, { quickOnly: true });
+    assert.strictEqual(fastPoetResult.authorDecision.status, 'poete');
+    assert.deepStrictEqual(fastPoetResult.cert, {});
+  } finally {
+    fs.rmSync(waitingDir, { recursive: true, force: true });
+  }
+
+  const integrationDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-integration-'));
+  try {
+    const queueFile = path.join(integrationDir, 'attente.json');
+    const baseFile = path.join(integrationDir, 'base.json');
+    const outputFile = path.join(integrationDir, 'base-out.json');
+    saveQueue(queueFile, [
+      { id: 'certified', fullName: 'Certifié', wikidataId: 'Q10', status: 'library', works: ['Poèmes'], workCert: { poemes: 'wd' }, authorCert: { status: 'certifie' }, state: 'certifie' },
+      { id: 'llm-only', fullName: 'LLM seul', status: 'library', works: ['Poèmes'], workCert: { poemes: 'llm' }, authorCert: { status: 'certifie' }, state: 'certifie' },
+      { id: 'waiting', fullName: 'En attente', status: 'library', works: ['Inconnu'], state: 'attente' }
+    ]);
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    await runIntegration({ in: baseFile, out: outputFile, attenteFile: queueFile });
+    const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    assert.strictEqual(output.authors.length, 1);
+    assert.strictEqual(output.authors[0].fullName, 'Certifié');
+    assert.strictEqual(output.authors[0].researchEvidence, undefined);
+    assert.ok(!output.authors.some(author => author.fullName === 'LLM seul'));
+    const states = JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors.map(author => author.state);
+    assert.ok(states.includes('integre'));
+    assert.ok(states.includes('attente'));
+
+    const blockedFile = path.join(integrationDir, 'blocked.json');
+    saveQueue(blockedFile, [
+      { id: 'blocked', fullName: 'Invalidé', wikidataId: 'Qblocked', status: 'library', works: ['Poèmes'], workCert: { poemes: 'wd' }, authorCert: { status: 'certifie' }, state: 'certifie' }
+    ]);
+    const blockedBase = { authors: [] };
+    assert.strictEqual(integrateCertified(blockedBase, blockedFile, false, { invalidations: [{ nom: 'Invalidé' }] }), 0);
+    assert.strictEqual(blockedBase.authors.length, 0);
+    assert.strictEqual(JSON.parse(fs.readFileSync(blockedFile, 'utf8')).authors[0].state, 'ecarte');
+  } finally {
+    fs.rmSync(integrationDir, { recursive: true, force: true });
+  }
+
+  assert.strictEqual(isTwentiethCentury({ birth: '1880', death: '1950' }), true);
+  assert.strictEqual(isTwentiethCentury({ birth: '1880', death: '1900' }), false);
+  assert.strictEqual(isTwentiethCentury({ birth: '2001' }), false);
+  assert.strictEqual(isTwentiethCentury({}), true);
+  assert.strictEqual(quickAuthorDecision({ wikidataId: 'Q1', researchEvidence: [{ title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' }] }).status, 'certifie');
+  assert.strictEqual(quickAuthorDecision({ wikidataId: 'Q1', poetProfile: true }).status, 'poete');
+  assert.strictEqual(quickAuthorDecision({ poetProfile: true }), null);
+  assert.strictEqual(quickAuthorDecision({ wikidataId: 'Q1', description: 'compositeur', poetProfile: true }), null);
+
+  const fastAuthor = {
+    id: 'fast', fullName: 'Rapide', wikidataId: 'Qfast', status: 'library', works: ['Poèmes', 'Roman'],
+    researchEvidence: [
+      { title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' },
+      { title: 'Roman', verdict: 'prose', src: 'Wikidata' }
+    ]
+  };
+  const fastResult = await certifyAuthor(fastAuthor, {});
+  assert.strictEqual(fastResult.cert[normKey('Poèmes')], 'wd');
+  assert.strictEqual(fastResult.cert[normKey('Roman')], undefined);
+  assert.strictEqual(parseArgs(['node', 'x', '--recherche']).decouvrir, true);
+  assert.strictEqual(parseArgs(['node', 'x', '--integrer-attente']).integrerAttente, true);
+  let quickAfterConflict = false;
+  await certifyAuthor({
+    fullName: 'Lilach Lachman', wikidataId: 'Q1', works: [], researchAuthorLabel: 'John Keats',
+    researchEvidence: [{ title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' }]
+  }, { onQuickDecision: () => { quickAfterConflict = true; } });
+  assert.strictEqual(quickAfterConflict, false);
+  console.log('Tests du pipeline et de la certification rapide : OK');
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

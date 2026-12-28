@@ -50,7 +50,7 @@ module.exports = `<!doctype html>
   <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <div>
       <h1>Certificateur de la base poétique</h1>
-      <div class="sub">Poètes et œuvres poétiques du XXe siècle — recherche, double contrôle et invalidation traçable. Serveur local uniquement.</div>
+      <div class="sub">Poésie française du XXe siècle — recherche, certification rapide et invalidation traçable. Serveur local uniquement.</div>
     </div>
     <div style="flex:0 0 auto;text-align:right;font-size:13px;color:var(--mut)">
       <span id="maj" class="badge" style="display:none"></span>
@@ -66,14 +66,15 @@ module.exports = `<!doctype html>
 
   <div id="tab-main">
     <div class="card">
-      <h2>Rechercher de nouveaux auteurs et œuvres</h2>
-      <p class="muted">La recherche Wikidata est suivie d’un second contrôle avec des sources fiables. Les auteurs non poétiques sont filtrés avant leur intégration ; Ollama ne certifie jamais seul.</p>
+      <h2>Rechercher et certifier</h2>
+      <p class="muted">Rechercher trouve des auteurs de poésie française du XXe siècle et leurs œuvres sur Internet, puis les enregistre dans une file locale. La certification rapide valide ces choix en parallèle. Mettre à jour intègre les candidats certifiés et publie la base.</p>
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px">
-        <button id="go">Rechercher et mettre à jour</button>
-        <label class="inline" style="margin:0"><input type="checkbox" id="continu"> Continuer automatiquement</label>
+        <button id="go">Rechercher</button>
+        <button class="secondary" id="updateBase">Mettre à jour</button>
         <button id="stop" class="stop" style="display:none">Arrêter</button>
       </div>
-      <p class="muted" style="margin-bottom:0">La base sera publiée sur GitHub à la fin du passage. Ajoutez votre jeton dans Paramètres si nécessaire.</p>
+      <p class="muted" id="attente">File locale : chargement…</p>
+      <p class="muted" style="margin-bottom:0">Rechercher ne publie rien. Mettre à jour nécessite votre jeton dans Paramètres.</p>
       <div class="bar"><i id="barfill"></i></div>
       <div class="pct" id="pct"></div>
       <div class="stats">
@@ -357,6 +358,7 @@ async function refreshEtat() {
     if (d.error) return;
     $('e-auteurs').textContent = d.auteurs == null ? '—' : d.auteurs;
     $('e-oeuvres').textContent = d.oeuvresPoetiques == null ? '—' : d.oeuvresPoetiques;
+    $('attente').textContent = 'File locale : ' + (d.enAttente || 0) + ' en attente, ' + (d.certifiesAttente || 0) + ' certifié(s) à intégrer';
   } catch (e) {}
 }
 refreshEtat();
@@ -382,9 +384,10 @@ function render(s) {
   $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
   $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
   $('tokforget').style.display = s.token ? '' : 'none';
-  $('etat').textContent = s.running ? 'passage en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
+  $('etat').textContent = s.running ? 'traitement en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
   $('etat').className = 'badge ' + (s.running ? 'warn' : 'ok');
   $('go').disabled = s.running;
+  $('updateBase').disabled = s.running;
   $('stop').style.display = s.running ? '' : 'none';
   $('barfill').style.width = s.progress + '%';
   $('pct').textContent = s.total ? s.done + ' / ' + s.total + ' auteurs (' + s.progress + ' %)' : '';
@@ -410,13 +413,12 @@ function fallbackCopy(txt) {
 }
 const OPTKEY = 'certificateur_options';
 function saveOpts() {
-  try { localStorage.setItem(OPTKEY, JSON.stringify({ continu: $('continu').checked, ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value, model: $('model').value })); } catch (e) {}
+  try { localStorage.setItem(OPTKEY, JSON.stringify({ ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value, model: $('model').value })); } catch (e) {}
 }
 function loadOpts() {
   try {
     const o = JSON.parse(localStorage.getItem(OPTKEY) || 'null');
     if (o) {
-      $('continu').checked = !!o.continu;
       $('ollama').checked = !!o.ollama;
       $('ollamaUrl').value = o.ollamaUrl || 'http://localhost:11434';
       $('model').value = o.model || 'mistral-small';
@@ -425,14 +427,19 @@ function loadOpts() {
   $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
 }
 loadOpts();
-['continu', 'ollama', 'ollamaUrl', 'model'].forEach(id => $(id).addEventListener('change', saveOpts));
+['ollama', 'ollamaUrl', 'model'].forEach(id => $(id).addEventListener('change', saveOpts));
 $('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
 $('go').addEventListener('click', () => {
-  if (!cur || !cur.token) { alert('Ajoutez d’abord votre jeton GitHub dans Paramètres.'); showTab('params'); return; }
-  if (!confirm('Rechercher de nouveaux auteurs et œuvres, puis publier la base sur GitHub ?')) return;
   fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-    continu: $('continu').checked, ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value.trim() || 'http://localhost:11434', model: $('model').value.trim(), decouvrir: true, push: true
+    recherche: true, decouvrir: true, push: false,
+    ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value.trim() || 'http://localhost:11434', model: $('model').value.trim()
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
+});
+$('updateBase').addEventListener('click', () => {
+  if (!cur || !cur.token) { alert('Ajoutez d’abord votre jeton GitHub dans Paramètres.'); showTab('params'); return; }
+  if (!confirm('Intégrer les candidats certifiés de la file locale et publier la base sur GitHub ?')) return;
+  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ integrerAttente: true, push: true })})
+    .then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
 $('toksave').addEventListener('click', async () => {

@@ -1,3 +1,10 @@
+## V71 — 2026-12-28 19:44 UTC
+- Suppression du mode continu, de sa case dans l’interface et de l’option CLI `--continu` : un clic produit un traitement unique, sans boucle de passages.
+- Séparation de **Rechercher** et **Mettre à jour**. Rechercher alimente `~/.laniakeon/attente.json` sans publier ; Mettre à jour intègre les candidats certifiés et publie après confirmation.
+- La recherche Wikidata est consolidée pour la poésie française du XXe siècle et récupère les œuvres en parallèle. La certification rapide consomme la file pendant la recherche, avec réutilisation des indices et des QID déjà connus, sans relancer les recherches web ou Ollama pour chaque candidat.
+- Règles directionnelles : une œuvre poétique fiable suffit à certifier son auteur ; un profil de poète confirmé peut être marqué `poete`, mais reste en attente sans œuvre prouvée et ne certifie pas toutes ses œuvres. Chaque œuvre conserve sa propre preuve ; un verdict LLM seul n’est pas intégré.
+- Les invalidations manuelles bloquent la réintégration depuis la file et la découverte des auteurs invalidés.
+
 ## V70 — 2026-12-28 19:03 UTC
 - Interface simplifiée : l’écran principal ne propose plus que la recherche de nouveaux auteurs et œuvres, avec le mode continu à côté. Les réglages Ollama, le jeton GitHub et l’état du passage sont déplacés dans **Paramètres → Options / Jeton et état**.
 - Les compteurs de la base affichent maintenant le nombre d’auteurs et le nombre d’œuvres poétiques certifiées, au lieu des anciens indicateurs de passage.

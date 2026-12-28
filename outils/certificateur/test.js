@@ -136,9 +136,9 @@ T(poetProof({ works: [], description: 'poétesse et romancière' }, {}).status =
 T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'journaliste et écrivain français' }, {}).status === 'ecarte', 'statut persisté : écarté avec motif');
 T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'poète et romancier' }, {}).status === 'certifie', 'statut persisté : certifié');
 
-/* Mode continu */
-T(parseArgs(['node', 'x', '--continu']).continu === true, '--continu reconnu');
-T(parseArgs(['node', 'x']).continu === undefined, 'sans --continu : désactivé');
+/* Modes de recherche */
+T(parseArgs(['node', 'x', '--continu']).continu === undefined, 'ancien mode continu supprimé');
+T(parseArgs(['node', 'x', '--recherche']).recherche === true, '--recherche reconnu');
 
 /* BnF : plusieurs notices (recueil + mise en musique) — lecture de toutes, sujets 606 */
 const xmlSoirs = '<srw:records>' +

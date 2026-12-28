@@ -15,7 +15,8 @@
 const fs = require('fs');
 const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
-const { integrationDecision, secondControl, secondAuthor, analyzeInvalidation } = require('./controleur');
+const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation } = require('./controleur');
+const { runParallelResearch, integrateCertified, finalizeIntegration, keyOf } = require('./pipeline');
 
 /* ================= Règles de classification (portées de l'APK, identiques) ================= */
 
@@ -850,18 +851,43 @@ function applyCertification(a, wdWorks, llmMap, opts) {
 }
 
 async function certifyAuthor(a, opts) {
+  const hasResearchEvidence = Array.isArray(a.researchEvidence);
   /* Catalogue BnF lancé immédiatement, en parallèle de Wikidata et du LLM ;
    * il n'est attendu (et réclamé) que si des œuvres restent indécises. */
   let catP = null;
   const ensureCat = () => (catP || (catP = bnfAuthorCatalog(authorName(a)).catch(() => null)));
   let qid = a.wikidataId;
-  if (!qid && a.bnfArk) {
+  if (!hasResearchEvidence && !qid && a.bnfArk) {
     try { qid = await wikidataEntityByArkCached(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
   }
-  let wdWorks = qid ? await wikidataAuthorWorks(qid) : [];
+  let wdWorks = hasResearchEvidence ? a.researchEvidence : (qid ? await wikidataAuthorWorks(qid) : []);
+  if (hasResearchEvidence) wdWorks.autLabel = a.researchAuthorLabel || null;
+  let identityConflict = false;
   if (wdWorks.length && wdWorks.autLabel && wikidataIdentityConflict(wdWorks.autLabel, authorName(a))) {
+    identityConflict = true;
     process.stderr.write('  ' + authorName(a) + ' : \\u26a0 Wikidata : l\\u2019\\u00e9l\\u00e9ment ' + qid + ' correspond \\u00e0 \\u00ab ' + wdWorks.autLabel + ' \\u00bb \\u2014 \\u0153uvres ignor\\u00e9es (conflit d\\u2019identit\\u00e9 probable)\\n');
     wdWorks = [];
+  }
+  if (identityConflict && hasResearchEvidence) {
+    const r = applyCertification(a, [], null, opts);
+    r.authorDecision = { status: 'a-verifier', src: 'conflit d’identité Wikidata — certification suspendue' };
+    return r;
+  }
+  const quickDecision = identityConflict ? null : quickAuthorDecision(a);
+  if (quickDecision && opts.onQuickDecision) opts.onQuickDecision(a, quickDecision);
+  if (opts.quickOnly && (hasResearchEvidence || quickDecision)) {
+    const r = applyCertification(a, wdWorks, null, opts);
+    if (opts.secondControl !== false) {
+      const control = secondControl(a, r, wdWorks);
+      r.cert = control.cert;
+      r.flagged = (r.flagged || 0) + control.withdrawn;
+      r.secondControl = { withdrawn: control.withdrawn };
+      for (const item of control.notes) {
+        if (opts.detail) opts.detail.push({ id: a.id, auteur: authorName(a), oeuvre: item.oeuvre, action: item.action, source: item.source });
+      }
+    }
+    r.authorDecision = authorCertStatus(a, r.cert);
+    return r;
   }
   let llmMap = null;
   const ambigu = (a.works || []).filter(w => {
@@ -1600,6 +1626,49 @@ async function decPoetsFrenchNat(year) {
   return out;
 }
 
+async function decPoetsFrenchTwentieth() {
+  const query =
+    'SELECT ?item ?label ?birth ?death ?nat ?desc WHERE {' +
+    ' { SELECT DISTINCT ?item ?label ?birth ?death WHERE {' +
+    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
+    ' OPTIONAL { ?item wdt:P570 ?death . }' +
+    ' { ?item wdt:P27 wd:Q142 } UNION { ?item wdt:P19 ?pob . ?pob wdt:P17 wd:Q142 }' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
+    ' BIND(COALESCE(?lfr, ?len, ?item) AS ?label)' +
+    ' FILTER(YEAR(?birth) >= 1830 && YEAR(?birth) <= 2000)' +
+    ' FILTER(!BOUND(?death) || YEAR(?death) >= 1901)' +
+    ' FILTER(!STRSTARTS(STR(?label), "http"))' +
+    ' } LIMIT 500' +
+    ' }' +
+    ' OPTIONAL { ?item wdt:P27 ?nat . }' +
+    ' OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "fr") }' +
+    '} LIMIT 5000';
+  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const out = [];
+  const byQid = new Map();
+  for (const b of ((data.results && data.results.bindings) || [])) {
+    const qid = ((b.item && b.item.value) || '').split('/').pop();
+    const label = (b.label && b.label.value) || '';
+    if (!qid || !label || /^[Qq]\d+$/.test(label)) continue;
+    let row = byQid.get(qid);
+    if (!row) {
+      row = {
+        qid, label,
+        birth: b.birth ? rawYear(b.birth.value) : null,
+        death: b.death ? rawYear(b.death.value) : null,
+        natQid: b.nat ? ((b.nat.value || '').split('/').pop()) : null,
+        description: '', occupations: []
+      };
+      byQid.set(qid, row);
+      out.push(row);
+    }
+    if (!row.natQid && b.nat) row.natQid = (b.nat.value || '').split('/').pop();
+    if (!row.description && b.desc) row.description = b.desc.value;
+  }
+  return out;
+}
+
 async function decPoetsByLangYear(year, langQid, langCode) {
   const query =
     'SELECT ?item ?label WHERE {' +
@@ -1689,17 +1758,10 @@ const AFRIQUE_NATS = ['Q1041', 'Q912', 'Q1008', 'Q1006', 'Q1009', 'Q1019', 'Q790
 
 const DECOUVRIR_PISTES = [
   {
-    key: 'born',
-    sources: [
-      { fn: decPoetsBorn, source: y => 'Wikidata — poètes nés en ' + y },
-      { fn: decPoetsBornIntl, source: y => 'Wikidata — langue française, nés en ' + y }
-    ]
-  },
-  { key: 'frnat', sources: [{ fn: decPoetsFrenchNat, source: y => 'Wikidata — nationalité française, nés en ' + y }] },
-  { key: 'ar', sources: [{ fn: y => decPoetsByLangYear(y, 'Q13955', 'ar'), source: y => 'Wikidata — langue arabe, nés en ' + y }] },
-  { key: 'franco', sources: [{ fn: decPoetsFrancophonie, source: y => 'Wikidata — francophonie élargie, nés en ' + y }] },
-  { key: 'fem', sources: [{ fn: decPoetesses, source: y => 'Wikidata — poétesses, nées en ' + y }] },
-  { key: 'afrique', sources: [{ fn: y => decPoetsByNats(y, AFRIQUE_NATS), source: y => 'Wikidata — Afrique & Caraïbes francophones, nés en ' + y }] }
+    key: 'frenchXX',
+    unique: true,
+    sources: [{ fn: decPoetsFrenchTwentieth, source: () => 'Wikidata — poésie française du XXe siècle' }]
+  }
 ];
 
 function decPointeurPath() { return path.join(__dirname, 'decouverte-pointeur.json'); }
@@ -1731,7 +1793,16 @@ function dedupeWorksList(items) {
     }
     out.push({ title, year: (it && it.year) || null });
   }
-  return out.slice(0, 60);
+  return out.slice(0, 200);
+}
+
+function isTwentiethCentury(row) {
+  if (!row.birth) return true;
+  const birth = parseInt(row.birth, 10);
+  const death = parseInt(row.death, 10);
+  if (!birth || birth < 1830 || birth > 2000) return false;
+  if (death && death < birth) return false;
+  return !death || death >= 1901;
 }
 
 async function decouvrirAuteurs(base, opts) {
@@ -1741,40 +1812,47 @@ async function decouvrirAuteurs(base, opts) {
   const existingN = new Set((base.authors || []).map(a => normNameKey(a.fullName || authorName(a))).filter(Boolean));
   const rem = await ghDownloadRemovals(opts.repo);
   for (const e of (rem.ecartes || [])) existingN.add(normNameKey(e.nom));
+  for (const e of (rem.invalidations || [])) existingN.add(normNameKey(e.nom || e.auteur || (e.fiche && (e.fiche.fullName || [e.fiche.first, e.fiche.last].filter(Boolean).join(' ')))));
   const seenQ = new Set();
+  const seenN = new Set(existingN);
+  for (const key of opts.knownNames || []) seenN.add(key);
   let added = 0, skipped = 0;
   for (const piste of DECOUVRIR_PISTES) {
     let y = parseInt(opts.decouvrirAnnee, 10) || parseInt(pointeur[piste.key], 10) || WD_FIRST_YEAR;
     if (isNaN(y) || y < WD_FIRST_YEAR || y > WD_LAST_YEAR) y = WD_FIRST_YEAR;
-    for (let i = 0; i < annees && y <= WD_LAST_YEAR; i++) {
-      const year = y;
+    const iterations = piste.unique ? 1 : annees;
+    for (let i = 0; i < iterations && (piste.unique || y <= WD_LAST_YEAR); i++) {
+      const year = piste.unique ? 0 : y;
       for (const src of piste.sources) {
         let rows = [];
         try {
           rows = await src.fn(year);
         } catch (e) {
-          process.stderr.write('  Découverte : ' + src.source(year) + ' indisponible (' + e.message + ') — reprise au prochain passage\n');
+          process.stderr.write('  Découverte : ' + src.source(year) + ' indisponible (' + e.message + ') — à réessayer lors d’une prochaine recherche\n');
           continue;
         }
         let nouv = 0;
-        for (const row of rows) {
-          if (!row.qid || !row.label || /^[Qq]\d+$/.test(row.label)) continue;
-          if (seenQ.has(row.qid) || existingQ.has(row.qid)) continue;
+        await pool(rows, opts.workers || 3, async row => {
+          if (!row.qid || !row.label || /^[Qq]\d+$/.test(row.label)) return;
+          if (!isTwentiethCentury(row)) { skipped++; return; }
+          if (seenQ.has(row.qid) || existingQ.has(row.qid) || (opts.knownKeys && opts.knownKeys.has(keyOf(row)))) return;
           seenQ.add(row.qid);
-          if (existingN.has(normNameKey(row.label))) { skipped++; continue; }
+          const nameKey = normNameKey(row.label);
+          if (seenN.has(nameKey)) { skipped++; return; }
+          seenN.add(nameKey);
           let works = [];
           let rawWorks = [];
           try {
             rawWorks = await wikidataAuthorWorks(row.qid);
             const candidate = { fullName: row.label, wikidataId: row.qid, description: row.description || '', occupations: row.occupations || [], poetProfile: true };
             const decision = integrationDecision(candidate, rawWorks);
-            if (!decision.integrate) { skipped++; continue; }
+            if (!decision.integrate) { skipped++; return; }
             works = dedupeWorksList(rawWorks);
           } catch (e) {
-            process.stderr.write('  Découverte : œuvres de ' + row.label + ' indisponibles (' + e.message + ') — fiche ignorée, revue au prochain passage\n');
-            continue;
+            process.stderr.write('  Découverte : œuvres de ' + row.label + ' indisponibles (' + e.message + ') — fiche ignorée, à reprendre lors d’une prochaine recherche\n');
+            return;
           }
-          if (!works.length) continue;
+          if (!works.length) return;
           const parts = String(row.label).trim().split(/\s+/);
           const entry = {
             id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
@@ -1789,22 +1867,102 @@ async function decouvrirAuteurs(base, opts) {
             addedAt: Date.now(),
             works: works.map(w => w.title)
           };
+          if (opts.onCandidate) {
+            entry.researchEvidence = rawWorks.map(w => ({ title: w.title, verdict: w.verdict, src: 'Wikidata', lang: w.lang || null, year: w.year || null }));
+            entry.researchAuthorLabel = rawWorks.autLabel || null;
+          }
           if (row.natQid) entry.natQid = row.natQid;
-          base.authors.push(entry);
+          if (opts.onCandidate) await opts.onCandidate(entry);
+          else base.authors.push(entry);
           existingQ.add(row.qid);
           existingN.add(normNameKey(entry.fullName));
           nouv++; added++;
-        }
+        });
         if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + ' nouveau(x) auteur(s) avec œuvres\n');
       }
-      pointeur[piste.key] = year >= WD_LAST_YEAR ? WD_FIRST_YEAR : year + 1;
-      y = pointeur[piste.key];
+      if (!piste.unique) {
+        pointeur[piste.key] = year >= WD_LAST_YEAR ? WD_FIRST_YEAR : year + 1;
+        y = pointeur[piste.key];
+        decSavePointeur(pointeur);
+      }
+    }
+    if (piste.unique) {
+      pointeur[piste.key] = WD_LAST_YEAR;
       decSavePointeur(pointeur);
     }
   }
   decSavePointeur(pointeur);
   process.stderr.write('  Découverte : bilan ' + added + ' ajout(s), ' + skipped + ' déjà connu(s) par le nom — pointeurs enregistrés\n');
   return added;
+}
+
+async function loadRunBase(opts) {
+  if (opts.in) return JSON.parse(fs.readFileSync(opts.in, 'utf8'));
+  process.stderr.write('Téléchargement de la base partagée…\n');
+  return ghDownloadBase(opts.repo);
+}
+
+function needsCertification(a) {
+  if (a.status !== 'library' || !(a.works || []).length) return false;
+  const status = a.authorCert && a.authorCert.status;
+  if (status === 'ecarte' || status === 'a-verifier') return false;
+  const cert = a.workCert || {};
+  const manual = a.manualWorks || [];
+  const owned = a.owned || [];
+  const uncertified = (a.works || []).some(work => manual.indexOf(work) < 0 && owned.indexOf(work) < 0 && !cert[normWorkKey(work)]);
+  return uncertified || !status;
+}
+
+async function runRecherche(opts) {
+  const base = await loadRunBase(opts);
+  const result = await runParallelResearch(base, opts, {
+    initial: (base.authors || []).filter(needsCertification),
+    discover: opts.decouvrir === false ? null : (baseToSearch, options) => decouvrirAuteurs(baseToSearch, options),
+    certify: async (author, progress) => {
+      const localOpts = Object.assign({}, opts, {
+        quickOnly: true,
+        onQuickDecision: (current, decision) => {
+          stampAuthorCert(current, decision);
+          progress();
+        }
+      });
+      const certification = await certifyAuthor(author, localOpts);
+      author.works = certification.works;
+      author.workCert = certification.cert;
+      stampAuthorCert(author, certification.authorDecision || authorCertStatus(author, certification.cert));
+      return author;
+    }
+  });
+  console.log('Recherche terminée : ' + result.certified.length + ' auteur(s) certifié(s), ' + result.pending + ' en attente — file : ' + result.file);
+}
+
+async function runIntegration(opts) {
+  if (opts.push && !opts.dryRun && !opts.token) throw new Error('--push nécessite un jeton : --token ghp_… ou variable d\'environnement GH_TOKEN.');
+  const base = await loadRunBase(opts);
+  const prior = (opts.push || (!opts.in && opts.download)) ? await ghDownloadRemovals(opts.repo) : null;
+  const integrated = integrateCertified(base, opts.attenteFile, false, prior);
+  console.log('Intégration de la file d’attente : ' + integrated + ' auteur(s) certifié(s).');
+  if (opts.out) {
+    fs.writeFileSync(opts.out, JSON.stringify(base));
+    console.log('Base écrite : ' + opts.out);
+  }
+  if (opts.push) {
+    if (opts.dryRun) {
+      console.log('--dry-run : publication ignorée.');
+      return;
+    }
+    const now = new Date().toISOString();
+    const removals = Object.assign({}, prior, { maj: now });
+    base.baseVersion = (base.baseVersion || 0) + 1;
+    base.publishedAt = now;
+    await ghPushBase(opts.repo, opts.token, base, 'Certificateur — intégration des auteurs certifiés — base v' + base.baseVersion, removals);
+    finalizeIntegration(opts.attenteFile);
+    console.log('Base publiée : v' + base.baseVersion + ' — ' + integrated + ' auteur(s) intégré(s).');
+  } else if (!opts.out) {
+    console.log('Aperçu uniquement : la file d’attente n’a pas été marquée comme intégralement traitée.');
+  } else {
+    finalizeIntegration(opts.attenteFile);
+  }
 }
 
 /* ================= Main ================= */
@@ -1830,7 +1988,8 @@ function parseArgs(argv) {
     else if (a === '--push') o.push = true;
     else if (a === '--download') o.download = true;
     else if (a === '--dry-run') o.dryRun = true;
-    else if (a === '--continu') o.continu = true;
+    else if (a === '--recherche') { o.recherche = true; o.decouvrir = true; }
+    else if (a === '--integrer-attente') o.integrerAttente = true;
     else if (a === '--decouvrir') o.decouvrir = true;
     else if (a === '--enrichir') o.enrichir = true;
     else if (a === '--decouvrir-annees') o.decouvrirAnnees = parseInt(argv[++i], 10) || 3;
@@ -1855,18 +2014,11 @@ async function main() {
   const opts = parseArgs(process.argv);
   opts.repo = opts.repo || 'joriscarabia-dev/Laniakeon';
   opts.token = opts.token || process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
-  if (opts.continu && !opts.push) {
-    console.error('--continu n\u00e9cessite --push : sans publication, chaque passage referait exactement les m\u00eames d\u00e9cisions.');
-    process.exit(1);
-  }
-  if (opts.reset && opts.continu) {
-    console.error('--reset et --continu sont incompatibles : --reset effacerait les verdicts publi\u00e9s par le passage pr\u00e9c\u00e9dent, et la boucle rejugerait ind\u00e9finiment les m\u00eames premiers auteurs.');
-    console.error('Pour un re-audit complet : un seul passage avec --reset --push (sans --continu, sans --limit).');
-    process.exit(1);
-  }
   const t0 = Date.now();
 
   if (opts.reprise) { await runReprise(opts); return; }
+  if (opts.recherche) { await runRecherche(opts); return; }
+  if (opts.integrerAttente) { await runIntegration(opts); return; }
 
   let base;
   if (opts.in) {
@@ -1913,7 +2065,7 @@ async function main() {
     process.stderr.write('Mode --reset : verdicts effac\u00e9s sur ' + n + ' fiche(s) \u2014 toute la base va \u00eatre rejug\u00e9e avec les r\u00e8gles actuelles ; les \u0153uvres retir\u00e9es lors des passages pr\u00e9c\u00e9dents ne reviennent pas (voir --reprise).\n');
   }
   if (opts.decouvrir) {
-    process.stderr.write('Découverte : recherche de nouveaux auteurs (Wikidata, 6 pistes)…\n');
+    process.stderr.write('Découverte : recherche consolidée de poésie française du XXe siècle…\n');
     const n = await decouvrirAuteurs(base, opts);
     if (!n) process.stderr.write('Découverte : aucun nouvel auteur sur les années balayées.\n');
   }
@@ -2067,31 +2219,6 @@ async function main() {
     console.log('Aperçu uniquement (ni --out ni --push) : aucune donnée écrite.');
   }
 
-  if (opts.continu) {
-    const remainingAuthors = authors.filter(a => (base.authors || []).indexOf(a) >= 0);
-    const pendingLeft = remainingAuthors.filter(a => !(a.authorCert && a.authorCert.status)).length;
-    const reprisesLeft = dejaTraites.filter(a => remainingAuthors.indexOf(a) >= 0 && a.authorCert.status !== 'a-verifier' && flaggedWorksOf(a).length).length;
-    if (!pendingLeft && !reprisesLeft) {
-      const bar = '='.repeat(64);
-      console.log('\n' + bar);
-      console.log('\u2714  BASE ENTI\u00c8REMENT TRAIT\u00c9E : plus aucun nouvel auteur ni \u0153uvre sans verdict.');
-      console.log('    Vous pouvez fermer cette fen\u00eatre : tout est publi\u00e9, l\'application est \u00e0 jour.');
-      console.log(bar);
-      return;
-    }
-    console.log('Mode continu : reste ' + pendingLeft + ' nouveau(x) auteur(s) et ' + reprisesLeft + ' fiche(s) avec des \u0153uvres sans verdict \u2014 passage suivant imm\u00e9diat (Ctrl+C pour arr\u00eater)\u2026');
-    const { spawn: spawnNode } = require('child_process');
-    await new Promise(r => {
-      const nxt = spawnNode(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: process.env, windowsHide: true });
-      const ppid0 = process.ppid;
-      const watchdog = setInterval(() => {
-        if (process.ppid !== ppid0) { try { nxt.kill(); } catch (e) {} process.exit(0); }
-      }, 5000);
-      nxt.on('exit', () => { clearInterval(watchdog); r(); });
-      nxt.on('error', () => { clearInterval(watchdog); r(); });
-      process.on('SIGINT', () => { try { nxt.kill(); } catch (e) {} process.exit(0); });
-    });
-  }
 }
 
 if (require.main === module) main().catch(e => { console.error('ERREUR :', e.message); process.exit(1); });
@@ -2164,4 +2291,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
+module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
