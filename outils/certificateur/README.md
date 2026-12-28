@@ -291,6 +291,19 @@ parmi les auteurs **sans statut** : les déjà traités (certifiés, inconnus…
 sautés. Laissez 10 : chaque passage traite les 10 auteurs suivants jamais
 traités, et la base avance toute seule.
 
+## Preuves BnF, VIAF et LoC (lecture locale)
+
+- Les notices BnF lues aux champs MARC `080`, `082`, `606` et `608` exposent leurs codes Dewey.
+  `841.91` et le préfixe large `841` sont reconnus comme indices de poésie française pour les œuvres ;
+  les exclusions de supports musicaux, sonores ou iconographiques restent prioritaires.
+- Les mentions VIAF `Occupation` et le champ MARC `300` sont lus, y compris les accents décomposés.
+  Une occupation explicite `poet`/`poète` certifie **l’auteur** ; une occupation non poétique claire,
+  sans mention de poète, permet un écartement rapide. LoC JSON-LD est pris en charge de la même façon.
+- Ces preuves d’auteur ne certifient jamais automatiquement chaque œuvre. Les notices brutes déjà
+  disponibles (`viafRecord`, `bnfAuthorRecord`, `locRecord` ou les champs `_Evidence` correspondants)
+  sont analysées localement, sans nouvel appel réseau. L’enrichissement RDF BnF existant alimente aussi
+  `bnfEvidence` sans requête supplémentaire.
+
 ## Validation des auteurs par sources officielles
 
 À chaque passage, l'outil classe chaque fiche d'auteur selon ses **ancres officielles**
@@ -330,7 +343,9 @@ Le contrôleur relit les certifications avant publication. Les tampons `bnf`, `w
 sont acceptés comme sources fiables ; `fiable` et `admin` restent des protections utilisateur.
 Un tampon `llm` sans confirmation fiable est retiré, mais l'œuvre est conservée à vérifier.
 Le second contrôle peut aussi reclasser un auteur dont la certification ne repose plus sur aucune
-preuve fiable. `--sans-controle` existe uniquement pour diagnostiquer l'ancien comportement.
+preuve fiable. Une preuve d’auteur VIAF, BnF ou LoC est conservée séparément des tampons d’œuvres ;
+elle ne vaut pas certification de toutes les œuvres. `--sans-controle` existe uniquement pour
+diagnostiquer l'ancien comportement.
 
 Depuis la fiche d'un auteur, **Invalider cet auteur** demande :
 
@@ -349,6 +364,7 @@ les invalidations sans analyse restent marquées `a-analyser`.
 node outils/certificateur/test.js
 node outils/certificateur/test-controleur.js
 node outils/certificateur/test-pipeline.js
+node outils/certificateur/test-authorites.js
 ```
 
 ## Durées indicatives

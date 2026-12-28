@@ -17,6 +17,7 @@ const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
 const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation } = require('./controleur');
 const { runParallelResearch, integrateCertified, finalizeIntegration, keyOf } = require('./pipeline');
+const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 
 /* ================= Règles de classification (portées de l'APK, identiques) ================= */
 
@@ -660,7 +661,7 @@ function parseBnfTypes(xml) {
       const c = /code="a">([^<]*)</.exec(f[1]);
       if (c) authors.push(c[1]);
     }
-    if (title) out.push({ title, types, subjects, authors });
+    if (title) out.push({ title, types, subjects, authors, deweys: extractDeweyCodes(rec) });
   }
   return out;
 }
@@ -698,6 +699,9 @@ function bnfWorkVerdict(records, workTitle, authorName) {
   if (matched.some(r => BNF_POETRY_SUBJECT_RE.test(r.title || ''))) return { verdict: 'poetic', src: 'BnF : partition d\u2019un texte signal\u00e9 \u00ab po\u00e9sie \u00bb' };
   const media = allTypes.filter(t => BNF_MEDIA[t]);
   if (media.length && allTypes.indexOf('txt') < 0) return { verdict: 'prose', src: 'BnF : ' + BNF_MEDIA[media[0]] };
+  const dewey = matched.map(r => (r.deweys || []).find(isFrenchLiteratureDewey)).find(Boolean)
+    || matched.map(r => (r.subjects || []).map(subject => extractDeweyCodes(subject).find(isFrenchLiteratureDewey)).find(Boolean)).find(Boolean);
+  if (dewey) return { verdict: 'poetic', src: 'BnF : Dewey ' + dewey };
   if (allTypes.indexOf('txt') >= 0) return { verdict: 'texte', src: 'BnF : texte imprim\u00e9' };
   return null;
 }
@@ -1105,7 +1109,7 @@ function bnfIdrefArk(rdf) {
 async function bnfAuthorCountry(ark) {
   const rdf = await httpText('https://data.bnf.fr/ark:/12148/' + ark + '.rdf', 'bnf');
   const c = parseBnfCountry(rdf);
-  return { qid: c && MARC_CODE_TO_QID[c] ? MARC_CODE_TO_QID[c] : null, idref: bnfIdrefArk(rdf) };
+  return { qid: c && MARC_CODE_TO_QID[c] ? MARC_CODE_TO_QID[c] : null, idref: bnfIdrefArk(rdf), evidence: parseBnfAuthor(rdf) };
 }
 
 /* IdRef (SUDOC/ABES) : notice UNIMARC, champ 102 « nationalité », codes ISO (FR, GB…). */
@@ -1184,6 +1188,11 @@ async function enrichAuthors(authors, opts) {
     async a => {
       const r = await bnfAuthorCountry(clean(a.bnfArk));
       if (r.idref && !a.idrefId) a.idrefId = r.idref;
+      if (r.evidence && (r.evidence.poet || r.evidence.nonPoet || r.evidence.deweys.length)) {
+        a.bnfEvidence = r.evidence;
+        const proof = authorityProof(a);
+        if (proof && proof.status === 'certifie') a.authorProof = proof.proof;
+      }
       if (!r.qid) return { ok: 0, flags: 0 };
       a.natQid = r.qid; a.natSrc = 'bnf';
       return { ok: 1, flags: 1 };
@@ -1283,7 +1292,7 @@ const OTHER_NONPOET_RE = /(\bacteur\b|\bactrice\b|actor|actress|com\u00e9dien|co
 const NON_PERSON_RE = /(commune fran|commune du d\u00e9partement|canton fran|arrondissement|communaut\u00e9 de communes|groupe musical|\balbum\b|extended play|\bfilm\b|s\u00e9rie t\u00e9l\u00e9vis\u00e9e|[\u00e9e]mission de t\u00e9l\u00e9vision|[\u00e9e]glise|ch\u00e2teau|monument historique|\bstade\b|\bprovince\b|district historique|municipality|circonscription [\u00e9e]lectorale|station de m\u00e9tro|gare de|\brue\b|\bavenue\b|\bboulevard\b|\bquartier\b)/i;
 
 function nonPoetReason(a) {
-  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
+  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400), authorityText(a)].join(' ');
   if (POET_STRONG_RE.test(txt)) return null;
   const hits = [];
   for (const re of [MUSIC_OCC_RE, CLERGY_RE, OTHER_NONPOET_RE, LITERARY_GENERIC_RE]) {
@@ -1296,11 +1305,11 @@ function nonPoetReason(a) {
 }
 function isNonPoetAuthor(a) { return !!nonPoetReason(a); }
 function isMusicianAuthor(a) {
-  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
+  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400), authorityText(a)].join(' ');
   return MUSIC_OCC_RE.test(txt) && !POET_STRONG_RE.test(txt);
 }
 function suspectAuthor(a) {
-  if (POET_STRONG_RE.test([(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' '))) return false;
+  if (POET_STRONG_RE.test([(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400), authorityText(a)].join(' '))) return false;
   if (NON_PERSON_RE.test(a.description || '')) return true;
   return isNonPoetAuthor(a);
 }
@@ -1312,12 +1321,14 @@ function suspectAuthor(a) {
  */
 function officialSources(a) {
   const src = [];
-  if (a.bnfArk) src.push('BnF');
-  if (a.isniId) src.push('ISNI');
-  if (a.viafId) src.push('VIAF');
-  if (a.gndId) src.push('GND');
-  if (a.locId) src.push('LoC');
-  if (a.wikidataId) src.push('Wikidata');
+  const evidence = authorityEvidence(a);
+  const add = source => { if (!src.includes(source)) src.push(source); };
+  if (a.bnfArk || evidence.bnf.poet || evidence.bnf.nonPoet) add('BnF');
+  if (a.isniId) add('ISNI');
+  if (a.viafId || evidence.viaf.poet || evidence.viaf.nonPoet) add('VIAF');
+  if (a.gndId) add('GND');
+  if (a.locId || evidence.loc.poet || evidence.loc.nonPoet) add('LoC');
+  if (a.wikidataId) add('Wikidata');
   return src;
 }
 
@@ -1350,7 +1361,9 @@ function auditAuthors(authors) {
 function poetProof(a, cert) {
   const nCert = Object.keys(cert || {}).length;
   if (nCert) return { status: 'certifie', src: nCert + ' \u0153uvre(s) certifi\u00e9e(s)' };
-  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400)].join(' ');
+  const authority = authorityProof(a);
+  if (authority && authority.status === 'certifie') return authority;
+  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400), authorityText(a)].join(' ');
   if (POET_STRONG_RE.test(txt) || a.poetProfile) return { status: 'poete', src: a.poetProfile && !POET_STRONG_RE.test(txt) ? 'po\u00e8te confirm\u00e9 par Wikidata (aucune \u0153uvre certifi\u00e9e)' : 'po\u00e8te confirm\u00e9 par sa biographie (aucune \u0153uvre certifi\u00e9e)' };
   return null;
 }
@@ -1360,6 +1373,9 @@ function authorCertStatus(a, cert) {
   const proof = poetProof(a, cert);
   if (proof) return proof;
   if (/^u\d+/.test(addedBy)) return { status: 'a-verifier', src: 'ajout\u00e9 par un utilisateur — relecture admin' };
+  const authority = authorityProof(a);
+  const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400), authorityText(a)].join(' ');
+  if (authority && authority.status === 'ecarte' && !a.poetProfile && !POET_STRONG_RE.test(txt)) return authority;
   if (suspectAuthor(a) || isMusicianAuthor(a)) {
     const hasCertifiedWorks = Object.keys(cert || {}).length > 0;
     if (!hasCertifiedWorks) {
@@ -1371,7 +1387,13 @@ function authorCertStatus(a, cert) {
 }
 
 function stampAuthorCert(a, st) {
+  const previous = a.authorCert || {};
+  const proof = st.proof || (st.status === 'certifie' ? previous.proof || a.authorProof : null);
   a.authorCert = { status: st.status, src: st.src, date: new Date().toISOString() };
+  if (proof) {
+    a.authorCert.proof = proof;
+    a.authorProof = proof;
+  }
 }
 
 /* ================= Pool de workers ================= */
@@ -2291,4 +2313,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
+module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
