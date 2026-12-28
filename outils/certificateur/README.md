@@ -41,16 +41,23 @@ node outils/certificateur\interface.js
 ```
 
 Fenêtre autonome sur http://localhost:8477 (serveur local uniquement, rien n'est exposé sur le réseau).
-L'écran principal propose deux actions distinctes :
+Le **second agent démarre automatiquement avec le logiciel**, en boucle de passes espacées de 60 secondes
+(`--agent-continuous`, `--agent-interval` en CLI), et suit cet ordre :
 
-- **Rechercher** explore en continu les auteurs de poésie française du XXe siècle et leurs œuvres,
-  année de naissance après année de naissance, puis lance en parallèle une certification rapide.
-  Les candidats sont enregistrés dans `~/.laniakeon/attente.json`, sans publication de la base.
-  **Arrêter** interrompt la découverte, sauvegarde la file et laisse les certifications en cours se terminer ;
-- **Mettre à jour** intègre les candidats certifiés de cette file et publie la base après confirmation
-  et présence du jeton GitHub. Si la recherche continue est active, elle est arrêtée proprement avant
-  l’intégration. Les candidats encore en attente ne sont pas intégrés.
+1. appliquer les invalidations analysées et intégrer les auteurs certifiés ;
+2. compléter les nationalités, photos et biographies ;
+3. certifier les œuvres avec les preuves disponibles, notamment BnF Dewey `841`/`841.91`,
+   et invalider les romans ou autres documents non poétiques. Sans preuve, l’œuvre reste conservée à vérifier.
 
+L'écran principal ne propose que **Rechercher** et **Arrêter**. **Rechercher** explore en continu
+les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Chaque candidat
+certifié est intégré et publié automatiquement par lots pendant que la découverte continue, puis revérifié par le second agent ;
+l’intégration est publiée avant les enrichissements longs, puis les certifications modifiées font l’objet
+d’une seconde publication. Il n'y a plus de bouton **Mettre à jour**. **Arrêter** interrompt la découverte, sauvegarde la file
+et termine la passe de publication en cours.
+
+Avec le jeton GitHub enregistré dans **Paramètres**, la publication automatique utilise `main`.
+Sans jeton, la copie de travail est écrite dans `~/.laniakeon/base-agent.json`, hors du dépôt Git.
 Ollama, le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
 d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale.
 
@@ -75,24 +82,29 @@ node outils/certificateur/certificateur.js --download --push
 
 L'APK téléchargera la base à jour au prochain démarrage (bouton « Mettre à jour la base »).
 
-**Recherche continue et certification en parallèle, sans publication :**
+**Recherche continue avec certification et publication automatiques :**
 
 ```
-node outils/certificateur/certificateur.js --download --recherche
+node outils/certificateur/certificateur.js --download --recherche --push
 ```
 
 La recherche avance avec un pointeur d’année persistant et recommence un cycle complet après une
 pause, sans re-traiter les QID ou les noms déjà connus. Le premier auteur est transmis immédiatement
 à la certification ; les suivants circulent par lots bornés en parallèle, sans attendre la fin de l’année.
 `Ctrl+C` (ou **Arrêter** dans l’interface) arrête
-proprement la découverte. Pour un essai borné en ligne de commande, `--decouvrir-annees N`
-limite le nombre d’années explorées.
+proprement la découverte. Les candidats certifiés sont intégrés et publiés par lots pendant la
+recherche, sans attendre sa fin. Pour un essai borné en ligne de commande, `--decouvrir-annees N`
+limite le nombre d’années explorées. Sans `--push`, utilisez `--out <fichier>` pour une copie locale
+ou `--auto-integrate` pour activer le cycle sur la file.
 
-**Intégration des candidats certifiés et publication :**
+**Second agent complet et publication :**
 
 ```
-node outils/certificateur/certificateur.js --download --integrer-attente --push
+node outils/certificateur/certificateur.js --download --agent --push
 ```
+
+`--integrer-attente` reste disponible pour une intégration seule de la file ; `--agent` ajoute
+l’enrichissement et la certification/invalidation des œuvres dans l’ordre du second agent.
 
 **Avec le LLM local (si Ollama est installé et un modèle téléchargé) :**
 
@@ -118,11 +130,19 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 |---|---|
 | `--download` | lit `data/base.json` depuis le dépôt |
 | `--in <fichier>` | lit un fichier local à la place |
-| `--out <fichier>` | écrit la base certifiée dans un fichier |
+| `--out <fichier>` | écrit la base certifiée dans un fichier ; active aussi la copie locale du cycle automatique |
+| `--local-base <fichier>` | choix de la copie locale de repli pour le second agent |
 | `--push` | publie la base certifiée sur `main` (nécessite `GH_TOKEN`) |
-| `--recherche` | recherche continue les auteurs et œuvres puis certifie en parallèle dans la file locale, sans publier ; `Ctrl+C` arrête proprement |
+| `--recherche` | recherche continue, certification parallèle et intégration automatique avec `--push`, `--out` ou `--auto-integrate` ; `Ctrl+C` arrête proprement |
+| `--auto-integrate` | active l’intégration/publication par lots pendant la recherche |
+| `--agent` | lance le second agent complet : invalidations/intégration, enrichissement, certification des œuvres |
+| `--agent-limit N` | nombre maximal d’auteurs certifiés par passe du second agent (défaut 200) |
+| `--enrich-limit N` | nombre maximal de fiches enrichies par passe (défaut 300) |
+| `--agent-full` | avec `--agent`, autorise les recherches web complètes au lieu de la passe rapide bornée |
+| `--agent-continuous` | avec `--agent`, répète les passes jusqu’à l’arrêt ; l’interface l’active au lancement |
+| `--agent-interval N` | délai entre deux passes automatiques en millisecondes (défaut 60000) |
 | `--decouvrir-annees N` | avec `--recherche`, borne l’exploration à N années au lieu de continuer jusqu’à l’arrêt |
-| `--integrer-attente` | intègre les candidats certifiés de la file locale ; avec `--push`, publie la base |
+| `--integrer-attente` | intègre seulement les candidats certifiés de la file locale ; avec `--push`, publie la base |
 | `--workers N` | auteurs et lots Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
 | `--source-workers N` | œuvres traitées en parallèle pour un auteur (défaut 3, maximum 4) |
 | `--bulk-size N` | QID par requête Wikidata groupée (défaut 10, maximum 20) |
@@ -289,7 +309,7 @@ n'est perdue : la fiche est simplement jugée sur des sources fiables.
 |---|---|---|
 | **certifié** | au moins une œuvre de poésie certifiée, ou biographie « poète » | validé, ne sera plus retraité |
 | **à vérifier** | auteur ajouté par un utilisateur, sans preuve en ligne | réservé à la relecture admin, jamais écarté automatiquement |
-| **écarté** | identité non poétique claire (journaliste, musicien, homme politique…) ET aucune œuvre de poésie certifiée | exclu lors de la recherche/découverte ; les protections utilisateur restent actives |
+| **écarté** | identité non poétique claire (journaliste, musicien, homme politique…) ET aucune œuvre de poésie certifiée | exclu lors de la recherche/découverte ; le second agent l’archive avec son analyse, sous les protections utilisateur |
 | **inconnu** | aucune information exploitable en ligne | conservé en l'état, ne sera plus retraité |
 
 Règles qui découlent de vos cas : un auteur avec une œuvre certifiée mais sans
@@ -405,9 +425,11 @@ Utilisez `--workers` avec prudence pour ne pas être bridé par l'API Wikidata.
 Le lancement fait d’abord `git pull --ff-only`, puis télécharge `base.json` avec un délai de
 10 secondes pour les en-têtes **et** la lecture du corps. Si GitHub est lent ou injoignable,
 **Rechercher** utilise alors `poesie-xxe/data/base.json` en local et affiche le motif du repli.
-Ce repli est réservé à la recherche : une intégration ou une publication ne bascule jamais
-silencieusement sur une base locale. Le journal des invalidations utilise également sa copie
-locale en cas d’indisponibilité distante, pour ne pas perdre les blocages de réintégration.
+Le second agent utilise aussi ce repli lorsqu’une copie locale de sortie est demandée. Une publication
+`--push` ne bascule jamais silencieusement sur une copie locale : en cas d’échec, les candidats restent
+dans la file pour une nouvelle tentative. Sans jeton dans l’interface, la copie est hors dépôt dans
+`~/.laniakeon/base-agent.json`. Le journal des invalidations utilise également sa copie locale en cas
+d’indisponibilité distante, pour ne pas perdre les blocages de réintégration.
 Des messages indiquent la base chargée, le début de la découverte et la récupération groupée
 des œuvres.
 
@@ -420,12 +442,12 @@ Le bouton **Rechercher** (ou `--recherche` en CLI) lance deux mécanismes en par
 - un worker de certification qui consomme immédiatement les candidats, sans attendre la fin de la recherche.
 
 Les candidats sont stockés dans `~/.laniakeon/attente.json` avec les états `attente`,
-`certification`, `certifie`, `ecarte` ou `integre`. **Rechercher ne publie rien.** Le bouton
-**Mettre à jour** (ou `--integrer-attente --push`) intègre uniquement les candidats certifiés
-par une source fiable d’œuvre (`bnf`, `wd`, `ol`, `gb`, `fiable` ou `admin`) ou par une preuve
-d’auteur VIAF/BnF/LoC, préserve les œuvres
-possédées, manuelles et les certifications `fiable`/`admin`, puis publie. Un verdict LLM seul
-ne suffit pas. Les invalidations manuelles bloquent aussi la réintégration depuis la file.
+`certification`, `certifie`, `ecarte` ou `integre`. Avec publication automatique, le second agent
+intègre par lots pendant la recherche chaque candidat certifié par une source fiable d’œuvre (`bnf`, `wd`, `ol`, `gb`, `fiable`
+ou `admin`) ou par une preuve d’auteur VIAF/BnF/LoC, puis effectue son second contrôle.
+Il préserve les œuvres possédées, manuelles et les certifications `fiable`/`admin`. Un verdict LLM
+seul ne suffit pas. Les invalidations manuelles bloquent aussi la réintégration depuis la file.
+Sans `--push` ni `--out`, le CLI conserve le comportement d’aperçu : la file est remplie sans publication.
 
 La certification rapide utilise les indices déjà récupérés sans relancer les recherches web ou
 Ollama pour chaque candidat. Une œuvre poétique sourcée suffit à certifier son auteur. Un profil

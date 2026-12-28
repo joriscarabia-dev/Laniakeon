@@ -116,6 +116,7 @@ async function runParallelResearch(base, opts, handlers) {
     if (savePending) write();
     if (saveError) throw saveError;
   };
+  save.flush = flush;
   const enqueue = async (author, dedupeName) => {
     const key = keyOf(author);
     const name = nameKeyOf(author);
@@ -143,6 +144,10 @@ async function runParallelResearch(base, opts, handlers) {
         delete item.lastError;
       } else {
         delete item.certifiedAt;
+      }
+      if (item.state === 'certifie' && handlers.onCertified) {
+        try { await handlers.onCertified(item, save); }
+        catch (error) { item.lastError = 'Intégration différée : ' + error.message; }
       }
     } catch (error) {
       item.state = 'attente';
@@ -192,9 +197,9 @@ async function runParallelResearch(base, opts, handlers) {
   };
 }
 
-function integrateCertified(base, filePath, markIntegrated, removals) {
+function integrateCertified(base, filePath, markIntegrated, removals, suppliedEntries) {
   const file = filePath || DEFAULT_QUEUE_FILE;
-  const entries = loadQueue(file);
+  const entries = suppliedEntries || loadQueue(file);
   base.authors = base.authors || [];
   const byQid = new Map();
   const byName = new Map();
@@ -260,15 +265,13 @@ function integrateCertified(base, filePath, markIntegrated, removals) {
     }
     integrated++;
   }
-  if (markIntegrated !== false || blocked) saveQueue(file, entries);
+  if (!suppliedEntries && (markIntegrated !== false || blocked)) saveQueue(file, entries);
   return integrated;
 }
 
-function finalizeIntegration(filePath) {
-  const file = filePath || DEFAULT_QUEUE_FILE;
-  const entries = loadQueue(file);
+function markIntegratedEntries(entries) {
   let finalized = 0;
-  for (const entry of entries) {
+  for (const entry of entries || []) {
     if (!isCertifiedQueueEntry(entry)) continue;
     entry.state = 'integre';
     entry.integratedAt = new Date().toISOString();
@@ -276,6 +279,13 @@ function finalizeIntegration(filePath) {
     delete entry.researchAuthorLabel;
     finalized++;
   }
+  return finalized;
+}
+
+function finalizeIntegration(filePath) {
+  const file = filePath || DEFAULT_QUEUE_FILE;
+  const entries = loadQueue(file);
+  const finalized = markIntegratedEntries(entries);
   saveQueue(file, entries);
   return finalized;
 }
@@ -293,5 +303,6 @@ module.exports = {
   isCertifiedQueueEntry,
   runParallelResearch,
   integrateCertified,
+  markIntegratedEntries,
   finalizeIntegration
 };

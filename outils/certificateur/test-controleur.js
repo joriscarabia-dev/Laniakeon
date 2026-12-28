@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('assert');
+const fs = require('fs');
 const {
   integrationDecision, quickAuthorDecision, secondWork, secondControl, secondAuthor, analyzeInvalidation, normKey
 } = require('./controleur');
@@ -43,14 +44,20 @@ assert.strictEqual(reprise.ecartes.length, 1);
 
 assert.ok(!page.includes('id="continu"'));
 assert.ok(page.includes('id="go"'));
-assert.ok(page.includes('id="updateBase"'));
-assert.ok(page.includes("$('updateBase').disabled = s.running && s.job === 'integration'"));
-assert.ok(page.includes('Mettre à jour arrête la recherche en cours'));
+assert.ok(!page.includes('id="updateBase"'));
+assert.ok(!page.includes('Mettre à jour arrête la recherche en cours'));
+assert.ok(page.includes('second agent démarre avec le logiciel'));
+assert.ok(page.includes('autoIntegrate: true'));
+assert.ok(page.includes("$('go').disabled = s.running && s.job === 'recherche'"));
 assert.ok(page.includes('id="e-auteurs"'));
 assert.ok(page.includes('id="e-oeuvres"'));
 assert.ok(page.includes('id="ollamaUrl"'));
 assert.ok(!page.includes('id="pruneAuthors"'));
 assert.ok(!page.includes('id="reset"'));
 assert.ok(!page.includes('id="limit"'));
+const interfaceSource = fs.readFileSync(__dirname + '/interface.js', 'utf8');
+assert.ok(interfaceSource.includes('startAutomaticAgent();'));
+assert.ok(interfaceSource.includes('opts.autoIntegrate = true'));
+assert.ok(!interfaceSource.includes('updateBase'));
 
 console.log('Tests du contrôleur et de l’interface : OK');

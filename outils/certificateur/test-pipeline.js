@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
 const { quickAuthorDecision, normKey } = require('./controleur');
-const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth } = require('./certificateur');
+const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, runSecondAgent, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth } = require('./certificateur');
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-pipeline-'));
@@ -369,6 +369,212 @@ async function main() {
     fs.rmSync(integrationDir, { recursive: true, force: true });
   }
 
+  const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-'));
+  try {
+    const baseFile = path.join(agentDir, 'base.json');
+    const outputFile = path.join(agentDir, 'base-out.json');
+    const queueFile = path.join(agentDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ baseVersion: 4, authors: [
+      { id: 'bad', fullName: 'Mauvais Auteur', status: 'library', works: ['Roman'], workCert: {} },
+      { id: 'keep', fullName: 'Sans Preuve', status: 'library', works: ['Inconnu'], workCert: {} }
+    ] }));
+    saveQueue(queueFile, [{ id: 'certified', fullName: 'Certifié Automatique', wikidataId: 'Qauto', status: 'library', works: ['Poèmes'], workCert: { poemes: 'wd' }, authorCert: { status: 'certifie', src: 'test' }, state: 'certifie', researchEvidence: [{ title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' }] }]);
+    const events = [];
+    let published = 0;
+    const stats = await runSecondAgent({
+      in: baseFile,
+      out: outputFile,
+      attenteFile: queueFile,
+      push: true,
+      token: 'fixture',
+      repo: 'fixture/repo',
+      removals: { ecartes: [], invalidations: [
+        { id: 'bad', nom: 'Mauvais Auteur', raison: 'homonymie', erreur: 'mauvais QID', analyse: 'identité corrigée', statut: 'analyse' },
+        { nom: 'Sans Preuve', raison: 'doute', erreur: 'analyse incomplète', analyse: 'Analyse à compléter', statut: 'a-analyser' }
+      ] },
+      pushBase: async (repo, token, base) => {
+        events.push('publish');
+        published++;
+        assert.strictEqual(repo, 'fixture/repo');
+        assert.strictEqual(token, 'fixture');
+        assert.ok(base.authors.some(author => author.fullName === 'Certifié Automatique'));
+      },
+      enrichProfiles: async ({ authors }) => {
+        events.push('profiles');
+        for (const author of authors) author.imageUrl = 'https://commons.wikimedia.org/wiki/Special:FilePath/Test.jpg';
+        return { photos: authors.length };
+      },
+      enrichAuthorities: async authors => {
+        events.push('authorities');
+        for (const author of authors) { author.natQid = 'Q142'; author.bio = 'poète français'; }
+        return { natFlags: authors.length, nBio: authors.length };
+      },
+      certifyAgent: async author => {
+        events.push('certify:' + author.fullName);
+        return { works: author.works, cert: author.workCert || {}, authorDecision: { status: 'inconnu', src: 'aucune preuve poetry' } };
+      }
+    });
+    const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    assert.strictEqual(stats.invalidated, 1);
+    assert.strictEqual(stats.integrated, 1);
+    assert.strictEqual(published, 2, 'l’intégration et le changement de certification doivent être publiés séparément');
+    assert.strictEqual(output.baseVersion, 6);
+    assert.ok(!output.authors.some(author => author.fullName === 'Mauvais Auteur'));
+    assert.ok(output.authors.some(author => author.fullName === 'Certifié Automatique'));
+    const preserved = output.authors.find(author => author.fullName === 'Sans Preuve');
+    assert.ok(preserved, 'une invalidation non analysée ne doit pas supprimer la fiche');
+    assert.deepStrictEqual(preserved.works, ['Inconnu'], 'une œuvre sans preuve doit être conservée');
+    assert.strictEqual(queueStats(queueFile).certifiesAttente, 0);
+    assert.ok(events.indexOf('publish') < events.indexOf('profiles'), 'l’intégration doit être publiée avant les enrichissements longs');
+    assert.ok(events.indexOf('profiles') < events.findIndex(event => event.startsWith('certify:')), 'au lancement, l’enrichissement précède la certification');
+  } finally {
+    fs.rmSync(agentDir, { recursive: true, force: true });
+  }
+
+  const agentDeweyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-dewey-'));
+  try {
+    const baseFile = path.join(agentDeweyDir, 'base.json');
+    const outputFile = path.join(agentDeweyDir, 'base-out.json');
+    const queueFile = path.join(agentDeweyDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [{
+      id: 'dewey-agent', fullName: 'Poète Dewey Agent', wikidataId: 'Qdeweyagent', status: 'library', poetProfile: true,
+      works: ['Recueil', 'Roman'], workCert: {},
+      researchEvidence: [{ title: 'Roman', verdict: 'prose', src: 'Wikidata' }]
+    }] }));
+    await runSecondAgent({
+      in: baseFile,
+      out: outputFile,
+      attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] },
+      agentEnrich: false,
+      workers: 1,
+      sources: {
+        bnfCatalog: async author => [{ title: 'Recueil', types: ['txt'], subjects: [], authors: [author], deweys: ['841.91'] }]
+      }
+    });
+    const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    const author = output.authors[0];
+    assert.strictEqual(author.workCert.recueil, 'bnf', 'Dewey 841.91 doit certifier l’œuvre par le second agent');
+    assert.ok(!author.works.includes('Roman'), 'le roman doit être invalidé par le second agent');
+    assert.strictEqual(author.authorCert.status, 'certifie');
+  } finally {
+    fs.rmSync(agentDeweyDir, { recursive: true, force: true });
+  }
+
+  const agentExclusionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-exclusion-'));
+  try {
+    const baseFile = path.join(agentExclusionDir, 'base.json');
+    const outputFile = path.join(agentExclusionDir, 'base-out.json');
+    const queueFile = path.join(agentExclusionDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [
+      { id: 'music', fullName: 'Musicien À Écarter', description: 'compositeur', status: 'library', works: ['Sonate'], workCert: {} },
+      { id: 'protected', fullName: 'Musicien Protégé', description: 'compositeur', status: 'library', works: ['Sonate'], owned: ['Sonate'], workCert: {} }
+    ] }));
+    let journal;
+    const stats = await runSecondAgent({
+      in: baseFile,
+      out: outputFile,
+      attenteFile: queueFile,
+      push: true,
+      token: 'fixture',
+      repo: 'fixture/repo',
+      removals: { ecartes: [], invalidations: [] },
+      agentEnrich: false,
+      workers: 1,
+      pushBase: async (repo, token, base, message, removals) => { journal = removals; },
+      sources: { bnfCatalog: async () => [] }
+    });
+    const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    assert.strictEqual(stats.pruned, 1);
+    assert.ok(!output.authors.some(author => author.fullName === 'Musicien À Écarter'));
+    assert.ok(output.authors.some(author => author.fullName === 'Musicien Protégé'), 'une œuvre possédée doit protéger la fiche');
+    assert.ok(journal.ecartes.some(entry => entry.nom === 'Musicien À Écarter' && entry.analyse), 'l’écartement doit conserver son analyse');
+  } finally {
+    fs.rmSync(agentExclusionDir, { recursive: true, force: true });
+  }
+
+  const agentContinuousDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-continuous-'));
+  try {
+    const baseFile = path.join(agentContinuousDir, 'base.json');
+    const outputFile = path.join(agentContinuousDir, 'base-out.json');
+    const queueFile = path.join(agentContinuousDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [{ id: 'continuous', fullName: 'Passe Continue', status: 'library', works: ['Inconnu'], workCert: {} }] }));
+    const controller = new AbortController();
+    let calls = 0;
+    await runSecondAgent({
+      in: baseFile,
+      out: outputFile,
+      attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] },
+      agentEnrich: false,
+      agentContinuous: true,
+      agentInterval: 10000,
+      signal: controller.signal,
+      workers: 1,
+      certifyAgent: async author => {
+        calls++;
+        controller.abort();
+        return { works: author.works, cert: author.workCert || {}, authorDecision: { status: 'inconnu', src: 'test continu' } };
+      }
+    });
+    assert.strictEqual(calls, 1, 'l’arrêt doit interrompre la boucle du second agent après la passe en cours');
+    assert.ok(fs.existsSync(outputFile));
+  } finally {
+    fs.rmSync(agentContinuousDir, { recursive: true, force: true });
+  }
+
+  const streamAgentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-stream-'));
+  try {
+    const baseFile = path.join(streamAgentDir, 'base.json');
+    const outputFile = path.join(streamAgentDir, 'base-out.json');
+    const queueFile = path.join(streamAgentDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    const controller = new AbortController();
+    let releaseDiscovery;
+    const discoveryGate = new Promise(resolve => { releaseDiscovery = resolve; });
+    const candidate = { id: 'stream-agent', fullName: 'Candidat En Flux', wikidataId: 'Qstreamagent', status: 'library', works: ['Poèmes'], researchEvidence: [{ title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' }] };
+    const certify = async author => {
+      author.authorCert = { status: 'certifie', src: 'test' };
+      author.workCert = { [normKey(author.works[0])]: 'wd' };
+      return { works: author.works, cert: author.workCert, authorDecision: author.authorCert, certified: 1, removed: 0, flagged: 0 };
+    };
+    const running = runRecherche({
+      in: baseFile,
+      out: outputFile,
+      attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] },
+      signal: controller.signal,
+      decouvrir: true,
+      workers: 1,
+      agentEnrich: false,
+      discoverAuthors: async (base, opts) => {
+        await opts.onCandidate(candidate);
+        await discoveryGate;
+      },
+      certifyResearch: certify,
+      certifyAgent: certify
+    });
+    const waitFor = async predicate => {
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        if (predicate()) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      throw new Error('délai de test du second agent dépassé');
+    };
+    try {
+      await waitFor(() => fs.existsSync(outputFile) && JSON.parse(fs.readFileSync(outputFile, 'utf8')).authors.length === 1);
+      assert.strictEqual(JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors[0].state, 'integre', 'l’intégration doit avancer pendant que la découverte est suspendue');
+    } finally {
+      releaseDiscovery();
+      controller.abort();
+    }
+    await running;
+    assert.strictEqual(JSON.parse(fs.readFileSync(outputFile, 'utf8')).authors.length, 1, 'la passe finale ne doit pas dupliquer le candidat');
+  } finally {
+    fs.rmSync(streamAgentDir, { recursive: true, force: true });
+  }
+
   assert.strictEqual(isTwentiethCentury({ birth: '1880', death: '1950' }), true);
   assert.strictEqual(isTwentiethCentury({ birth: '1880', death: '1900' }), false);
   assert.strictEqual(isTwentiethCentury({ birth: '2001' }), false);
@@ -388,6 +594,19 @@ async function main() {
   const fastResult = await certifyAuthor(fastAuthor, {});
   assert.strictEqual(fastResult.cert[normKey('Poèmes')], 'wd');
   assert.strictEqual(fastResult.cert[normKey('Roman')], undefined);
+
+  let quickFallbackCalls = 0;
+  const quickWithoutEvidence = await certifyAuthor({ fullName: 'Sans Indice', works: ['Inconnu'], workCert: {} }, {
+    quickOnly: true,
+    sources: {
+      bnfCatalog: async () => [],
+      bnf: async () => { quickFallbackCalls++; return []; },
+      ol: async () => { quickFallbackCalls++; return []; },
+      gb: async () => { quickFallbackCalls++; return []; }
+    }
+  });
+  assert.strictEqual(quickFallbackCalls, 0, 'une passe rapide sans indice ne doit pas lancer les recherches web complètes');
+  assert.deepStrictEqual(quickWithoutEvidence.works, ['Inconnu']);
 
   const statsAuthors = [
     { works: ['Poèmes', 'Roman'], workCert: { poèmes: 'wd', roman: 'llm' } },
@@ -442,6 +661,11 @@ async function main() {
   assert.strictEqual(parseArgs(['node', 'x', '--bulk-size', '5']).bulkSize, 5);
   assert.strictEqual(parseArgs(['node', 'x', '--recherche']).decouvrir, true);
   assert.strictEqual(parseArgs(['node', 'x', '--integrer-attente']).integrerAttente, true);
+  assert.strictEqual(parseArgs(['node', 'x', '--agent']).agent, true);
+  assert.strictEqual(parseArgs(['node', 'x', '--auto-integrate']).autoIntegrate, true);
+  assert.strictEqual(parseArgs(['node', 'x', '--agent-continuous']).agentContinuous, true);
+  assert.strictEqual(parseArgs(['node', 'x', '--agent-interval', '1000']).agentInterval, 1000);
+  assert.strictEqual(parseArgs(['node', 'x', '--local-base', 'local.json']).localBase, 'local.json');
   let quickAfterConflict = false;
   await certifyAuthor({
     fullName: 'Lilach Lachman', wikidataId: 'Q1', works: [], researchAuthorLabel: 'John Keats',

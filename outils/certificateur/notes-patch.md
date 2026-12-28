@@ -1,3 +1,12 @@
+## V86 — 2026-12-28 22:52 UTC
+- Le second agent démarre avec l’interface en boucle de passes espacées de 60 secondes et suit la priorité demandée : invalidations/intégration des auteurs, nationalités/photos/biographies, puis certification ou invalidation rapide des œuvres avec BnF `841`/`841.91`.
+- **Mettre à jour** est supprimé : **Rechercher** intègre et publie automatiquement les candidats certifiés par lots pendant que la découverte continue ; l’arrêt force une dernière passe.
+- La publication est scindée : invalidations/intégrations d’abord, enrichissement et certification ensuite, pour qu’une passe longue ne retarde plus les auteurs déjà certifiés.
+- Avec un jeton GitHub, la base est publiée automatiquement. Sans jeton, la copie de travail est écrite hors du dépôt dans `~/.laniakeon/base-agent.json` pour ne pas bloquer `git pull`.
+- Les écartements automatiques sont archivés avec motif et analyse ; les œuvres possédées/manuelles, certifications utilisateur et ajouts admin/utilisateurs sont protégés. Une œuvre sans preuve reste conservée.
+- Les deux fonctions d’enrichissement homonymes sont séparées, la passe rapide sans indice ne lance plus les recherches web complètes, et les marqueurs de version évitent de rejouer les mêmes fiches.
+- Tests ajoutés pour l’intégration pendant une découverte suspendue, les invalidations analysées, Dewey `841.91`, le roman invalidé, les protections et la publication mockée.
+
 ## V85 — 2026-12-28 22:37 UTC
 - **Mettre à jour** reste disponible pendant la recherche : la demande arrête proprement la découverte, puis intègre et publie tous les candidats certifiés de la file locale au lieu de rester bloquée.
 - L’intégration est chaînée après l’envoi du rapport et la vérification de mise à jour automatique est suspendue pendant cette transition.
