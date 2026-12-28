@@ -15,7 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
-const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation } = require('./controleur');
+const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
 const { runParallelResearch, integrateCertified, finalizeIntegration, keyOf } = require('./pipeline');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 
@@ -64,6 +64,19 @@ function workVerdict(labels) {
 function normWorkKey(s) {
   return String(s || '').toLowerCase().replace(/\u0153/g, 'oe').replace(/\u0152/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
+}
+
+function certificationStats(authors, previousCerts) {
+  const previous = previousCerts || new Map();
+  const countCertified = cert => Object.values(cert || {}).filter(value => RELIABLE_CERTS.has(value) || USER_CERTS.has(value)).length;
+  const totalWorks = (authors || []).reduce((sum, a) => sum + (a.works || []).length, 0);
+  const certifiedWorks = (authors || []).reduce((sum, a) => sum + countCertified(a.workCert), 0);
+  const previousCertifiedWorks = (authors || []).reduce((sum, a) => sum + countCertified(previous.get(a)), 0);
+  const rate = count => totalWorks > 0 ? (count / totalWorks * 100).toFixed(1) : '0.0';
+  const certificationRate = rate(certifiedWorks);
+  const previousRate = rate(previousCertifiedWorks);
+  const rateEvolution = totalWorks > 0 ? ((certifiedWorks - previousCertifiedWorks) / totalWorks * 100).toFixed(1) : '0.0';
+  return { totalWorks, certifiedWorks, previousCertifiedWorks, certificationRate, previousRate, rateEvolution };
 }
 
 function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
@@ -2286,8 +2299,9 @@ async function main() {
   opts.detail = detail;
   process.stderr.write('Étape 3/4 : certification des œuvres (' + activeTargets.length + ' auteurs, ' + (opts.workers || 3) + ' requêtes en parallèle)…\n');
   let totalCertified = 0, totalRemoved = 0, totalFlagged = 0, done = 0;
+  const certsBeforePassage = new Map();
   await pool(activeTargets, opts.workers, async a => {
-    a.workCertBeforePassage = Object.assign({}, a.workCert || {});
+    certsBeforePassage.set(a, Object.assign({}, a.workCert || {}));
     const before = detail.length;
     const r = await certifyAuthor(a, opts);
     a.works = r.works;
@@ -2347,13 +2361,8 @@ async function main() {
   const summary = 'Auteurs trait\u00e9s ce passage : ' + done + ' — \u0153uvres certifi\u00e9es : +' + totalCertified + ' — retir\u00e9es : -' + totalRemoved + ' — sans verdict (conserv\u00e9es) : ' + totalFlagged + ' — dur\u00e9e : ' + Math.round((Date.now() - t0) / 1000) + ' s';
   const statusLine = 'Statuts auteurs : ' + stCount.certifie + ' certifi\u00e9(s) par leurs \u0153uvres, ' + stCount.poete + ' po\u00e8te(s) confirm\u00e9(s) par biographie (en attente d\u2019\u0153uvres), ' + stCount['a-verifier'] + ' \u00e0 v\u00e9rifier (ajouts users), ' + stCount.inconnu + ' sans information (conserv\u00e9(s)), ' + stCount.ecarte + ' \u00e9cart\u00e9(s)';
   const endLine = '='.repeat(64);
-  const totalWorks = activeTargets.reduce((sum, a) => sum + (a.works || []).length, 0);
-  const certifiedWorks = activeTargets.reduce((sum, a) => sum + Object.keys(a.workCert || {}).length, 0);
-  const prevCertifiedWorks = activeTargets.reduce((sum, a) => sum + Object.keys((a.workCertBeforePassage || a.workCert || {})).filter(k => (a.workCert || {})[k]).length, 0);
-  const certificationRate = totalWorks > 0 ? (certifiedWorks / totalWorks * 100).toFixed(1) : 0;
-  const prevRate = totalWorks > 0 ? (prevCertifiedWorks / totalWorks * 100).toFixed(1) : 0;
-  const rateEvolution = prevRate > 0 ? ((certifiedWorks - prevCertifiedWorks) / totalWorks * 100).toFixed(1) : certificationRate;
-  const rateSign = rateEvolution >= 0 ? '+' : '';
+  const { certificationRate, rateEvolution } = certificationStats(activeTargets, certsBeforePassage);
+  const rateSign = Number(rateEvolution) >= 0 ? '+' : '';
 
   console.log('\n' + endLine);
   console.log('✔  PASSAGE TERMINÉ');
@@ -2453,4 +2462,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };

@@ -1,8 +1,14 @@
-## V74 — 2026-12-28 20:55 UTC
+## V76 — 2026-12-28 21:08 UTC
+- Corrige le taux de certification pour ne compter que les sources fiables ou utilisateur, sans écrire d’instantané temporaire dans les fiches.
+- Répare l’insertion des notes automatiques du Jardinier et normalise les résumés de patch.
 
 ## V75 — 2026-12-28 21:04 UTC (Jardinier, rapport #8163975070)
-- ['- Ajout du calcul du taux de certification (œuvres certifiées / total)', '- Affichage du taux actuel et de son évolution depuis le dernier passage', '- Conservation du style existant sans modification des commentaires', "- Utilisation des données avant passage pour calculer l'évolution", '- Formatage en pourcentage avec 1 décimale', "- Affichage de l'évolution en points de pourcentage (pp)"]
-- Ajoute le calcul et l'affichage du taux de certification avec son évolution dans le résumé final.
+- Ajout du calcul du taux de certification (œuvres certifiées / total).
+- Affichage du taux actuel et de son évolution depuis le dernier passage.
+- Utilisation des données avant passage pour calculer l’évolution.
+- Formatage en pourcentage avec une décimale et affichage de l’évolution en points de pourcentage (pp).
+
+## V74 — 2026-12-28 20:55 UTC
 - Correction du blocage possible au téléchargement : délai de 10 s appliqué aux en-têtes et à la lecture du corps de `base.json`/`removals.json`, avec validation du tableau `authors`.
 - **Rechercher** dispose d’un repli explicite vers `poesie-xxe/data/base.json` si GitHub est lent ou injoignable ; aucune bascule locale pour l’intégration ou la publication.
 - Le journal local des invalidations est utilisé si le distant est indisponible, pour préserver les blocages de réintégration.

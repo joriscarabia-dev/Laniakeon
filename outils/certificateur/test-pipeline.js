@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
 const { quickAuthorDecision, normKey } = require('./controleur');
-const { certifyAuthor, parseArgs, runRecherche, runIntegration, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows } = require('./certificateur');
+const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows } = require('./certificateur');
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-pipeline-'));
@@ -150,6 +150,26 @@ async function main() {
   const fastResult = await certifyAuthor(fastAuthor, {});
   assert.strictEqual(fastResult.cert[normKey('Poèmes')], 'wd');
   assert.strictEqual(fastResult.cert[normKey('Roman')], undefined);
+
+  const statsAuthors = [
+    { works: ['Poèmes', 'Roman'], workCert: { poèmes: 'wd', roman: 'llm' } },
+    { works: ['Autre'], workCert: { autre: 'fiable' } }
+  ];
+  const previousCerts = new Map([
+    [statsAuthors[0], { poèmes: 'wd' }],
+    [statsAuthors[1], {}]
+  ]);
+  const stats = certificationStats(statsAuthors, previousCerts);
+  assert.strictEqual(stats.totalWorks, 3);
+  assert.strictEqual(stats.certifiedWorks, 2);
+  assert.strictEqual(stats.previousCertifiedWorks, 1);
+  assert.strictEqual(stats.certificationRate, '66.7');
+  assert.strictEqual(stats.previousRate, '33.3');
+  assert.strictEqual(stats.rateEvolution, '33.3');
+  assert.strictEqual(statsAuthors[0].workCertBeforePassage, undefined);
+  const llmOnlyStats = certificationStats([{ works: ['Poème'], workCert: { poème: 'llm' } }], new Map());
+  assert.strictEqual(llmOnlyStats.certifiedWorks, 0);
+  assert.strictEqual(llmOnlyStats.certificationRate, '0.0');
 
   const parallelId = Date.now().toString(36);
   const parallelTitle1 = 'Poème un ' + parallelId;
