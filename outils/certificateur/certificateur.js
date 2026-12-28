@@ -349,15 +349,18 @@ async function apiJSON(url) {
 async function wikidataAuthorWorks(qid) {
   const ck = 'wd|' + qid;
   const hit = verdictsCache[ck];
-  if (hit && typeof hit === 'object' && Array.isArray(hit.w) && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) return hit.w;
+  if (hit && typeof hit === 'object' && Array.isArray(hit.w) && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) { hit.w.autLabel = hit.al || null; return hit.w; }
   const query =
-    'SELECT ?work ?workLabel ?gLabel ?cLabel ?lLabel ?date ?desc WHERE { ?work wdt:P50 wd:' + qid + ' .' +
+    'SELECT ?work ?workLabel ?gLabel ?cLabel ?lLabel ?date ?desc ?autLabel WHERE { ?work wdt:P50 wd:' + qid + ' .' +
     ' OPTIONAL { ?work wdt:P136 ?g } OPTIONAL { ?work wdt:P31 ?c } OPTIONAL { ?work wdt:P407 ?l } OPTIONAL { ?work wdt:P577 ?date }' +
     ' OPTIONAL { ?work schema:description ?desc . FILTER(LANG(?desc) = "fr" || LANG(?desc) = "en") }' +
+    ' OPTIONAL { wd:' + qid + ' rdfs:label ?autLabel . FILTER(LANG(?autLabel) = "fr" || LANG(?autLabel) = "en") }' +
     ' SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } LIMIT 500';
   const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
   const byWork = new Map();
+  let autLabel = null;
   for (const b of ((data.results && data.results.bindings) || [])) {
+    if (!autLabel && b.autLabel && b.autLabel.value) autLabel = b.autLabel.value;
     const uri = (b.work && b.work.value) || '';
     const title = (b.workLabel && b.workLabel.value) || '';
     if (!title || /^[Qq]\d+$/.test(title)) continue;
@@ -379,7 +382,8 @@ async function wikidataAuthorWorks(qid) {
     if (v === 'neutral') v = descVerdict(cur.descs) || 'neutral';
     out.push({ title: cur.title, verdict: v, lang: cur.lang, year: cur.year });
   }
-  verdictsCache[ck] = { t: Date.now(), w: out };
+  out.autLabel = autLabel;
+  verdictsCache[ck] = { t: Date.now(), w: out, al: autLabel };
   verdictsNew++;
   if (verdictsNew % 20 === 0) saveVerdictsCache();
   return out;
@@ -559,15 +563,15 @@ async function enrichAuthors(base, opts) {
  */
 /* ============ Réseau : BnF catalogue (SRU) & OpenLibrary ============ */
 
-let lastBnf = 0, lastOl = 0, lastIdref = 0;
+let lastBnf = 0, lastOl = 0, lastIdref = 0, lastGb = 0;
 
 async function httpText(url, which) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const GAP = (which === 'bnf' || which === 'gnd' || which === 'idref') ? 250 : 800;
-    const last = which === 'ol' ? lastOl : which === 'idref' ? lastIdref : lastBnf;
+    const last = which === 'ol' ? lastOl : which === 'idref' ? lastIdref : which === 'gb' ? lastGb : lastBnf;
     const gap = Date.now() - last;
     if (gap < GAP) await sleep(GAP - gap);
-    if (which === 'bnf') lastBnf = Date.now(); else if (which === 'idref') lastIdref = Date.now(); else lastOl = Date.now();
+    if (which === 'bnf') lastBnf = Date.now(); else if (which === 'idref') lastIdref = Date.now(); else if (which === 'gb') lastGb = Date.now(); else lastOl = Date.now();
     let res;
     try {
       res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
@@ -674,6 +678,15 @@ function authorCompatible(recAuthors, author) {
   if (!toks.length) return true;
   return (recAuthors || []).some(ra => nameTokens(ra).some(t => toks.indexOf(t) >= 0));
 }
+
+/* Conflit d'identité Wikidata : le label de l'élément ne partage aucun token
+ * avec le nom de l'auteur visé (ex. fiche « Lilach Lachman » pointant vers
+ * l'élément de John Keats). Conservateur : sans label lisible, aucun conflit. */
+function wikidataIdentityConflict(autLabel, author) {
+  const toksA = nameTokens(autLabel), toksB = nameTokens(author);
+  if (!toksA.length || !toksB.length) return false;
+  return !toksA.some(t => toksB.indexOf(t) >= 0);
+}
 function bnfWorkVerdict(records, workTitle, authorName) {
   const matched = (records || []).filter(r => titleMatches(r.title, workTitle) && authorCompatible(r.authors, authorName));
   if (!matched.length) return null;
@@ -739,6 +752,39 @@ async function olWorkLookup(title, author) {
   return parseOlDocs(txt);
 }
 
+/* Troisième source de genre : Google Books (catégories éditoriales : Poetry,
+ * Fiction, Literary Criticism…). Interrogée seulement si BnF et OpenLibrary
+ * n'ont rien tranché — les catégories sont fiables quand elles existent. */
+const GB_POETRY_RE = /(^|[\s\/,])(poetry|po[eé]ms?|poésie|verse)/i;
+const GB_PROSE_RE = /fiction|novel|roman|literary criticism|criticism|biography|history|essays?|drama|theater|theatre|letters|correspondence|philosophy|religion|education|science|music|social science|self-help|fine arts/i;
+function googleBooksVerdict(items, workTitle, authorName) {
+  const rec = (items || []).find(it => {
+    const vi = (it && it.volumeInfo) || {};
+    return titleMatches(vi.title, workTitle) && (vi.categories || []).length && authorCompatible(vi.authors, authorName);
+  });
+  if (!rec) return null;
+  const cats = rec.volumeInfo.categories || [];
+  const pc = cats.find(c => GB_POETRY_RE.test(c));
+  if (pc) return { verdict: 'poetic', src: 'Google Books : ' + pc };
+  const pcx = cats.find(c => GB_PROSE_RE.test(c));
+  if (pcx) return { verdict: 'prose', src: 'Google Books : ' + pcx };
+  return null;
+}
+let gbRunCount = 0, gbCapWarned = false;
+const GB_RUN_CAP = 150;
+async function googleBooksLookup(title, author) {
+  if (gbRunCount >= GB_RUN_CAP) {
+    if (!gbCapWarned) { process.stderr.write('Google Books : quota du passage atteint (' + GB_RUN_CAP + ' requ\\u00eates) \\u2014 reprise au prochain passage\n'); gbCapWarned = true; }
+    return [];
+  }
+  gbRunCount++;
+  const q = 'intitle:"' + String(title).replace(/"/g, ' ').slice(0, 80) + '" inauthor:"' + String(author).replace(/"/g, ' ') + '"';
+  const txt = await httpText('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=5&printType=books', 'gb');
+  let data;
+  try { data = JSON.parse(txt); } catch (e) { return []; }
+  return (data && data.items) || [];
+}
+
 function applyCertification(a, wdWorks, llmMap, opts) {
   const detail = (opts && opts.detail) || null;
   const note = (w, action, source) => { if (detail) detail.push({ id: a.id, auteur: authorName(a), oeuvre: w, action, source: source || '' }); };
@@ -769,7 +815,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     const lv = llm[w] || llm[normWorkKey(w)] || null;
     if (v === 'poetic') {
       if (!cert[k]) certified++;
-      cert[k] = vsrc === 'Wikidata' ? 'wd' : (vsrc.indexOf('BnF') >= 0 ? 'bnf' : 'ol');
+      cert[k] = vsrc === 'Wikidata' ? 'wd' : (vsrc.indexOf('BnF') >= 0 ? 'bnf' : (vsrc.indexOf('Google Books') >= 0 ? 'gb' : 'ol'));
       note(w, 'certifi\u00e9e', vsrc);
       works.push(w);
       continue;
@@ -811,7 +857,11 @@ async function certifyAuthor(a, opts) {
   if (!qid && a.bnfArk) {
     try { qid = await wikidataEntityByArkCached(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
   }
-  const wdWorks = qid ? await wikidataAuthorWorks(qid) : [];
+  let wdWorks = qid ? await wikidataAuthorWorks(qid) : [];
+  if (wdWorks.length && wdWorks.autLabel && wikidataIdentityConflict(wdWorks.autLabel, authorName(a))) {
+    process.stderr.write('  ' + authorName(a) + ' : \\u26a0 Wikidata : l\\u2019\\u00e9l\\u00e9ment ' + qid + ' correspond \\u00e0 \\u00ab ' + wdWorks.autLabel + ' \\u00bb \\u2014 \\u0153uvres ignor\\u00e9es (conflit d\\u2019identit\\u00e9 probable)\\n');
+    wdWorks = [];
+  }
   let llmMap = null;
   const ambigu = (a.works || []).filter(w => {
     if ((a.manualWorks || []).indexOf(w) >= 0 || (a.owned || []).indexOf(w) >= 0) return false;
@@ -870,10 +920,10 @@ async function certifyAuthor(a, opts) {
   for (const w of indecises) {
     const ckey = normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
     const theatre = THEATRE_RE.test(w);
-    let bv = null, ov = null, fromCache = false;
+    let bv = null, ov = null, gv = null, fromCache = false;
     const hit = verdictsCache[ckey];
     if (hit && typeof hit === 'object' && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) {
-      bv = hit.bv || null; ov = hit.ov || null; fromCache = true;
+      bv = hit.bv || null; ov = hit.ov || null; gv = hit.gv || null; fromCache = true;
     } else {
       try {
         if (cat) {
@@ -886,7 +936,11 @@ async function certifyAuthor(a, opts) {
           const docs = await olWorkLookup(w, authorName(a));
           ov = olWorkVerdict(docs, w);
         }
-        verdictsCache[ckey] = { t: Date.now(), bv, ov };
+        if (!(bv && (bv.verdict === 'poetic' || bv.verdict === 'prose')) && !(ov && (ov.verdict === 'poetic' || ov.verdict === 'prose'))) {
+          const items = await googleBooksLookup(w, authorName(a));
+          gv = googleBooksVerdict(items, w, authorName(a));
+        }
+        verdictsCache[ckey] = { t: Date.now(), bv, ov, gv };
         verdictsNew++;
         if (verdictsNew % 100 === 0) saveVerdictsCache();
       } catch (e) { /* réseau indisponible : l'œuvre reste conservée */ }
@@ -908,6 +962,16 @@ async function certifyAuthor(a, opts) {
         extra.push({ title: w, verdict: ov.verdict, src: ov.src });
         process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = ' + (ov.verdict === 'poetic' ? 'po\u00e9sie' : 'prose') + (fromCache ? ' [cache]' : '') + '\n');
       }
+    } else if (gv) {
+      if (gv.verdict === 'poetic') {
+        extra.push({ title: w, verdict: 'poetic', src: gv.src });
+        process.stderr.write('  ' + authorName(a) + ' : Google Books \\u2192 \\u00ab ' + w + ' \\u00bb = ' + gv.src.replace('Google Books : ', '') + ' \\u2014 certifi\\u00e9e' + (fromCache ? ' [cache]' : '') + '\\n');
+      } else if (theatre) {
+        process.stderr.write('  ' + authorName(a) + ' : \\u00ab ' + w + ' \\u00bb pi\\u00e8ce de th\\u00e9\\u00e2tre \\u2014 conserv\\u00e9e (r\\u00e8gle du projet)' + (fromCache ? ' [cache]' : '') + '\\n');
+      } else {
+        extra.push({ title: w, verdict: 'prose', src: gv.src });
+        process.stderr.write('  ' + authorName(a) + ' : Google Books \\u2192 \\u00ab ' + w + ' \\u00bb = ' + gv.src.replace('Google Books : ', '') + ' \\u2014 hors po\\u00e9sie' + (fromCache ? ' [cache]' : '') + '\\n');
+      }
     } else if (bv && bv.verdict === 'texte') {
       if (SUBJECT_HINT_RE.test(w) && !WORK_POETRY_RE.test(w)) {
         if (theatre) {
@@ -921,10 +985,10 @@ async function certifyAuthor(a, opts) {
           process.stderr.write('  ' + authorName(a) + ' : \u00ab ' + w + ' \u00bb pi\u00e8ce de th\u00e9\u00e2tre \u2014 conserv\u00e9e (r\u00e8gle du projet)' + (fromCache ? ' [cache]' : '') + '\n');
         } else {
           extra.push({ title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 + LLM : titre non po\u00e9tique' });
-          process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eat \u00ab ' + w + ' \u00bb (imprim\u00e9) + LLM : hors po\u00e9sie \u2014 retir\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
+          process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9) + LLM : hors po\u00e9sie \u2014 retir\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
         }
       } else {
-        process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eat \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
+        process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       }
     } else if (!bv && cat && !ov) {
       process.stderr.write('  ' + authorName(a) + ' : \u00ab ' + w + ' \u00bb absente du catalogue BnF de l\u2019auteur (' + cat.length + ' notice(s)) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
@@ -2062,4 +2126,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, normWorkKey, editionKey, applyCertification, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
+module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
