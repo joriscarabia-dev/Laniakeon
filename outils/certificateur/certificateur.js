@@ -2287,6 +2287,7 @@ async function main() {
   process.stderr.write('Étape 3/4 : certification des œuvres (' + activeTargets.length + ' auteurs, ' + (opts.workers || 3) + ' requêtes en parallèle)…\n');
   let totalCertified = 0, totalRemoved = 0, totalFlagged = 0, done = 0;
   await pool(activeTargets, opts.workers, async a => {
+    a.workCertBeforePassage = Object.assign({}, a.workCert || {});
     const before = detail.length;
     const r = await certifyAuthor(a, opts);
     a.works = r.works;
@@ -2346,10 +2347,19 @@ async function main() {
   const summary = 'Auteurs trait\u00e9s ce passage : ' + done + ' — \u0153uvres certifi\u00e9es : +' + totalCertified + ' — retir\u00e9es : -' + totalRemoved + ' — sans verdict (conserv\u00e9es) : ' + totalFlagged + ' — dur\u00e9e : ' + Math.round((Date.now() - t0) / 1000) + ' s';
   const statusLine = 'Statuts auteurs : ' + stCount.certifie + ' certifi\u00e9(s) par leurs \u0153uvres, ' + stCount.poete + ' po\u00e8te(s) confirm\u00e9(s) par biographie (en attente d\u2019\u0153uvres), ' + stCount['a-verifier'] + ' \u00e0 v\u00e9rifier (ajouts users), ' + stCount.inconnu + ' sans information (conserv\u00e9(s)), ' + stCount.ecarte + ' \u00e9cart\u00e9(s)';
   const endLine = '='.repeat(64);
+  const totalWorks = activeTargets.reduce((sum, a) => sum + (a.works || []).length, 0);
+  const certifiedWorks = activeTargets.reduce((sum, a) => sum + Object.keys(a.workCert || {}).length, 0);
+  const prevCertifiedWorks = activeTargets.reduce((sum, a) => sum + Object.keys((a.workCertBeforePassage || a.workCert || {})).filter(k => (a.workCert || {})[k]).length, 0);
+  const certificationRate = totalWorks > 0 ? (certifiedWorks / totalWorks * 100).toFixed(1) : 0;
+  const prevRate = totalWorks > 0 ? (prevCertifiedWorks / totalWorks * 100).toFixed(1) : 0;
+  const rateEvolution = prevRate > 0 ? ((certifiedWorks - prevCertifiedWorks) / totalWorks * 100).toFixed(1) : certificationRate;
+  const rateSign = rateEvolution >= 0 ? '+' : '';
+
   console.log('\n' + endLine);
   console.log('✔  PASSAGE TERMINÉ');
   console.log('    ' + summary);
   console.log('    ' + statusLine);
+  console.log('    Taux de certification : ' + certificationRate + '% (' + rateSign + rateEvolution + 'pp vs dernier passage)');
   if (opts.push) console.log('    La base nettoyée a été publiée — l\'application la récupérera via « Mettre à jour la base ».');
   else if (!opts.out) console.log('    Aperçu uniquement : aucune donnée publiée.');
   console.log(endLine);
