@@ -113,7 +113,9 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--push` | publie la base certifiée sur `main` (nécessite `GH_TOKEN`) |
 | `--recherche` | recherche les auteurs et œuvres puis certifie en parallèle dans la file locale, sans publier |
 | `--integrer-attente` | intègre les candidats certifiés de la file locale ; avec `--push`, publie la base |
-| `--workers N` | requêtes Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
+| `--workers N` | auteurs et lots Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
+| `--source-workers N` | œuvres traitées en parallèle pour un auteur (défaut 3, maximum 4) |
+| `--bulk-size N` | QID par requête Wikidata groupée (défaut 10, maximum 20) |
 | `--limit N` | traiter les **N prochains auteurs pas encore traités** (les déjà traités sont sautés — mettez toujours le même chiffre, par ex. 10, la base avance à chaque passage) |
 | `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
 | `--model M` | modèle Ollama à utiliser |
@@ -367,11 +369,23 @@ node outils/certificateur/test-pipeline.js
 node outils/certificateur/test-authorites.js
 ```
 
+## Performance V73
+
+- Les œuvres indécises d’un même auteur sont traitées avec `--source-workers` workers ;
+  les preuves sont réordonnées selon la liste initiale pour garder des décisions déterministes.
+- Les œuvres Wikidata sont récupérées par lots de QID (`--bulk-size`), avec repli sur la
+  requête individuelle si un lot est indisponible. Le cache des verdicts reste actif.
+- La file `attente.json` est écrite par petits intervalles et vidée à la fin du traitement ;
+  la déduplication utilise des ensembles partagés au lieu de parcourir toute la file.
+- Le quota Google Books est réinitialisé à chaque passage, comme l’indique son journal.
+
+Les gains précis dépendent du réseau et de la base réelle ; les tests V73 vérifient la
+concurrence, les lots et la persistance sans faire de requête externe.
+
 ## Durées indicatives
 
-À 3 workers, ~17 000 auteurs : environ 2 à 4 heures. Avec `--workers 5`, comptez moins,
-mais restez sous 6 pour ne pas être bridé par l'API Wikidata. L'outil peut être relancé :
-les œuvres déjà certifiées sont simplement confirmées.
+L'outil peut être relancé : les œuvres déjà certifiées sont simplement confirmées.
+Utilisez `--workers` avec prudence pour ne pas être bridé par l'API Wikidata.
 
 ## Recherche, file d'attente et certification rapide
 
@@ -384,7 +398,8 @@ Le bouton **Rechercher** (ou `--recherche` en CLI) lance deux mécanismes en par
 Les candidats sont stockés dans `~/.laniakeon/attente.json` avec les états `attente`,
 `certification`, `certifie`, `ecarte` ou `integre`. **Rechercher ne publie rien.** Le bouton
 **Mettre à jour** (ou `--integrer-attente --push`) intègre uniquement les candidats certifiés
-par une source fiable (`bnf`, `wd`, `ol`, `gb`, `fiable` ou `admin`), préserve les œuvres
+par une source fiable d’œuvre (`bnf`, `wd`, `ol`, `gb`, `fiable` ou `admin`) ou par une preuve
+d’auteur VIAF/BnF/LoC, préserve les œuvres
 possédées, manuelles et les certifications `fiable`/`admin`, puis publie. Un verdict LLM seul
 ne suffit pas. Les invalidations manuelles bloquent aussi la réintégration depuis la file.
 

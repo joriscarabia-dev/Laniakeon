@@ -457,6 +457,8 @@ function startJob(opts) {
   }
   if (opts.limit) args.push('--limit', String(+opts.limit || 200));
   if (opts.workers) args.push('--workers', String(+opts.workers || 3));
+  if (opts.sourceWorkers) args.push('--source-workers', String(+opts.sourceWorkers || 3));
+  if (opts.bulkSize) args.push('--bulk-size', String(+opts.bulkSize || 10));
   if (opts.ollama) {
     args.push('--ollama', opts.ollamaUrl || 'http://localhost:11434');
     if (opts.model) args.push('--model', String(opts.model));
@@ -481,6 +483,8 @@ function startJob(opts) {
   if (opts.integrerAttente) optBits.push('intégration de la file certifiée');
   if (opts.limit) optBits.push('limite ' + opts.limit);
   if (opts.workers) optBits.push('parallèle ' + opts.workers);
+  if (opts.sourceWorkers) optBits.push('sources/' + opts.sourceWorkers);
+  if (opts.bulkSize) optBits.push('lots Wikidata ' + opts.bulkSize);
   if (opts.ollama) optBits.push('LLM local ' + (opts.model || ''));
   if (opts.pruneAuthors) optBits.push('auteurs suspects');
   if (opts.reset) optBits.push('re-audit complet');

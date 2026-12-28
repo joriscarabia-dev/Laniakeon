@@ -1,3 +1,10 @@
+## V73 — 2026-12-28 20:44 UTC
+- Certification plus fluide : les œuvres indécises sont traitées en parallèle (`--source-workers`, maximum 4), avec conservation de l’ordre des preuves et du second contrôle.
+- Découverte Wikidata par lots de QID (`--bulk-size`, défaut 10, maximum 20), avec cache et repli individuel si un lot échoue ; moins de requêtes pour les mêmes auteurs.
+- File `attente.json` écrite par intervalles de 25 ms avec flush final, déduplication par ensembles partagés et index normalisé des œuvres Wikidata.
+- Quota Google Books réinitialisé à chaque passage ; options CLI `--source-workers` / `--bulk-size` documentées et transmises par l’interface.
+- Tests hors ligne ajoutés pour la concurrence réelle des adaptateurs de sources, la déduplication par nom et le groupement SPARQL.
+
 ## V72 — 2026-12-28 20:34 UTC
 - Lecture locale des codes Dewey BnF (`080`, `082`, `606`, `608`) : `841.91` et le préfixe large `841` alimentent la certification des œuvres, sans supprimer les exclusions de supports non textuels.
 - Nouveaux parseurs VIAF (HTML, MARC champ 300, accents décomposés) et LoC JSON-LD : une occupation explicite de poète certifie l’auteur, une occupation non poétique claire permet un écartement rapide, sans certifier automatiquement les œuvres.
