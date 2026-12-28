@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
 const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
-const { runParallelResearch, integrateCertified, finalizeIntegration, keyOf } = require('./pipeline');
+const { runParallelResearch, integrateCertified, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats } = require('./pipeline');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 
 /* ================= Règles de classification (portées de l'APK, identiques) ================= */
@@ -815,6 +815,20 @@ function bnfWorkVerdict(records, workTitle, authorName) {
   return null;
 }
 
+function bnfQuickEvidence(records, works, author) {
+  const evidence = [];
+  const deweys = new Set();
+  for (const record of records || []) {
+    const codes = (record.deweys || []).concat(extractDeweyCodes(record.subjects || []));
+    for (const code of codes) if (isFrenchLiteratureDewey(code)) deweys.add(code);
+  }
+  for (const title of works || []) {
+    const verdict = bnfWorkVerdict(records, title, author);
+    if (verdict) evidence.push({ title, verdict: verdict.verdict, src: verdict.src });
+  }
+  return { evidence, deweys: Array.from(deweys) };
+}
+
 async function bnfWorkLookup(title, author) {
   const q = 'bib.author all "' + String(author).replace(/"/g, ' ') + '" and bib.title all "' + String(title).replace(/"/g, ' ').slice(0, 80) + '"';
   const xml = await httpText('https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent(q) + '&maximumRecords=5&recordSchema=intermarcxchange', 'bnf');
@@ -965,7 +979,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
 }
 
 async function certifyAuthor(a, opts) {
-  const hasResearchEvidence = Array.isArray(a.researchEvidence);
+  let hasResearchEvidence = Array.isArray(a.researchEvidence);
   const sources = opts.sources || {};
   const bnfCatalog = sources.bnfCatalog || bnfAuthorCatalog;
   const bnfLookup = sources.bnf || bnfWorkLookup;
@@ -992,8 +1006,39 @@ async function certifyAuthor(a, opts) {
     r.authorDecision = { status: 'a-verifier', src: 'conflit d’identité Wikidata — certification suspendue' };
     return r;
   }
-  const quickDecision = identityConflict ? null : quickAuthorDecision(a);
+  let quickDecision = identityConflict ? null : quickAuthorDecision(a);
   if (quickDecision && opts.onQuickDecision) opts.onQuickDecision(a, quickDecision);
+  if (opts.quickOnly && !identityConflict && (!quickDecision || (quickDecision.status !== 'certifie' && quickDecision.status !== 'ecarte'))) {
+    const cat = await ensureCat();
+    if (cat && cat.length) {
+      const quickBnF = bnfQuickEvidence(cat, a.works || [], authorName(a));
+      if (quickBnF.deweys.length) {
+        const previousEvidence = a.bnfEvidence && typeof a.bnfEvidence === 'object' && !Array.isArray(a.bnfEvidence) ? a.bnfEvidence : {};
+        const previousDeweys = Array.isArray(previousEvidence.deweys) ? previousEvidence.deweys : extractDeweyCodes(a.bnfEvidence);
+        a.bnfEvidence = Object.assign({}, previousEvidence, { deweys: Array.from(new Set(previousDeweys.concat(quickBnF.deweys))) });
+      }
+      if (quickBnF.evidence.length) {
+        const merge = (current, incoming) => {
+          const seen = new Set();
+          return incoming.concat(current || []).filter(item => {
+            const key = normWorkKey(item && item.title) + '|' + (item && item.verdict) + '|' + (item && item.src);
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+        };
+        const autLabel = wdWorks && wdWorks.autLabel;
+        a.researchEvidence = merge(Array.isArray(a.researchEvidence) ? a.researchEvidence : [], quickBnF.evidence);
+        wdWorks = merge(wdWorks || [], quickBnF.evidence);
+        wdWorks.autLabel = autLabel || null;
+        hasResearchEvidence = true;
+      }
+      if (quickBnF.evidence.length || quickBnF.deweys.length) {
+        quickDecision = quickAuthorDecision(a);
+        if (quickDecision && opts.onQuickDecision) opts.onQuickDecision(a, quickDecision);
+      }
+    }
+  }
   if (opts.quickOnly && (hasResearchEvidence || quickDecision)) {
     const r = applyCertification(a, wdWorks, null, opts);
     if (opts.secondControl !== false) {
@@ -2121,7 +2166,7 @@ async function decouvrirAuteurs(base, opts) {
               pendingN.delete(nameKey);
             }
           });
-          if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + ' nouveau(x) auteur(s) avec œuvres\n');
+          if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + (opts.onCandidate ? ' candidat(s) sauvegardé(s) dans la file locale' : ' nouveau(x) auteur(s) avec œuvres') + '\n');
         });
       }
       if (!piste.unique && !decAborted(opts) && !failed) {
@@ -2176,6 +2221,9 @@ function needsCertification(a) {
 async function runRecherche(opts) {
   resetSourceQuotas();
   const base = await loadRunBase(opts);
+  const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
+  const initialQueue = queueStats(queueFile);
+  process.stderr.write('File locale : ' + queueFile + ' — ' + initialQueue.enAttente + ' en attente, ' + initialQueue.certifiesAttente + ' certifié(s) à intégrer.\n');
   process.stderr.write('Recherche : initialisation de la file et de la découverte…\n');
   const result = await runParallelResearch(base, opts, {
     initial: (base.authors || []).filter(needsCertification),
@@ -2191,7 +2239,9 @@ async function runRecherche(opts) {
       const certification = await certifyAuthor(author, localOpts);
       author.works = certification.works;
       author.workCert = certification.cert;
-      stampAuthorCert(author, certification.authorDecision || authorCertStatus(author, certification.cert));
+      const decision = certification.authorDecision || authorCertStatus(author, certification.cert);
+      stampAuthorCert(author, decision);
+      if (decision.status === 'certifie') process.stderr.write('  ✅ ' + authorName(author) + ' : ' + Object.keys(certification.cert || {}).length + ' œuvre(s) certifiée(s) — candidat certifié\n');
       return author;
     }
   });

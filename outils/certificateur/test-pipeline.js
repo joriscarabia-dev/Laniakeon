@@ -238,6 +238,60 @@ async function main() {
     fs.rmSync(searchDir, { recursive: true, force: true });
   }
 
+  const deweyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-dewey-'));
+  try {
+    const baseFile = path.join(deweyDir, 'base.json');
+    const queueFile = path.join(deweyDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [{
+      id: 'dewey1', fullName: 'Poète Dewey', wikidataId: 'Qdewey', status: 'library', works: ['Recueil'],
+      poetProfile: true,
+      researchEvidence: [{ title: 'Recueil', verdict: 'neutral', src: 'Wikidata' }]
+    }] }));
+    let catalogCalls = 0;
+    await runRecherche({
+      in: baseFile,
+      decouvrir: false,
+      attenteFile: queueFile,
+      workers: 1,
+      sources: {
+        bnfCatalog: async author => {
+          catalogCalls++;
+          return [{ title: 'Recueil', types: ['txt'], subjects: [], authors: [author], deweys: ['841.91'] }];
+        }
+      }
+    });
+    const queued = JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors[0];
+    assert.strictEqual(catalogCalls, 1, 'le second contrôle BnF doit être consulté pour un candidat sans preuve fiable');
+    assert.strictEqual(queued.state, 'certifie');
+    assert.strictEqual(queued.workCert.recueil, 'bnf', 'Dewey 841.91 doit certifier l’œuvre');
+    assert.strictEqual(queued.authorCert.status, 'certifie');
+
+    const authorProof = await certifyAuthor({
+      fullName: 'Poète Dewey', wikidataId: 'Qdewey2', works: ['Titre introuvable'], poetProfile: true,
+      researchEvidence: []
+    }, {
+      quickOnly: true,
+      sources: {
+        bnfCatalog: async author => [{ title: 'Autre titre', types: ['txt'], subjects: [], authors: [author], deweys: ['841'] }]
+      }
+    });
+    assert.strictEqual(authorProof.authorDecision.status, 'certifie', 'Dewey 841 doit aussi certifier l’auteur sans correspondance exacte de titre');
+    assert.strictEqual(authorProof.authorDecision.proof.source, 'bnf');
+
+    let unnecessaryCalls = 0;
+    const reliable = await certifyAuthor({
+      fullName: 'Déjà prouvé', wikidataId: 'Qreliable', works: ['Poèmes'],
+      researchEvidence: [{ title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' }]
+    }, {
+      quickOnly: true,
+      sources: { bnfCatalog: async () => { unnecessaryCalls++; return []; } }
+    });
+    assert.strictEqual(unnecessaryCalls, 0, 'une preuve Wikidata fiable évite le catalogue BnF');
+    assert.strictEqual(reliable.cert[normKey('Poèmes')], 'wd');
+  } finally {
+    fs.rmSync(deweyDir, { recursive: true, force: true });
+  }
+
   const waitingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-waiting-'));
   try {
     const waitingFile = path.join(waitingDir, 'attente.json');

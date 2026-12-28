@@ -67,7 +67,7 @@ module.exports = `<!doctype html>
   <div id="tab-main">
     <div class="card">
       <h2>Rechercher et certifier</h2>
-      <p class="muted">Rechercher explore en continu les auteurs de poésie française du XXe siècle et leurs œuvres sur Internet, sans publier. La certification rapide valide les choix en parallèle. Arrêter interrompt la découverte et conserve la file locale. Mettre à jour intègre les candidats certifiés et publie la base.</p>
+      <p class="muted">Rechercher explore en continu les auteurs de poésie française du XXe siècle et leurs œuvres sur Internet. Les candidats sont sauvegardés dans la file locale, pas encore dans la base partagée. La certification rapide valide les choix en parallèle. Arrêter interrompt la découverte et conserve la file. Mettre à jour intègre les candidats certifiés et publie la base.</p>
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px">
         <button id="go">Rechercher</button>
         <button class="secondary" id="updateBase">Mettre à jour</button>
@@ -358,7 +358,7 @@ async function refreshEtat() {
     if (d.error) return;
     $('e-auteurs').textContent = d.auteurs == null ? '—' : d.auteurs;
     $('e-oeuvres').textContent = d.oeuvresPoetiques == null ? '—' : d.oeuvresPoetiques;
-    $('attente').textContent = 'File locale : ' + (d.enAttente || 0) + ' en attente, ' + (d.certifiesAttente || 0) + ' certifié(s) à intégrer';
+    $('attente').textContent = 'File locale (' + (d.queueFile || '~/.laniakeon/attente.json') + ') : ' + (d.enAttente || 0) + ' en attente, ' + (d.certifiesAttente || 0) + ' certifié(s) à intégrer';
   } catch (e) {}
 }
 refreshEtat();

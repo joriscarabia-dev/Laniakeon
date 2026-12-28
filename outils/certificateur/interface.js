@@ -15,7 +15,7 @@ const os = require('os');
 const { URL } = require('url');
 const { sendReport, ghReq, REPO } = require('./journal');
 const { analyzeInvalidation, authorName } = require('./controleur');
-const { queueStats } = require('./pipeline');
+const { queueStats, DEFAULT_QUEUE_FILE } = require('./pipeline');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -778,7 +778,7 @@ const server = http.createServer((req, res) => {
         sansVerdict += Math.max(0, nW - Object.keys(cert).length);
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ auteurs: authors.length, oeuvresPoetiques, enAttente: attente.enAttente, certifiesAttente: attente.certifiesAttente, aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
+      res.end(JSON.stringify({ auteurs: authors.length, oeuvresPoetiques, enAttente: attente.enAttente, certifiesAttente: attente.certifiesAttente, queueFile: DEFAULT_QUEUE_FILE, aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
     }).catch((e) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
