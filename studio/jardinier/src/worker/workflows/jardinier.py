@@ -431,13 +431,19 @@ async def proposer_impl(rapport: str, findings: list, stats: dict, erreur_preced
             return {"action": "none", "reason": "ancien texte hors bornes (20-2000 caracteres)"}
         if (r.get("new") or "") and len(r["new"]) > 8000:
             return {"action": "none", "reason": "nouveau texte trop long"}
+    pr_body = patch.get("pr_body") or ""
+    summary = patch.get("summary") or ""
+    if isinstance(pr_body, list):
+        pr_body = "\n".join(str(item) for item in pr_body)
+    if isinstance(summary, list):
+        summary = "\n".join(str(item) for item in summary)
     return {
         "action": "fix",
         "file": chemin,
         "replacements": reps,
         "pr_title": str(patch.get("pr_title") or "Amelioration automatique du certificateur")[:200],
-        "pr_body": str(patch.get("pr_body") or "")[:2000],
-        "summary": str(patch.get("summary") or "")[:300],
+        "pr_body": str(pr_body)[:2000],
+        "summary": str(summary)[:300],
     }
 
 
@@ -527,7 +533,7 @@ async def publier_pr_impl(fichiers: dict, pr_title: str, pr_body: str, summary: 
             if len(entree) < 60:
                 entree += "- Amelioration automatique du certificateur\n"
             lignes = notes.split("\n")
-            if lignes and lignes[0].startswith("#"):
+            if lignes and lignes[0].startswith("# "):
                 notes = lignes[0] + "\n" + entree + "\n".join(lignes[1:]).lstrip("\n")
             else:
                 notes = entree.lstrip("\n") + notes
@@ -553,7 +559,7 @@ async def publier_pr_impl(fichiers: dict, pr_title: str, pr_body: str, summary: 
             "- Amelioration automatique du certificateur (Jardinier), issue du rapport de passage\n"
             "  [" + str(report_id) + "](https://github.com/" + REPO + "/issues/" + str(RAPPORTS_ISSUE)
             + "#issuecomment-" + str(report_id) + ")\n"
-            + "".join("- " + l.strip() + "\n" for l in pr_body.splitlines() if l.strip())
+            + "".join("- " + l.strip().lstrip("-").strip() + "\n" for l in pr_body.splitlines() if l.strip())
             + "\n## Verification\n"
             "- Remplacements appliques et valides par `node --check` avant ouverture de la PR\n"
             "- " + (summary or "")
