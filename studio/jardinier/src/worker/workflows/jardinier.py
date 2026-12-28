@@ -312,6 +312,7 @@ async def contexte_recent() -> str:
     )
 
 
+@workflows.activity(start_to_close_timeout=timedelta(minutes=8), retry_policy_max_attempts=2)
 async def proposer_impl(rapport: str, findings: list, stats: dict, erreur_precedente: str | None) -> dict:
     cible = erreur_precedente  # None au premier essai
     del cible
