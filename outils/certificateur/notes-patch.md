@@ -1,3 +1,9 @@
+## V82 — 2026-12-28 22:14 UTC
+- Supprime l’attente de toutes les œuvres d’une année avant la première certification : le premier auteur part dans son propre lot, puis les candidats suivants circulent par lots bornés en parallèle.
+- La file de certification consomme chaque candidat dès sa réception, sans attendre la fin de la découverte annuelle.
+- Réserve les noms pendant leur traitement pour éviter les doublons lorsque plusieurs lots sont actifs, tout en conservant les déduplications par QID, nom et invalidation.
+- Test de non-régression : la première certification est terminée alors que le lot suivant est encore bloqué.
+
 ## V81 — 2026-12-28 22:12 UTC (Jardinier, rapport #8165960134)
 - Ajoute une mention explicite pour piloter la priorité 1 dans le résumé final
 - Met en évidence le taux de certification et son évolution
