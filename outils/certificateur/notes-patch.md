@@ -1,5 +1,9 @@
 # Notes de patch — Certificateur
 
+## V67 — 2026-12-28 17:55 UTC
+- Liste fiable : tu peux maintenant transmettre tes propres références au certificateur. Crée « fiables.csv » (modèle : fiables.exemple.csv) à côté de Lancer-Certificateur.bat, une ligne par œuvre au format « Auteur;Titre » : l'œuvre est ajoutée à la base si absente, certifiée d'office (source « fiable ») et jamais retirée par les passages suivants. Une ligne « Auteur » seule est acceptée. Les auteurs absents de la base sont signalés dans le journal (orthographe à vérifier).
+- La reconnaissance des titres tolère les variantes (« Le Cornet à dés » ≡ « Le Cornet à dés (édition originale) ») : pas de doublon créé, la certification s'attache à l'œuvre déjà en base.
+
 ## V66 — 2026-12-28 17:30 UTC
 - Le catalogue BnF d'un auteur n'est plus demandé quand toutes ses œuvres sont déjà jugées (reprises entièrement certifiées = zéro requête BnF) — les 200 reprises par passage ne paient plus leur catalogue.
 - Quand il est nécessaire, le catalogue démarre en parallèle de Wikidata et du LLM local au lieu d'attendre leur tour : 1 à 3 s gagnées par auteur.

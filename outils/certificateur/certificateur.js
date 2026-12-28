@@ -760,6 +760,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     if (manual.has(w) || owned.indexOf(w) >= 0) { note(w, 'poss\u00e9d\u00e9e ou manuelle \u2014 prot\u00e9g\u00e9e'); works.push(w); continue; }
     const wk = normWorkKey(w) || String(w).toLowerCase();
     if (!existingWorks.has(wk)) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; if (a.workCert && a.workCert[wk]) delete a.workCert[wk]; continue; }
+    if (cert[wk] === 'fiable') { note(w, 'conserv\u00e9e \u2014 liste fiable de l\'utilisateur', 'fiable'); works.push(w); continue; }
     if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 titre hors po\u00e9sie', 'filtre de titre'); removed++; continue; }
     const k = wk;
     const entry = byKey[k];
@@ -1793,6 +1794,12 @@ async function main() {
     if (nBadWiki) process.stderr.write('Nettoyage : ' + nBadWiki + ' lien(s) Wikipédia de liste/portail retiré(s) (bio fausse effacée si besoin — ré-enrichissement au prochain passage).\n');
   }
   {
+    const fstats = importerFiables(base);
+    if (fstats.auteurs || fstats.introuvables.length) {
+      process.stderr.write('Liste fiable (fiables.csv) : ' + fstats.auteurs + ' auteur(s), ' + fstats.certifiees + ' œuvre(s) certifiée(s) d\u2019office (' + fstats.ajoutees + ' ajoutée(s) à la base, jamais retirées)' + (fstats.introuvables.length ? ' — introuvable(s) : ' + fstats.introuvables.slice(0, 10).join(', ') : '') + '\n');
+    }
+  }
+  {
     let mig = 0;
     for (const a of (base.authors || [])) {
       if (a.authorCert && a.authorCert.status === 'certifie' && /biographie po\u00e9tique/.test(a.authorCert.src || '')) {
@@ -2002,4 +2009,57 @@ function editionKey(s) {
 }
 
 
-module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
+/* ===== Liste fiable (fiables.csv) : auteurs et œuvres affirmés par l'utilisateur =====
+ * Une ligne « Auteur;Titre » ajoute l'œuvre si absente et la certifie d'office (source « fiable »,
+ * protégée : jamais retirée ni dé-certifiée par les passages suivants). Une ligne « Auteur » seule
+ * est acceptée (les œuvres pourront venir plus tard). Format : UTF-8, séparateur ; ou tabulation. */
+const FIABLES_FILE = path.join(__dirname, 'fiables.csv');
+function importerFiables(base) {
+  const vide = { auteurs: 0, oeuvres: 0, ajoutees: 0, certifiees: 0, introuvables: [] };
+  let txt = '';
+  try { txt = fs.readFileSync(FIABLES_FILE, 'utf8').replace(/^\uFEFF/, ''); } catch (e) { return vide; }
+  const byKey = new Map();
+  for (const a of (base.authors || [])) {
+    const k = normNameKey(authorName(a));
+    if (k && !byKey.has(k)) byKey.set(k, a);
+    const kl = normNameKey(String(a.last || ''));
+    if (kl && kl.length >= 4 && !byKey.has(kl)) byKey.set(kl, a);
+  }
+  const stats = { auteurs: 0, oeuvres: 0, ajoutees: 0, certifiees: 0, introuvables: [] };
+  const vus = new Set();
+  const liteOf = s => normWorkKey(String(s).replace(/\([^)]*\)/g, ' ')) || normWorkKey(s) || String(s).toLowerCase().trim();
+  for (const ligne of txt.split(/\r?\n/)) {
+    const l = ligne.trim();
+    if (!l || l[0] === '#') continue;
+    const parts = l.split(/[;\t]/).map(s => s.trim()).filter(Boolean);
+    if (!parts.length) continue;
+    const a = byKey.get(normNameKey(parts[0]));
+    if (!a) { if (stats.introuvables.indexOf(parts[0]) < 0) stats.introuvables.push(parts[0]); continue; }
+    if (!vus.has(a)) { vus.add(a); stats.auteurs++; }
+    if (!parts[1]) continue;
+    stats.oeuvres++;
+    if (!a._fiableLites) {
+      a._fiableLites = new Map();
+      for (const w of (a.works || [])) {
+        const ek = normWorkKey(w) || String(w).toLowerCase().trim();
+        if (!a._fiableLites.has(liteOf(w))) a._fiableLites.set(liteOf(w), ek);
+        if (!a._fiableLites.has(ek)) a._fiableLites.set(ek, ek);
+      }
+    }
+    const lk = liteOf(parts[1]);
+    let target = a._fiableLites.get(lk) || null;
+    if (!target) {
+      a.works = [].concat(a.works || [], [parts[1]]);
+      stats.ajoutees++;
+      target = normWorkKey(parts[1]) || String(parts[1]).toLowerCase().trim();
+      a._fiableLites.set(lk, target);
+      if (!a._fiableLites.has(target)) a._fiableLites.set(target, target);
+    }
+    if (!a.workCert) a.workCert = {};
+    if (!a.workCert[target]) { a.workCert[target] = 'fiable'; stats.certifiees++; }
+  }
+  for (const a of vus) delete a._fiableLites;
+  return stats;
+}
+
+module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, normWorkKey, editionKey, applyCertification, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };

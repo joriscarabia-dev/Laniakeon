@@ -179,6 +179,32 @@ base ») pour chercher dans la dernière version.
 
 Les œuvres **possédées** (cases cochées) et **ajoutées manuellement** ne sont jamais touchées.
 
+## Liste fiable : vos auteurs et œuvres de référence (fiables.csv)
+
+Créez un fichier `fiables.csv` dans le même dossier que `Lancer-Certificateur.bat`
+(donc à côté de `interface.js`), une ligne par œuvre au format :
+
+```
+Auteur;Titre de l'œuvre
+```
+
+- Séparateur `;` ou tabulation, encodage UTF-8, lignes commençant par `#` ignorées.
+- Une ligne « Auteur » seule est acceptée (les œuvres pourront venir plus tard).
+- Au chargement de la base, chaque œuvre est ajoutée si absente puis certifiée d'office
+  (source « fiable ») et **jamais retirée** par les passages suivants — comme les œuvres
+  possédées et manuelles, la décision de l'utilisateur prime sur les sources automatiques.
+- La reconnaissance des titres tolère les variantes (« Le Cornet à dés » ≡
+  « Le Cornet à dés (édition originale) ») : aucun doublon n'est créé.
+- Les auteurs absents de la base sont signalés dans le journal du passage
+  (vérifiez l'orthographe utilisée par la base).
+
+Exemple :
+
+```
+Max Jacob;Le Cornet à dés
+Claude Delarue;Le Mal du pays
+```
+
 ## Garanties
 
 - **Une œuvre absente d'Internet n'est jamais supprimée.** Sans verdict BnF ni Wikidata,
