@@ -1,4 +1,8 @@
 ## V74 — 2026-12-28 20:55 UTC
+
+## V75 — 2026-12-28 21:04 UTC (Jardinier, rapport #8163975070)
+- ['- Ajout du calcul du taux de certification (œuvres certifiées / total)', '- Affichage du taux actuel et de son évolution depuis le dernier passage', '- Conservation du style existant sans modification des commentaires', "- Utilisation des données avant passage pour calculer l'évolution", '- Formatage en pourcentage avec 1 décimale', "- Affichage de l'évolution en points de pourcentage (pp)"]
+- Ajoute le calcul et l'affichage du taux de certification avec son évolution dans le résumé final.
 - Correction du blocage possible au téléchargement : délai de 10 s appliqué aux en-têtes et à la lecture du corps de `base.json`/`removals.json`, avec validation du tableau `authors`.
 - **Rechercher** dispose d’un repli explicite vers `poesie-xxe/data/base.json` si GitHub est lent ou injoignable ; aucune bascule locale pour l’intégration ou la publication.
 - Le journal local des invalidations est utilisé si le distant est indisponible, pour préserver les blocages de réintégration.
