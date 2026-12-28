@@ -408,6 +408,16 @@ async function wikidataEntityByProp(prop, value) {
   return b ? (b.item.value.split('/').pop()) : null;
 }
 const wikidataEntityByArk = ark => wikidataEntityByProp('P268', String(ark || '').replace(/^cb/i, ''));
+async function wikidataEntityByArkCached(ark) {
+  const ck = 'qid|' + String(ark || '').replace(/[\s-]/g, '');
+  const hit = verdictsCache[ck];
+  if (hit && typeof hit === 'object' && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) return hit.q || null;
+  const q = await wikidataEntityByArk(ark);
+  verdictsCache[ck] = { t: Date.now(), q: q || '' };
+  verdictsNew++;
+  saveVerdictsCache();
+  return q;
+}
 
 /* ================= LLM local optionnel (Ollama) — signal, jamais juge unique ================= */
 
@@ -696,6 +706,12 @@ async function bnfAuthorCatalog(author) {
       for (const r of parseBnfTypes(xml2)) recs.push(r);
     } catch (e) { /* une page suffit */ }
   }
+  if (nm && parseInt(nm[1], 10) > 200) {
+    try {
+      const xml3 = await httpText(base + '&startRecord=201', 'bnf');
+      for (const r of parseBnfTypes(xml3)) recs.push(r);
+    } catch (e) { /* deux pages suffisent */ }
+  }
   return recs;
 }
 
@@ -786,9 +802,13 @@ function applyCertification(a, wdWorks, llmMap, opts) {
 }
 
 async function certifyAuthor(a, opts) {
+  /* Catalogue BnF lancé immédiatement, en parallèle de Wikidata et du LLM ;
+   * il n'est attendu (et réclamé) que si des œuvres restent indécises. */
+  let catP = null;
+  const ensureCat = () => (catP || (catP = bnfAuthorCatalog(authorName(a)).catch(() => null)));
   let qid = a.wikidataId;
   if (!qid && a.bnfArk) {
-    try { qid = await wikidataEntityByArk(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
+    try { qid = await wikidataEntityByArkCached(String(a.bnfArk).replace(/[\s-]/g, '')); } catch (e) { qid = null; }
   }
   const wdWorks = qid ? await wikidataAuthorWorks(qid) : [];
   let llmMap = null;
@@ -842,8 +862,10 @@ async function certifyAuthor(a, opts) {
     return true;
   }).slice(0, webCap);
   let cat = null;
-  try { cat = await bnfAuthorCatalog(authorName(a)); } catch (e) { /* réseau : repli requête par œuvre */ }
-  if (cat) process.stderr.write('  ' + authorName(a) + ' : catalogue BnF de l\'auteur — ' + cat.length + ' notice(s) (1 requ\u00eate pour toutes les \u0153uvres)\n');
+  if (indecises.length) {
+    cat = await ensureCat();
+    if (cat) process.stderr.write('  ' + authorName(a) + ' : catalogue BnF de l\'auteur — ' + cat.length + ' notice(s) (1 requ\u00eate pour toutes les \u0153uvres)\n');
+  }
   for (const w of indecises) {
     const ckey = normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
     const theatre = THEATRE_RE.test(w);

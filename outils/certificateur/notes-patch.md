@@ -1,5 +1,11 @@
 # Notes de patch — Certificateur
 
+## V66 — 2026-12-28 17:30 UTC
+- Le catalogue BnF d'un auteur n'est plus demandé quand toutes ses œuvres sont déjà jugées (reprises entièrement certifiées = zéro requête BnF) — les 200 reprises par passage ne paient plus leur catalogue.
+- Quand il est nécessaire, le catalogue démarre en parallèle de Wikidata et du LLM local au lieu d'attendre leur tour : 1 à 3 s gagnées par auteur.
+- Catalogue BnF étendu à 300 notices (3 pages) au lieu de 200 : les gros fonds (type Maurice Fournier, 163+ notices) sont désormais complets.
+- La résolution d'identifiant Wikidata depuis l'ark BnF est mise en cache 30 jours (plus de re-lookup à chaque reprise).
+
 ## V65 — 2026-12-22 13:40 UTC
 - Audit de performance : le vrai ralentisseur était la liste des œuvres Wikidata de chaque auteur, re-téléchargée à chaque passage (reprises comprises) — c'est elle qui provoquait les « trop de requêtes, nouvelle tentative dans 60 s » et endormait un worker entier. La liste est maintenant mise en cache 30 jours (1 requête par auteur au premier passage, zéro ensuite) : les reprises de 200 fiches ne redemandent plus leurs œuvres Wikidata.
 - Ollama : lots de 80 titres au lieu de 40 — moitié moins d'allers-retours pour les auteurs à beaucoup d'œuvres indécises.
