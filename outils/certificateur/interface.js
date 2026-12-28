@@ -271,6 +271,7 @@ try { state.codeVersion = null; } catch (e) {}
 })();
 
 let child = null;
+let queuedIntegration = null;
 const clients = new Set();
 let shutTimer = null;
 let manualStop = false;
@@ -389,8 +390,16 @@ function checkRemoteCertVersion(cb) {
   req.on('error', (e) => cb(e));
   req.setTimeout(10000, () => req.destroy(new Error('d\u00e9lai d\u00e9pass\u00e9')));
 }
+function certifiedQueueCount() {
+  try { return queueStats().certifiesAttente; } catch (e) { return 0; }
+}
 function selfUpdateAndRestart() {
   if (updating || state.running) return;
+  if (certifiedQueueCount() > 0) {
+    pushLog('⏸ Mise à jour différée — des candidats certifiés attendent encore leur intégration.');
+    scheduleUpdateCheck(300000);
+    return;
+  }
   updating = true;
   if (updateCheckTimer) { clearTimeout(updateCheckTimer); updateCheckTimer = null; }
   pushLog('\ud83d\udd04 Nouvelle version du certificateur disponible \u2014 mise \u00e0 jour et relancement\u2026');
@@ -431,6 +440,7 @@ function scheduleUpdateCheck(delay) {
   updateCheckTimer = setTimeout(() => {
     updateCheckTimer = null;
     if (updating || state.running) { scheduleUpdateCheck(120000); return; }
+    if (certifiedQueueCount() > 0) { scheduleUpdateCheck(300000); return; }
     checkRemoteCertVersion((err, remote) => {
       const local = localCertVersion();
       if (!err && remote && local && parseInt(remote, 10) > parseInt(local, 10)) {
@@ -443,7 +453,16 @@ function scheduleUpdateCheck(delay) {
 }
 scheduleUpdateCheck(60000);
 function startJob(opts) {
-  if (state.running) return { error: 'Un traitement est déjà en cours.' };
+  if (state.running) {
+    if (!opts.integrerAttente) return { error: 'Un traitement est déjà en cours.' };
+    queuedIntegration = opts;
+    manualStop = true;
+    pushLog('⏳ Mise à jour demandée — arrêt de la recherche puis intégration des candidats certifiés…');
+    if (child) child.kill('SIGINT');
+    broadcast({ type: 'state', state: publicState() });
+    return { ok: true, queued: true };
+  }
+  queuedIntegration = null;
   let args;
   if (opts.reprise) {
     if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans Paramètres, puis relancez.' };
@@ -506,13 +525,17 @@ function startJob(opts) {
     child.stdout.on('data', onData);
     child.stderr.on('data', onData);
     child.on('exit', (code, signal) => {
+      const nextIntegration = queuedIntegration;
+      queuedIntegration = null;
       if (buf.trim()) pushLog(buf);
       const successMessage = state.job === 'reprise'
         ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s.'
         : state.job === 'recherche'
-          ? manualStop
-            ? '\u23f9  RECHERCHE ARR\u00c9T\u00c9E \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
-            : '\u2705  RECHERCHE ET CERTIFICATION TERMIN\u00c9ES \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
+          ? nextIntegration
+            ? '\u23f3  RECHERCHE ARR\u00c9T\u00c9E — intégration des candidats certifiés…'
+            : manualStop
+              ? '\u23f9  RECHERCHE ARR\u00c9T\u00c9E \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
+              : '\u2705  RECHERCHE ET CERTIFICATION TERMIN\u00c9ES \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
           : state.job === 'integration'
             ? '\u2705  MISE \u00c0 JOUR TERM\u00c9E \u2014 la base certifi\u00e9e est publi\u00e9e.'
             : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour.';
@@ -521,7 +544,11 @@ function startJob(opts) {
       state.exitCode = code;
       child = null;
       broadcast({ type: 'state', state: publicState() });
-      scheduleUpdateCheck(20000);
+      if (nextIntegration && updateCheckTimer) {
+        clearTimeout(updateCheckTimer);
+        updateCheckTimer = null;
+      }
+      if (!nextIntegration) scheduleUpdateCheck(20000);
       const snap = state.log.slice();
       const meta = jobMeta || { startedAt: Date.now(), opts: '' };
       pushLog('\ud83d\udce4 Envoi du journal à l\'agent…');
@@ -547,8 +574,14 @@ function startJob(opts) {
       }).catch((e) => {
         pushLog('\u26a0\ufe0f Journal non envoy\u00e9 : ' + (e && e.message ? e.message : e));
         broadcast({ type: 'state', state: publicState() });
+      }).then(() => {
+        if (nextIntegration) {
+          const started = startJob(nextIntegration);
+          if (started.error) pushLog('⛔ ' + started.error);
+        }
       });
     });
+    if (manualStop || queuedIntegration) child.kill('SIGINT');
     broadcast({ type: 'state', state: publicState() });
   });
   return { ok: true };

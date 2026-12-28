@@ -44,6 +44,8 @@ assert.strictEqual(reprise.ecartes.length, 1);
 assert.ok(!page.includes('id="continu"'));
 assert.ok(page.includes('id="go"'));
 assert.ok(page.includes('id="updateBase"'));
+assert.ok(page.includes("$('updateBase').disabled = s.running && s.job === 'integration'"));
+assert.ok(page.includes('Mettre à jour arrête la recherche en cours'));
 assert.ok(page.includes('id="e-auteurs"'));
 assert.ok(page.includes('id="e-oeuvres"'));
 assert.ok(page.includes('id="ollamaUrl"'));

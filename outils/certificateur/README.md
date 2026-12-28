@@ -48,7 +48,8 @@ L'écran principal propose deux actions distinctes :
   Les candidats sont enregistrés dans `~/.laniakeon/attente.json`, sans publication de la base.
   **Arrêter** interrompt la découverte, sauvegarde la file et laisse les certifications en cours se terminer ;
 - **Mettre à jour** intègre les candidats certifiés de cette file et publie la base après confirmation
-  et présence du jeton GitHub. Les candidats encore en attente ne sont pas intégrés.
+  et présence du jeton GitHub. Si la recherche continue est active, elle est arrêtée proprement avant
+  l’intégration. Les candidats encore en attente ne sont pas intégrés.
 
 Ollama, le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
 d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale.
