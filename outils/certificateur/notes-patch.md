@@ -1,3 +1,8 @@
+## V77 — 2026-12-28 21:37 UTC
+- Fiabilise le repli Wikidata : requêtes individuelles bornées, suspension après une erreur serveur et marquage des QID indisponibles pour éviter les doublons de requêtes.
+- Le Jardinier ne bloque plus un nouveau rapport à cause d’une PR fusionnée ou d’un autre rapport ; seule une PR ouverte pour le même rapport est bloquante.
+- Tests de reprise Wikidata et du garde-fou du Jardinier ajoutés.
+
 ## V76 — 2026-12-28 21:08 UTC
 - Corrige le taux de certification pour ne compter que les sources fiables ou utilisateur, sans écrire d’instantané temporaire dans les fiches.
 - Répare l’insertion des notes automatiques du Jardinier et normalise les résumés de patch.

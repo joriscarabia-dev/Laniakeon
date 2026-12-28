@@ -249,6 +249,39 @@ async function main() {
     apiJSON: async () => { chunkRequests++; return { results: { bindings: [] } }; }
   });
   assert.strictEqual(chunkRequests, 3, '23 QID avec des lots de 10 doivent produire 3 requêtes');
+
+  const fallbackRows = (qid, title) => [{
+    author: { value: 'http://www.wikidata.org/entity/' + qid },
+    work: { value: 'http://www.wikidata.org/entity/W' + qid.slice(1) },
+    workLabel: { value: title },
+    desc: { value: 'recueil de poèmes' },
+    autLabel: { value: 'Auteur ' + qid }
+  }];
+  let fallbackCalls = 0;
+  const fallbackWorks = await wikidataAuthorsWorksBulk(['Q9001', 'Q9002'], {
+    bulkSize: 2,
+    sourceWorkers: 1,
+    apiJSON: async url => {
+      fallbackCalls++;
+      if (fallbackCalls === 1) throw new Error('HTTP 502 — test');
+      const qid = decodeURIComponent(url).includes('wd:Q9001') ? 'Q9001' : 'Q9002';
+      return { results: { bindings: fallbackRows(qid, 'Poème ' + qid) } };
+    }
+  });
+  assert.strictEqual(fallbackCalls, 3, 'le lot en échec doit être repris par QID');
+  assert.strictEqual(fallbackWorks.get('Q9001')[0].title, 'Poème Q9001');
+  assert.strictEqual(fallbackWorks.get('Q9002')[0].title, 'Poème Q9002');
+
+  let unavailableCalls = 0;
+  const unavailableWorks = await wikidataAuthorsWorksBulk(['Q9101', 'Q9102', 'Q9103', 'Q9104'], {
+    bulkSize: 2,
+    workers: 1,
+    sourceWorkers: 1,
+    apiJSON: async () => { unavailableCalls++; throw new Error('HTTP 502 — test'); }
+  });
+  assert.strictEqual(unavailableCalls, 2, 'la panne serveur doit suspendre le repli après une erreur');
+  assert.strictEqual(unavailableWorks.size, 4);
+  for (const qid of ['Q9101', 'Q9102', 'Q9103', 'Q9104']) assert.deepStrictEqual(unavailableWorks.get(qid), []);
   console.log('Tests du pipeline et de la certification rapide : OK');
 }
 
