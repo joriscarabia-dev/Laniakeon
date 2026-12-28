@@ -1,3 +1,9 @@
+## V72 — 2026-12-28 20:34 UTC
+- Lecture locale des codes Dewey BnF (`080`, `082`, `606`, `608`) : `841.91` et le préfixe large `841` alimentent la certification des œuvres, sans supprimer les exclusions de supports non textuels.
+- Nouveaux parseurs VIAF (HTML, MARC champ 300, accents décomposés) et LoC JSON-LD : une occupation explicite de poète certifie l’auteur, une occupation non poétique claire permet un écartement rapide, sans certifier automatiquement les œuvres.
+- Les preuves d’auteur VIAF/BnF/LoC sont conservées dans la file et la base ; les notices brutes ne sont pas réintégrées dans `base.json`. Aucun nouvel appel réseau n’est ajouté ; l’enrichissement RDF BnF existant fournit aussi `bnfEvidence`.
+- Ajout de la suite hors ligne `test-authorites.js` pour les codes, formats, accents, écartements et intégrations.
+
 ## V71 — 2026-12-28 19:44 UTC
 - Suppression du mode continu, de sa case dans l’interface et de l’option CLI `--continu` : un clic produit un traitement unique, sans boucle de passages.
 - Séparation de **Rechercher** et **Mettre à jour**. Rechercher alimente `~/.laniakeon/attente.json` sans publier ; Mettre à jour intègre les candidats certifiés et publie après confirmation.

@@ -3,17 +3,31 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { authorityProof } = require('./authorites');
 
 const DEFAULT_QUEUE_FILE = path.join(os.homedir(), '.laniakeon', 'attente.json');
 const RELIABLE_CERTS = new Set(['bnf', 'wd', 'ol', 'gb', 'fiable', 'admin']);
+const RELIABLE_AUTHOR_SOURCES = new Set(['bnf', 'viaf', 'loc']);
 
 function hasReliableCertification(author) {
   return Object.values(author && author.workCert || {}).some(value => RELIABLE_CERTS.has(value));
 }
 
+function hasReliableAuthorProof(author) {
+  if (!author) return false;
+  const authority = authorityProof(author);
+  if (authority) return authority.status === 'certifie' && !!authority.proof;
+  const stored = [author.authorProof, author.authorCert && author.authorCert.proof];
+  return stored.some(proof => {
+    if (!proof) return false;
+    if (typeof proof === 'string') return /viaf|bnf/i.test(proof);
+    return proof.type === 'author' && RELIABLE_AUTHOR_SOURCES.has(proof.source);
+  });
+}
+
 function certificationState(author) {
   const status = author && author.authorCert && author.authorCert.status;
-  if (status === 'certifie' && hasReliableCertification(author)) return 'certifie';
+  if (status === 'certifie' && (hasReliableCertification(author) || hasReliableAuthorProof(author))) return 'certifie';
   if (status === 'ecarte') return 'ecarte';
   return 'attente';
 }
@@ -170,7 +184,12 @@ function integrateCertified(base, filePath, markIntegrated, removals) {
   for (const entry of entries) {
     if (!isCertifiedQueueEntry(entry)) continue;
     const candidate = JSON.parse(JSON.stringify(entry));
-    for (const field of ['state', 'certifiedAt', 'integratedAt', 'lastError', 'origin', 'researchEvidence', 'researchAuthorLabel']) delete candidate[field];
+    const authority = authorityProof(entry);
+    if (authority && authority.status === 'certifie') {
+      candidate.authorProof = candidate.authorProof || authority.proof;
+      candidate.authorCert = Object.assign({}, candidate.authorCert, { proof: (candidate.authorCert && candidate.authorCert.proof) || authority.proof });
+    }
+    for (const field of ['state', 'certifiedAt', 'integratedAt', 'lastError', 'origin', 'researchEvidence', 'researchAuthorLabel', 'viafRecord', 'viafXml', 'viafData', 'bnfAuthorRecord', 'bnfRecord', 'bnfData', 'authorities']) delete candidate[field];
     const qid = candidate.wikidataId ? String(candidate.wikidataId).toUpperCase() : '';
     const name = nameKey(candidate);
     if ((qid && blockedQids.has(qid)) || (name && blockedNames.has(name))) {
@@ -235,6 +254,7 @@ module.exports = {
   saveQueue,
   queueStats,
   hasReliableCertification,
+  hasReliableAuthorProof,
   certificationState,
   isCertifiedQueueEntry,
   runParallelResearch,

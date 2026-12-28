@@ -1,5 +1,7 @@
 'use strict';
 
+const { authorityProof, authorityText, authorityEvidence } = require('./authorites');
+
 const RELIABLE_CERTS = new Set(['bnf', 'wd', 'ol', 'gb']);
 const USER_CERTS = new Set(['fiable', 'admin']);
 const POET_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|poet\b|poems|poetry)/i;
@@ -17,17 +19,19 @@ function authorName(a) {
 
 function authorText(a) {
   const occupations = a && Array.isArray(a.occupations) ? a.occupations : [];
-  return [occupations.join(' '), a && a.description || '', String(a && a.bio || '').slice(0, 600)].join(' ');
+  return [occupations.join(' '), a && a.description || '', String(a && a.bio || '').slice(0, 600), authorityText(a)].join(' ');
 }
 
 function officialSources(a) {
   const sources = [];
-  if (a && a.bnfArk) sources.push('BnF');
-  if (a && a.isniId) sources.push('ISNI');
-  if (a && a.viafId) sources.push('VIAF');
-  if (a && a.gndId) sources.push('GND');
-  if (a && a.locId) sources.push('LoC');
-  if (a && a.wikidataId) sources.push('Wikidata');
+  const evidence = authorityEvidence(a);
+  const add = source => { if (!sources.includes(source)) sources.push(source); };
+  if (a && (a.bnfArk || evidence.bnf.poet || evidence.bnf.nonPoet)) add('BnF');
+  if (a && a.isniId) add('ISNI');
+  if (a && (a.viafId || evidence.viaf.poet || evidence.viaf.nonPoet)) add('VIAF');
+  if (a && a.gndId) add('GND');
+  if (a && (a.locId || evidence.loc.poet || evidence.loc.nonPoet)) add('LoC');
+  if (a && a.wikidataId) add('Wikidata');
   return sources;
 }
 
@@ -77,12 +81,15 @@ function quickAuthorDecision(a) {
   if (Object.values(cert).some(value => RELIABLE_CERTS.has(value))) {
     return { status: 'certifie', src: 'au moins une œuvre associée est poétique dans une source fiable' };
   }
+  const authority = authorityProof(a);
+  if (authority && authority.status === 'certifie') return authority;
   const text = authorText(a);
   const textualPoet = POET_RE.test(text);
   const nonPoet = NON_PERSON_RE.test((a && a.description) || '') || (NON_POET_RE.test(text) && !textualPoet);
   if (!nonPoet && officialSources(a).length && (textualPoet || (a && a.poetProfile === true))) {
     return { status: 'poete', src: 'poète confirmé par les indices biographiques et une ancre officielle' };
   }
+  if (authority && authority.status === 'ecarte' && !textualPoet && !(a && a.poetProfile === true)) return authority;
   return null;
 }
 
@@ -109,6 +116,9 @@ function secondAuthor(a, cert) {
   const poet = textualPoet || (a && a.poetProfile === true);
   const nonPoet = NON_PERSON_RE.test((a && a.description) || '') || (NON_POET_RE.test(text) && !textualPoet);
   const current = a && a.authorCert && a.authorCert.status;
+  const authority = authorityProof(a);
+  if (authority && authority.status === 'certifie') return authority;
+  if (authority && authority.status === 'ecarte' && !reliable && !userProof && !textualPoet && !(a && a.poetProfile === true)) return authority;
   if (nonPoet && !reliable && !userProof && !textualPoet) {
     return { status: 'ecarte', src: 'second contrôle : profil non poétique sans œuvre ni référence utilisateur fiable' };
   }
