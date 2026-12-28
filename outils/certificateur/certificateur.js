@@ -347,6 +347,9 @@ async function apiJSON(url) {
 }
 
 async function wikidataAuthorWorks(qid) {
+  const ck = 'wd|' + qid;
+  const hit = verdictsCache[ck];
+  if (hit && typeof hit === 'object' && Array.isArray(hit.w) && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) return hit.w;
   const query =
     'SELECT ?work ?workLabel ?gLabel ?cLabel ?lLabel ?date ?desc WHERE { ?work wdt:P50 wd:' + qid + ' .' +
     ' OPTIONAL { ?work wdt:P136 ?g } OPTIONAL { ?work wdt:P31 ?c } OPTIONAL { ?work wdt:P407 ?l } OPTIONAL { ?work wdt:P577 ?date }' +
@@ -376,6 +379,9 @@ async function wikidataAuthorWorks(qid) {
     if (v === 'neutral') v = descVerdict(cur.descs) || 'neutral';
     out.push({ title: cur.title, verdict: v, lang: cur.lang, year: cur.year });
   }
+  verdictsCache[ck] = { t: Date.now(), w: out };
+  verdictsNew++;
+  if (verdictsNew % 20 === 0) saveVerdictsCache();
   return out;
 }
 
@@ -547,7 +553,7 @@ let lastBnf = 0, lastOl = 0, lastIdref = 0;
 
 async function httpText(url, which) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const GAP = (which === 'bnf' || which === 'gnd' || which === 'idref') ? 250 : 1100;
+    const GAP = (which === 'bnf' || which === 'gnd' || which === 'idref') ? 250 : 800;
     const last = which === 'ol' ? lastOl : which === 'idref' ? lastIdref : lastBnf;
     const gap = Date.now() - last;
     if (gap < GAP) await sleep(GAP - gap);
@@ -808,10 +814,10 @@ async function certifyAuthor(a, opts) {
     const batch = pending;
     process.stderr.write('  ' + authorName(a) + ' : ' + batch.length + ' titre(s) ambigu(s) soumis au LLM local (' + opts.model + ')' + (Object.keys(llmMap).length ? ' — ' + Object.keys(llmMap).length + ' déjà connus du cache' : '') + '\n');
     try {
-      for (let i = 0; i < batch.length; i += 40) {
-        const part = await ollamaClassify(opts.ollama, opts.model, authorName(a), batch.slice(i, i + 40));
+      for (let i = 0; i < batch.length; i += 80) {
+        const part = await ollamaClassify(opts.ollama, opts.model, authorName(a), batch.slice(i, i + 80));
         Object.assign(llmMap, part);
-        for (const w of batch.slice(i, i + 40)) {
+        for (const w of batch.slice(i, i + 80)) {
           const v = part[w];
           if (!v) continue;
           verdictsCache['llm2|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase())] = { t: Date.now(), v };
@@ -1974,4 +1980,4 @@ function editionKey(s) {
 }
 
 
-module.exports = { isPoetryWork, workVerdict, descVerdict, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
+module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, normWorkKey, editionKey, applyCertification, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, decouvrirAuteurs, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase };
