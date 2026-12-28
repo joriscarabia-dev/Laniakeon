@@ -1,0 +1,468 @@
+'use strict';
+
+module.exports = `<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<title>Certificateur — Poètes du XXe siècle</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f4ef; --card:#fff; --ink:#2b2a26; --mut:#7a766c; --acc:#7a5c2e; --ok:#2e7d4f; --warn:#b3661f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 Georgia, 'Times New Roman', serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:980px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:26px; margin:0 0 2px; }
+  .sub { color:var(--mut); margin-bottom:24px; font-size:15px; }
+  .card { background:var(--card); border:1px solid #e4ded2; border-radius:10px; padding:18px 20px; margin-bottom:18px; }
+  h2 { font-size:17px; margin:0 0 12px; font-variant:small-caps; letter-spacing:.5px; }
+  label { display:block; margin:10px 0 4px; font-size:14px; color:var(--mut); }
+  input[type=text], input[type=number], input[type=password], textarea, select { width:100%; padding:8px 10px; border:1px solid #d8d1c2; border-radius:6px; font:inherit; font-size:15px; background:#fffdf8; }
+  textarea { min-height:76px; resize:vertical; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; }
+  .row > div { flex:1; min-width:140px; }
+  .checks label, label.inline { display:flex; align-items:center; gap:8px; color:var(--ink); font-size:15px; margin:8px 0; cursor:pointer; }
+  button { font:inherit; font-size:16px; padding:10px 22px; border-radius:8px; border:1px solid var(--acc); background:var(--acc); color:#fff; cursor:pointer; }
+  button:hover { filter:brightness(1.1); }
+  button.stop { background:#fff; color:#a33; border-color:#a33; }
+  button.secondary { background:#fff; color:var(--acc); }
+  button:disabled { opacity:.45; cursor:default; }
+  .stats { display:flex; gap:12px; flex-wrap:wrap; margin-top:14px; }
+  .stat { flex:1; min-width:130px; background:#faf7f0; border:1px solid #e4ded2; border-radius:8px; padding:10px 12px; text-align:center; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { font-size:13px; color:var(--mut); }
+  .bar { height:14px; background:#eae4d6; border-radius:7px; overflow:hidden; margin-top:14px; }
+  .bar i { display:block; height:100%; background:var(--acc); width:0%; transition:width .5s; }
+  .pct { font-size:13px; color:var(--mut); margin-top:4px; }
+  pre { background:#26241f; color:#e8e2d4; padding:14px; border-radius:8px; height:320px; overflow:auto; font:13px/1.45 Consolas, monospace; white-space:pre-wrap; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; color:var(--ink); }
+  .aut-card { display:flex; gap:12px; padding:10px 12px; margin:6px 0; border:1px solid #eee7d8; border-radius:10px; background:#fff; cursor:pointer; align-items:center; }
+  .aut-card:hover { background:#faf7f0; box-shadow:0 1px 4px rgba(60,50,20,.08); }
+  .aut-photo { width:54px; height:54px; border-radius:10px; object-fit:cover; background:#efe9db; flex:0 0 auto; }
+  .fiche-photo { width:160px; max-width:40vw; border-radius:10px; object-fit:cover; background:#efe9db; flex:0 0 auto; }
+  .works-box { max-height:340px; overflow-y:auto; border:1px solid #e4ded2; border-radius:8px; padding:6px 12px; background:#faf7f0; }
+  .works-box li { margin:4px 0; }
+  .tabs { display:flex; gap:8px; margin:14px 0 4px; flex-wrap:wrap; }
+  .tab { padding:8px 16px; border-radius:99px; border:1px solid #d8d2c2; background:#fff; cursor:pointer; font-size:14.5px; color:var(--ink); }
+  .tab.active { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .ok { background:#e3f2e8; color:var(--ok); } .warn { background:#faeeda; color:var(--warn); }
+  a { color:var(--acc); }
+  .muted { color:var(--mut); font-size:13.5px; }
+  .invalid-entry { border-top:1px solid #eee7d8; padding:12px 0; }
+</style></head><body><div class="wrap">
+  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div>
+      <h1>Certificateur de la base poétique</h1>
+      <div class="sub">Poètes et œuvres poétiques du XXe siècle — recherche, double contrôle et invalidation traçable. Serveur local uniquement.</div>
+    </div>
+    <div style="flex:0 0 auto;text-align:right;font-size:13px;color:var(--mut)">
+      <span id="maj" class="badge" style="display:none"></span>
+      <div id="basever" class="badge" style="display:none;margin-top:5px"></div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tabbtn-main">🔎 Certificateur</button>
+    <button class="tab" id="tabbtn-base">📚 Base et invalidations</button>
+    <button class="tab" id="tabbtn-params">⚙️ Paramètres</button>
+  </div>
+
+  <div id="tab-main">
+    <div class="card">
+      <h2>Rechercher de nouveaux auteurs et œuvres</h2>
+      <p class="muted">La recherche Wikidata est suivie d’un second contrôle avec des sources fiables. Les auteurs non poétiques sont filtrés avant leur intégration ; Ollama ne certifie jamais seul.</p>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px">
+        <button id="go">Rechercher et mettre à jour</button>
+        <label class="inline" style="margin:0"><input type="checkbox" id="continu"> Continuer automatiquement</label>
+        <button id="stop" class="stop" style="display:none">Arrêter</button>
+      </div>
+      <p class="muted" style="margin-bottom:0">La base sera publiée sur GitHub à la fin du passage. Ajoutez votre jeton dans Paramètres si nécessaire.</p>
+      <div class="bar"><i id="barfill"></i></div>
+      <div class="pct" id="pct"></div>
+      <div class="stats">
+        <div class="stat"><b id="s-cert">—</b><span>œuvres certifiées</span></div>
+        <div class="stat"><b id="s-rem">—</b><span>œuvres retirées</span></div>
+        <div class="stat"><b id="s-unc">—</b><span>à vérifier</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Base partagée</h2>
+      <div class="stats">
+        <div class="stat"><b id="e-auteurs">—</b><span>auteurs dans la base</span></div>
+        <div class="stat"><b id="e-oeuvres">—</b><span>œuvres poétiques certifiées</span></div>
+      </div>
+      <p class="muted" style="margin-bottom:0">Compteurs actualisés toutes les 30 secondes à partir de la base locale.</p>
+    </div>
+
+    <div class="card">
+      <h2 style="display:flex;align-items:center;justify-content:space-between;gap:10px">Journal <button class="secondary" id="logcopy" style="flex:0 0 auto">📋 Copier</button></h2>
+      <pre id="log"></pre>
+      <p class="muted" style="margin-bottom:0">Le second contrôle et chaque décision sont consignés avec leur source.</p>
+    </div>
+  </div>
+
+  <div id="tab-base" style="display:none">
+    <div class="card">
+      <h2>Base des poètes</h2>
+      <p class="muted">Consultez les fiches et invalidez un auteur si le contrôle est incorrect.</p>
+      <div class="row">
+        <div style="flex:2"><label>Nom, description…</label><input type="text" id="bq" placeholder="ex. Samain, poétesse, Madagascar…"></div>
+        <div><label>Statut</label><select id="bstatut">
+          <option value="">Tous</option>
+          <option value="certifie">✅ Certifiés</option>
+          <option value="poete">✒️ Poètes</option>
+          <option value="inconnu">❔ Inconnus</option>
+          <option value="a-verifier">⚠️ À vérifier</option>
+          <option value="sans-info">— Sans information</option>
+          <option value="ecarte">🚫 Écartés</option>
+        </select></div>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <button id="bbtn">Afficher</button>
+        <button class="secondary" id="brefresh">🔄 Rafraîchir</button>
+      </div>
+      <div id="bres" style="margin-top:14px"></div>
+    </div>
+    <div class="card">
+      <h2>Invalidations et analyse</h2>
+      <p class="muted">Chaque invalidation répond à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction éviter sa répétition ?</p>
+      <button class="secondary" id="binvalidations">Analyser les invalidations</button>
+      <div id="invalidres" style="margin-top:14px"></div>
+    </div>
+  </div>
+
+  <div id="tab-params" style="display:none">
+    <div class="card">
+      <h2>Options</h2>
+      <div class="checks">
+        <label><input type="checkbox" id="ollama"> Utiliser Ollama comme indice de classification</label>
+      </div>
+      <div class="row" id="ollamaRow" style="display:none">
+        <div><label>Adresse Ollama</label><input type="text" id="ollamaUrl" value="http://localhost:11434"></div>
+        <div><label>Modèle</label><input type="text" id="model" value="mistral-small"></div>
+      </div>
+      <p class="muted" style="margin-bottom:0">Ollama ne certifie jamais seul : le second contrôle exige une source fiable.</p>
+    </div>
+
+    <div class="card">
+      <h2>Jeton et état</h2>
+      <div>Jeton GitHub (GH_TOKEN) : <span id="token" class="badge"></span></div>
+      <div id="tokenRow" style="display:none;margin-top:10px">
+        <label for="tokin">Collez votre jeton d’accès personnel (ghp_… ou github_pat_…)</label>
+        <div class="row">
+          <input type="password" id="tokin" placeholder="ghp_…" autocomplete="off" style="flex:1;min-width:0">
+          <button id="toksave" style="flex:0 0 auto">Enregistrer</button>
+          <button id="toktest" style="flex:0 0 auto">Tester</button>
+          <button id="tokforget" class="stop" style="flex:0 0 auto;display:none">Oublier</button>
+        </div>
+        <div id="toktestres" style="display:none;margin-top:8px;font-size:14px"></div>
+        <p class="muted">Le jeton est mémorisé hors du dépôt, sur cet ordinateur. Permissions nécessaires : Contents et Issues en lecture/écriture.</p>
+      </div>
+      <div style="margin-top:6px">État : <span id="etat" class="badge"></span> · <a href="#" id="tokmanage">gérer le jeton</a></div>
+    </div>
+
+    <div class="tabs" style="margin-top:4px">
+      <button class="tab active" id="ptab-notes">📝 Notes de patch</button>
+      <button class="tab" id="ptab-credits">ℹ️ Crédits</button>
+    </div>
+    <div id="ptab-notes-body" class="card">
+      <h2>Notes de patch</h2>
+      <div id="notes-body" style="font-size:14px;line-height:1.55">Chargement…</div>
+    </div>
+    <div id="ptab-credits-body" class="card" style="display:none">
+      <h2>Crédits</h2>
+      <div id="credits-body" style="font-size:14px;line-height:1.7"></div>
+    </div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const FLAG = (code) => String.fromCodePoint(...code.split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
+const NEWLINE = String.fromCharCode(10);
+let paramsLoaded = false;
+let baseTabActive = false;
+let bOffset = 0;
+let ficheId = null;
+let cur = null;
+let tokManage = false;
+function escHtml(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function showTab(which) {
+  const main = which === 'main';
+  baseTabActive = which === 'base';
+  $('tab-main').style.display = main ? '' : 'none';
+  $('tab-base').style.display = which === 'base' ? '' : 'none';
+  $('tab-params').style.display = which === 'params' ? '' : 'none';
+  $('tabbtn-main').className = 'tab' + (main ? ' active' : '');
+  $('tabbtn-base').className = 'tab' + (which === 'base' ? ' active' : '');
+  $('tabbtn-params').className = 'tab' + (which === 'params' ? ' active' : '');
+  if (baseTabActive && !$('bres').innerHTML) doBase(0);
+  if (baseTabActive && !$('invalidres').innerHTML) doInvalidations();
+  if (which === 'params' && !paramsLoaded) loadParams();
+}
+$('tabbtn-main').addEventListener('click', () => showTab('main'));
+$('tabbtn-base').addEventListener('click', () => showTab('base'));
+$('tabbtn-params').addEventListener('click', () => showTab('params'));
+function showParamsTab(which) {
+  const notes = which === 'notes';
+  $('ptab-notes-body').style.display = notes ? '' : 'none';
+  $('ptab-credits-body').style.display = notes ? 'none' : '';
+  $('ptab-notes').className = 'tab' + (notes ? ' active' : '');
+  $('ptab-credits').className = 'tab' + (notes ? '' : ' active');
+}
+$('ptab-notes').addEventListener('click', () => showParamsTab('notes'));
+$('ptab-credits').addEventListener('click', () => showParamsTab('credits'));
+function mdLite(t) {
+  return escHtml(t).split(NEWLINE).map(l => {
+    if (/^## /.test(l)) return '<h3 style="margin:14px 0 4px">' + l.slice(3) + '</h3>';
+    if (/^- /.test(l)) return '<div style="margin:2px 0 2px 14px">• ' + l.slice(2) + '</div>';
+    if (!l.trim()) return '<div style="height:6px"></div>';
+    return '<div>' + l + '</div>';
+  }).join('');
+}
+async function loadParams() {
+  paramsLoaded = true;
+  showParamsTab('notes');
+  try {
+    const r = await fetch('/api/notes');
+    const t = await r.text();
+    $('notes-body').innerHTML = t.trim() ? mdLite(t) : '<p class="muted">Aucune note pour l’instant.</p>';
+  } catch (e) {
+    $('notes-body').innerHTML = '<p class="muted">Notes indisponibles : ' + escHtml(String(e)) + '</p>';
+  }
+  const v = (cur && cur.version) ? cur.version : '?';
+  $('credits-body').innerHTML = '<p><b>Certificateur de la base poétique</b></p><p>Version V' + escHtml(v) + ' — recherche, second contrôle et invalidation analysée.</p><p>Sources : BnF, Wikidata, OpenLibrary et Google Books. Ollama est seulement un indice. Serveur local, rien n’est exposé sur le réseau.</p>';
+}
+const BSTAT = {
+  certifie: ['✅ Certifié', 'ok'], poete: ['✒️ Poète', 'ok'], inconnu: ['❔ Inconnu', ''],
+  'a-verifier': ['⚠️ À vérifier', 'warn'], 'sans-info': ['— Sans information', ''], ecarte: ['🚫 Écarté', 'warn']
+};
+const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', gb: '✅ Google Books', llm: 'Indice Ollama', admin: '✅ Admin', fiable: '✅ Référence fiable' };
+function photoHtml(src, cls) {
+  if (src) return '<div class="' + cls + '" style="overflow:hidden;display:flex;align-items:center;justify-content:center"><img src="' + escHtml(src) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()"></div>';
+  return '<div class="' + cls + '" style="display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px">👤</div>';
+}
+function bindCards() {
+  document.querySelectorAll('.aut-card').forEach(el => el.addEventListener('click', () => doFiche(el.getAttribute('data-id'))));
+}
+function showListeCachee() {
+  if (!doBase.lastHtml) return false;
+  ficheId = null;
+  $('bres').innerHTML = doBase.lastHtml;
+  window.scrollTo(0, doBase.lastY || 0);
+  bindCards();
+  return true;
+}
+async function doBase(off) {
+  bOffset = off || 0;
+  ficheId = null;
+  if (!$('bres').innerHTML) $('bres').innerHTML = '<p class="muted">Lecture de la base locale…</p>';
+  try {
+    const u = new URL('/api/search', location);
+    u.searchParams.set('q', $('bq').value);
+    u.searchParams.set('statut', $('bstatut').value);
+    u.searchParams.set('all', '1');
+    const d = await (await fetch(u)).json();
+    if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
+    const sig = d.total + '|' + d.page.map(a => a.id + ':' + a.statut + ':' + a.certifiees).join(',');
+    if (sig === doBase.lastSig) return;
+    doBase.lastSig = sig;
+    const y = window.scrollY;
+    let html = '<p class="muted">' + d.total + ' auteur(s) — cliquez sur un auteur pour sa fiche</p>';
+    html += d.page.map(a => {
+      const bl = BSTAT[a.statut] || BSTAT['sans-info'];
+      return '<div class="aut-card" data-id="' + escHtml(a.id) + '">' + photoHtml(a.photo, 'aut-photo') +
+        '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">' + escHtml(a.nom) + '</b>' +
+        (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') + '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
+        '<div class="muted">' + (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') + (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') + ' · ' + a.oeuvres + ' œuvre(s), ' + a.certifiees + ' certifiée(s)</div>' +
+        (a.description ? '<div class="muted">' + escHtml(a.description) + '</div>' : '') + '</div></div>';
+    }).join('');
+    $('bres').innerHTML = html;
+    window.scrollTo(0, y);
+    doBase.lastHtml = html;
+    bindCards();
+  } catch (e) {
+    $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
+  }
+}
+async function doFiche(id) {
+  ficheId = id;
+  doBase.lastY = window.scrollY;
+  $('bres').innerHTML = '<p class="muted">Fiche…</p>';
+  try {
+    const d = await (await fetch('/api/author?id=' + encodeURIComponent(id))).json();
+    if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; ficheId = null; return; }
+    const bl = BSTAT[d.statut] || BSTAT['sans-info'];
+    let h = '<p><button class="secondary" id="bback">← Retour à la liste</button></p>';
+    h += '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">' + photoHtml(d.photo, 'fiche-photo') + '<div style="flex:1;min-width:220px">';
+    h += '<div style="font-size:22px"><b>' + escHtml(d.nom) + '</b>' + (d.pays || []).map(c => ' ' + FLAG(c.code)).join('') + '</div>';
+    h += '<div style="margin-top:4px"><span class="badge ' + bl[1] + '">' + bl[0] + '</span> ' + (d.statutSrc ? '<span class="muted">' + escHtml(d.statutSrc) + '</span>' : '') + '</div>';
+    h += '<div class="muted" style="margin-top:4px">' + (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') + (d.siecle ? ' · ' + escHtml(d.siecle) + 'e s.' : '') + ' · ' + d.oeuvres + ' œuvre(s), ' + d.certifiees + ' certifiée(s)</div>';
+    if ((d.occupations || []).length) h += '<div class="muted" style="margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
+    if (d.description) h += '<div class="muted" style="margin-top:6px">' + escHtml(d.description) + '</div>';
+    if (d.wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
+    h += '</div></div>';
+    if (d.bio) h += '<div style="margin-top:12px;font-size:14px"><b>Biographie</b><div class="muted" style="margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
+    if ((d.oeuvresListe || []).length) {
+      h += '<div style="margin-top:12px"><b style="font-size:14.5px">Œuvres (' + d.oeuvresListe.length + ')</b><div class="works-box" style="margin-top:6px"><ul style="margin:0;padding-left:18px;font-size:13.5px">' +
+        d.oeuvresListe.map(w => '<li>' + escHtml(w.t) + (w.c ? ' <span class="muted">(' + (WCERT[w.c] || w.c) + ')</span>' : ' <span class="muted">(❓ non vérifiée)</span>')).join('') + '</ul></div></div>';
+    }
+    h += '<div class="card" style="margin-top:18px;background:#faf7f0"><h2>Invalider cet auteur</h2><p class="muted">L’invalidation retire la fiche de la base et conserve sa copie dans le journal d’analyse.</p>' +
+      '<label>Pourquoi cet auteur doit-il être invalidé ?<textarea id="invalid-raison"></textarea></label>' +
+      '<label>Quelle erreur le certificateur a-t-il commise ?<textarea id="invalid-erreur"></textarea></label>' +
+      '<label>Quelle correction empêchera sa répétition ?<textarea id="invalid-analyse"></textarea></label>' +
+      '<button class="stop" id="binvalidconfirm">Enregistrer l’invalidation et son analyse</button></div>';
+    $('bres').innerHTML = h;
+    $('bback').addEventListener('click', () => { if (!showListeCachee()) { doBase.lastSig = null; doBase(bOffset); } });
+    $('binvalidconfirm').addEventListener('click', invalidateAuthor);
+  } catch (e) {
+    $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
+    ficheId = null;
+  }
+}
+async function invalidateAuthor() {
+  const raison = $('invalid-raison').value.trim();
+  const erreur = $('invalid-erreur').value.trim();
+  const analyse = $('invalid-analyse').value.trim();
+  if (!raison || !erreur || !analyse) { alert('Veuillez répondre aux trois questions : motif, erreur commise et correction.'); return; }
+  if (!confirm('Invalider cet auteur et publier cette invalidation avec son analyse ?')) return;
+  try {
+    const d = await (await fetch('/api/invalidate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ficheId, raison, erreur, analyse }) })).json();
+    if (d.error) { alert(d.error); return; }
+    alert(d.published ? 'Invalidation enregistrée et publiée.' : 'Invalidation enregistrée localement. Ajoutez un jeton pour la publier.');
+    doBase.lastSig = null;
+    doBase.lastHtml = null;
+    doBase(0);
+    doInvalidations();
+  } catch (e) { alert('Invalidation impossible : ' + e.message); }
+}
+async function doInvalidations() {
+  try {
+    const d = await (await fetch('/api/invalidations')).json();
+    if (d.error) { $('invalidres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
+    const list = d.invalidations || [];
+    if (!list.length) { $('invalidres').innerHTML = '<p class="muted">Aucune invalidation enregistrée.</p>'; return; }
+    $('invalidres').innerHTML = list.map(x => '<div class="invalid-entry"><b>' + escHtml(x.nom || x.auteur || 'Auteur') + '</b> <span class="badge">' + escHtml(x.statut || 'a-analyser') + '</span>' +
+      '<div style="margin-top:6px"><b>Pourquoi ?</b> ' + escHtml(x.raison || x.pourquoi || '') + '</div>' +
+      '<div style="margin-top:6px"><b>Erreur commise :</b> ' + escHtml(x.erreurCommise || x.erreur || '') + '</div>' +
+      '<div style="margin-top:6px"><b>Analyse :</b> ' + escHtml(x.analyse || '') + '</div>' +
+      '<div class="muted" style="margin-top:6px">Correction : ' + escHtml(x.correction || '') + ' · Catégorie : ' + escHtml(x.categorie || 'autre') + '</div></div>').join('');
+  } catch (e) { $('invalidres').innerHTML = '<p style="color:#a33">Analyse impossible : ' + escHtml(e.message) + '</p>'; }
+}
+$('bbtn').addEventListener('click', () => { doBase.lastSig = null; doBase(0); });
+$('brefresh').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset); });
+$('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0); });
+$('binvalidations').addEventListener('click', doInvalidations);
+setInterval(() => { if (baseTabActive && !ficheId) doBase(bOffset); }, 30000);
+async function refreshEtat() {
+  try {
+    const d = await (await fetch('/api/etat')).json();
+    if (d.error) return;
+    $('e-auteurs').textContent = d.auteurs == null ? '—' : d.auteurs;
+    $('e-oeuvres').textContent = d.oeuvresPoetiques == null ? '—' : d.oeuvresPoetiques;
+  } catch (e) {}
+}
+refreshEtat();
+setInterval(refreshEtat, 30000);
+function render(s) {
+  cur = s;
+  const m = $('maj');
+  m.style.display = '';
+  const mi = s.majInfo;
+  if (mi && mi.version) {
+    const d = new Date(mi.at);
+    m.textContent = 'V' + mi.version + ' · ' + d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    m.className = 'badge ok';
+  } else { m.textContent = 'V' + (s.version || '?') + ' · —'; m.className = 'badge'; }
+  const bv = $('basever');
+  bv.style.display = '';
+  if (s.baseVersion) {
+    let t = 'Base v' + s.baseVersion;
+    if (s.basePublishedAt) { const bd = new Date(s.basePublishedAt); t += ' · ' + bd.toLocaleDateString('fr-FR') + ' ' + bd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
+    bv.textContent = t; bv.className = 'badge ok';
+  } else { bv.textContent = 'Base v—'; bv.className = 'badge'; }
+  $('token').textContent = s.token ? (s.tokenSource === 'fichier' ? 'détecté (enregistré ici)' : 'détecté (variable GH_TOKEN)') : 'absent';
+  $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
+  $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
+  $('tokforget').style.display = s.token ? '' : 'none';
+  $('etat').textContent = s.running ? 'passage en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
+  $('etat').className = 'badge ' + (s.running ? 'warn' : 'ok');
+  $('go').disabled = s.running;
+  $('stop').style.display = s.running ? '' : 'none';
+  $('barfill').style.width = s.progress + '%';
+  $('pct').textContent = s.total ? s.done + ' / ' + s.total + ' auteurs (' + s.progress + ' %)' : '';
+  $('s-cert').textContent = s.certified || '—';
+  $('s-rem').textContent = s.removed || '—';
+  $('s-unc').textContent = s.unverified || '—';
+  $('log').textContent = s.log.join(NEWLINE);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+$('logcopy').addEventListener('click', () => {
+  const b = $('logcopy');
+  const done = () => { b.textContent = '✅ Copié'; setTimeout(() => { b.textContent = '📋 Copier'; }, 1500); };
+  const txt = $('log').textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => { fallbackCopy(txt); done(); });
+  else { fallbackCopy(txt); done(); }
+});
+function fallbackCopy(txt) {
+  const ta = document.createElement('textarea');
+  ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); } catch (e) {}
+  document.body.removeChild(ta);
+}
+const OPTKEY = 'certificateur_options';
+function saveOpts() {
+  try { localStorage.setItem(OPTKEY, JSON.stringify({ continu: $('continu').checked, ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value, model: $('model').value })); } catch (e) {}
+}
+function loadOpts() {
+  try {
+    const o = JSON.parse(localStorage.getItem(OPTKEY) || 'null');
+    if (o) {
+      $('continu').checked = !!o.continu;
+      $('ollama').checked = !!o.ollama;
+      $('ollamaUrl').value = o.ollamaUrl || 'http://localhost:11434';
+      $('model').value = o.model || 'mistral-small';
+    }
+  } catch (e) {}
+  $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
+}
+loadOpts();
+['continu', 'ollama', 'ollamaUrl', 'model'].forEach(id => $(id).addEventListener('change', saveOpts));
+$('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
+$('go').addEventListener('click', () => {
+  if (!cur || !cur.token) { alert('Ajoutez d’abord votre jeton GitHub dans Paramètres.'); showTab('params'); return; }
+  if (!confirm('Rechercher de nouveaux auteurs et œuvres, puis publier la base sur GitHub ?')) return;
+  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    continu: $('continu').checked, ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value.trim() || 'http://localhost:11434', model: $('model').value.trim(), decouvrir: true, push: true
+  })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
+});
+$('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
+$('toksave').addEventListener('click', async () => {
+  const t = $('tokin').value.trim();
+  if (!t) { alert('Collez d’abord votre jeton.'); return; }
+  try {
+    const d = await (await fetch('/set-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) })).json();
+    if (d.error) { alert(d.error); return; }
+    $('tokin').value = '';
+    $('toktest').click();
+  } catch (e) { alert('Erreur : ' + e.message); }
+});
+$('toktest').addEventListener('click', async () => {
+  const el = $('toktestres');
+  el.style.display = '';
+  el.textContent = 'Test du jeton auprès de GitHub…';
+  try {
+    const d = await (await fetch('/test-token', { method: 'POST' })).json();
+    el.textContent = d.msg || (d.ok ? '✅ Jeton valide.' : '❌ Jeton refusé.');
+  } catch (e) { el.textContent = '⚠️ Test impossible : ' + e.message; }
+});
+$('tokin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('toksave').click(); });
+$('tokmanage').addEventListener('click', (e) => { e.preventDefault(); tokManage = !tokManage; if (cur) render(cur); });
+$('tokforget').addEventListener('click', async () => {
+  if (!confirm('Effacer le jeton enregistré sur cet ordinateur ?')) return;
+  try { await fetch('/forget-token', { method: 'POST' }); } catch (err) {}
+  tokManage = true;
+  if (cur) render(cur);
+});
+const es = new EventSource('/events');
+es.onmessage = (e) => { const d = JSON.parse(e.data); if (d.state) render(d.state); };
+fetch('/state').then(r => r.json()).then(render);
+</script></body></html>`;

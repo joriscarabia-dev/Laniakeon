@@ -14,6 +14,7 @@ const path = require('path');
 const os = require('os');
 const { URL } = require('url');
 const { sendReport, ghReq, REPO } = require('./journal');
+const { analyzeInvalidation, authorName } = require('./controleur');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -62,6 +63,55 @@ const NAT_MAP = {
 };
 
 const LOCAL_BASE = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'base.json');
+const LOCAL_REMOVALS = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'removals.json');
+function emptyRemovals() {
+  return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [], invalidations: [] };
+}
+function normalizeRemovals(value) {
+  const d = value || {};
+  return {
+    maj: d.maj || null,
+    ecartes: Array.isArray(d.ecartes) ? d.ecartes : [],
+    oeuvres: Array.isArray(d.oeuvres) ? d.oeuvres : [],
+    reprisesAuteurs: Array.isArray(d.reprisesAuteurs) ? d.reprisesAuteurs : [],
+    reprisesOeuvres: Array.isArray(d.reprisesOeuvres) ? d.reprisesOeuvres : [],
+    invalidations: Array.isArray(d.invalidations) ? d.invalidations : []
+  };
+}
+async function remoteJson(filePath) {
+  const headers = { Accept: 'application/vnd.github.raw' };
+  if (ghToken()) headers.Authorization = 'Bearer ' + ghToken();
+  const res = await fetch('https://api.github.com/repos/' + REPO + '/contents/' + filePath + '?ref=main', { headers });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return JSON.parse(await res.text());
+}
+async function loadRemovals() {
+  try {
+    return normalizeRemovals(JSON.parse(fs.readFileSync(LOCAL_REMOVALS, 'utf8')));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error('lecture du journal local : ' + e.message);
+    try { return normalizeRemovals(await remoteJson('poesie-xxe/data/removals.json')); }
+    catch (remoteError) {
+      if (/HTTP 404/.test(remoteError.message)) return emptyRemovals();
+      throw remoteError;
+    }
+  }
+}
+function writeJson(filePath, value) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(value, null, 1) + '\n');
+}
+async function putRemoteJson(filePath, value, message) {
+  const token = ghToken();
+  if (!token) return false;
+  const meta = await ghReq('GET', '/repos/' + REPO + '/contents/' + filePath + '?ref=main', token);
+  if (meta.status !== 200 && meta.status !== 404) throw new Error('lecture GitHub de ' + filePath + ' : HTTP ' + meta.status);
+  const payload = { message, content: Buffer.from(JSON.stringify(value, null, 1) + '\n', 'utf8').toString('base64'), branch: 'main' };
+  if (meta.status === 200 && meta.data && meta.data.sha) payload.sha = meta.data.sha;
+  const result = await ghReq('PUT', '/repos/' + REPO + '/contents/' + filePath, token, payload);
+  if (result.status !== 200 && result.status !== 201) throw new Error('publication de ' + filePath + ' : HTTP ' + result.status);
+  return true;
+}
 async function loadBase() {
   try {
     return JSON.parse(fs.readFileSync(LOCAL_BASE, 'utf8'));
@@ -519,559 +569,7 @@ function startJob(opts) {
   return { ok: true };
 }
 
-const PAGE = `<!doctype html>
-<html lang="fr"><head><meta charset="utf-8">
-<title>Certificateur — Poètes du XXe siècle</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>
-  :root { --bg:#f6f4ef; --card:#fff; --ink:#2b2a26; --mut:#7a766c; --acc:#7a5c2e; --ok:#2e7d4f; --warn:#b3661f; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:16px/1.5 Georgia, 'Times New Roman', serif; background:var(--bg); color:var(--ink); }
-  .wrap { max-width:980px; margin:0 auto; padding:24px 16px 64px; }
-  h1 { font-size:26px; margin:0 0 2px; }
-  .sub { color:var(--mut); margin-bottom:24px; font-size:15px; }
-  .card { background:var(--card); border:1px solid #e4ded2; border-radius:10px; padding:18px 20px; margin-bottom:18px; }
-  h2 { font-size:17px; margin:0 0 12px; font-variant:small-caps; letter-spacing:.5px; }
-  label { display:block; margin:10px 0 4px; font-size:14px; color:var(--mut); }
-  input[type=text], input[type=number], input[type=password] { width:100%; padding:8px 10px; border:1px solid #d8d1c2; border-radius:6px; font:inherit; font-size:15px; background:#fffdf8; }
-  .row { display:flex; gap:14px; flex-wrap:wrap; }
-  .row > div { flex:1; min-width:140px; }
-  .checks label { display:flex; align-items:center; gap:8px; color:var(--ink); font-size:15px; margin:8px 0; cursor:pointer; }
-  button { font:inherit; font-size:16px; padding:10px 22px; border-radius:8px; border:1px solid var(--acc); background:var(--acc); color:#fff; cursor:pointer; }
-  button:hover { filter:brightness(1.1); }
-  button.stop { background:#fff; color:#a33; border-color:#a33; }
-  button:disabled { opacity:.45; cursor:default; }
-  .stats { display:flex; gap:12px; flex-wrap:wrap; margin-top:14px; }
-  .stat { flex:1; min-width:130px; background:#faf7f0; border:1px solid #e4ded2; border-radius:8px; padding:10px 12px; text-align:center; }
-  .stat b { display:block; font-size:22px; }
-  .stat span { font-size:13px; color:var(--mut); }
-  .bar { height:14px; background:#eae4d6; border-radius:7px; overflow:hidden; margin-top:14px; }
-  .bar i { display:block; height:100%; background:var(--acc); width:0%; transition:width .5s; }
-  .pct { font-size:13px; color:var(--mut); margin-top:4px; }
-  pre { background:#26241f; color:#e8e2d4; padding:14px; border-radius:8px; height:320px; overflow:auto; font:13px/1.45 Consolas, monospace; white-space:pre-wrap; }
-  .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; color:var(--ink); }
-  .aut-card { display:flex; gap:12px; padding:10px 12px; margin:6px 0; border:1px solid #eee7d8; border-radius:10px; background:#fff; cursor:pointer; align-items:center; }
-  .aut-card:hover { background:#faf7f0; box-shadow:0 1px 4px rgba(60,50,20,.08); }
-  .aut-photo { width:54px; height:54px; border-radius:10px; object-fit:cover; background:#efe9db; flex:0 0 auto; }
-  .fiche-photo { width:160px; max-width:40vw; border-radius:10px; object-fit:cover; background:#efe9db; flex:0 0 auto; }
-  .works-box { max-height:340px; overflow-y:auto; border:1px solid #e4ded2; border-radius:8px; padding:6px 12px; background:#faf7f0; }
-  .works-box li { margin:4px 0; }
-  .tabs { display:flex; gap:8px; margin:14px 0 4px; }
-  .tab { padding:8px 16px; border-radius:99px; border:1px solid #d8d2c2; background:#fff; cursor:pointer; font-size:14.5px; color:var(--ink); }
-  .tab.active { background:var(--acc); color:#fff; border-color:var(--acc); }
-  .ok { background:#e3f2e8; color:var(--ok); } .warn { background:#faeeda; color:var(--warn); }
-  a { color:var(--acc); }
-</style></head><body><div class="wrap">
-  <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
-    <div>
-      <h1>Certificateur de la base poétique</h1>
-      <div class="sub">Poètes du XXe siècle — certification BnF &amp; Wikidata, tri des œuvres, audit des auteurs. Serveur local, rien n'est exposé sur le réseau.</div>
-    </div>
-    <div style="flex:0 0 auto;text-align:right;font-size:13px;color:var(--mut)">
-      <span id="maj" class="badge" style="display:none"></span>
-      <div id="basever" class="badge" style="display:none;margin-top:5px"></div>
-    </div>
-  </div>
-
-  <div class="tabs">
-    <button class="tab active" id="tabbtn-main">📋 Certificateur</button>
-    <button class="tab" id="tabbtn-base">📚 Base des poètes</button>
-    <button class="tab" id="tabbtn-params">⚙️ Paramètres</button>
-  </div>
-
-  <div id="tab-params" style="display:none">
-    <div class="tabs" style="margin-top:4px">
-      <button class="tab active" id="ptab-notes">📝 Notes de patch</button>
-      <button class="tab" id="ptab-credits">ℹ️ Crédits</button>
-    </div>
-    <div id="ptab-notes-body" class="card">
-      <h2>Notes de patch</h2>
-      <p style="margin:0 0 10px;font-size:13.5px;color:var(--mut)">Historique des améliorations du certificateur — les dernières versions viennent du Jardinier automatique, qui analyse chaque rapport de passage.</p>
-      <div id="notes-body" style="font-size:14px;line-height:1.55">Chargement…</div>
-    </div>
-    <div id="ptab-credits-body" class="card" style="display:none">
-      <h2>Crédits</h2>
-      <div id="credits-body" style="font-size:14px;line-height:1.7"></div>
-    </div>
-  </div>
-
-  <div id="tab-main">
-
-  <div class="card">
-    <h2>Jetons &amp; état</h2>
-    <div>Jeton GitHub (GH_TOKEN) : <span id="token" class="badge"></span></div>
-    <div id="tokenRow" style="display:none;margin-top:10px">
-      <label for="tokin">Collez votre jeton d'accès personnel (ghp_… ou github_pat_…)</label>
-      <div class="row">
-        <input type="password" id="tokin" placeholder="ghp_…" autocomplete="off" style="flex:1;min-width:0">
-        <button id="toksave" style="flex:0 0 auto">Enregistrer</button>
-        <button id="toktest" style="flex:0 0 auto">Tester</button>
-        <button id="tokforget" class="stop" style="flex:0 0 auto;display:none">Oublier</button>
-      </div>
-      <div id="toktestres" style="display:none;margin-top:8px;font-size:14px"></div>
-      <div style="font-size:13px;color:var(--mut);margin-top:6px">Enregistré une fois, le jeton est mémorisé sur cet ordinateur (dossier de votre profil, <b>hors du dépôt</b>) : plus besoin de le ressaisir. <b>Un jeton collé ici a la priorité sur une éventuelle variable d'environnement GH_TOKEN</b> — pour changer de jeton, collez simplement le nouveau et enregistrez. « Oublier » efface le jeton enregistré (l'interface retombe alors sur la variable GH_TOKEN si elle existe). Créez-le sur github.com/settings/tokens (permissions « Contents : lecture et écriture » et « Issues : lecture et écriture » — le journal de passage en a besoin).</div>
-    </div>
-    <div style="margin-top:6px">État : <span id="etat" class="badge"></span> · <a href="#" id="tokmanage">gérer le jeton</a></div>
-  </div>
-
-  <div class="card">
-    <h2>État de la base partagée</h2>
-    <div class="stats">
-      <div class="stat"><b id="e-rest">—</b><span>auteurs à traiter</span></div>
-      <div class="stat"><b id="e-cert">—</b><span>certifiés (œuvres)</span></div>
-      <div class="stat"><b id="e-poe">—</b><span>poètes (biographie)</span></div>
-      <div class="stat"><b id="e-eca">—</b><span>auteurs écartés</span></div>
-      <div class="stat"><b id="e-inc">—</b><span>sans information</span></div>
-      <div class="stat"><b id="e-oev">—</b><span>œuvres sans verdict</span></div>
-    </div>
-    <p style="margin:8px 0 0;font-size:13px;color:var(--mut)">Compteurs calculés sur la base du PC (fichier local) — actualisés toutes les 30 s.</p>
-  </div>
-
-  <div class="card">
-    <h2>Lancer un passage</h2>
-    <div class="row">
-      <div><label>Nouveaux auteurs \u00e0 traiter (vide = tous)</label><input type="number" id="limit" placeholder="10 = les 10 prochains non trait\u00e9s"></div>
-      <div><label>Requêtes en parallèle</label><input type="number" id="workers" value="3" min="1" max="5"></div>
-    </div>
-    <div class="checks">
-      <label><input type="checkbox" id="push"> Publier la base sur le dépôt à la fin (l'application la récupérera)</label>
-      <label><input type="checkbox" id="ollama"> Utiliser le LLM local (Ollama) pour lever les doutes sur les titres</label>
-    </div>
-    <div class="row" id="ollamaRow" style="display:none">
-      <div><label>Modèle Ollama</label><input type="text" id="model" value="mistral-small"></div>
-    </div>
-    <div class="checks">
-      <label><input type="checkbox" id="pruneAuthors"> Retirer aussi les auteurs suspects non poétiques (œuvres possédées ou manuelles toujours protégées)</label>
-      <label><input type="checkbox" id="continu"> <b>Mode continu</b> : enchaîner les passages tout seul jusqu'à traiter toute la base (nécessite « Publier »)</label>
-      <label><input type="checkbox" id="reset"> <b>Re-audit complet depuis zéro</b> : effacer tous les verdicts puis rejuger toute la base avec les règles actuelles (long ; œuvres possédées/manuelles et ajouts admin/utilisateurs protégés)</label>
-      <label><input type="checkbox" id="decouvrir"> <b>Découvrir de nouveaux auteurs</b> avant le passage (Wikidata, 6 pistes comme l'application ; avance d'un à trois ans par passage, reprise automatique où elle s'est arrêtée)</label>
-      <label><input type="checkbox" id="enrichir"> <b>Compléter les fiches</b> avant le passage : photos, dates, descriptions manquantes via Wikidata (première utilisation : quelques minutes, ensuite quasi instantané)</label>
-    </div>
-    <div style="margin-top:14px">
-      <button id="go">Démarrer</button>
-      <button id="reprise" style="background:#fff;color:var(--acc)">Reprise…</button>
-      <button id="stop" class="stop" style="display:none">Arrêter</button>
-    </div>
-    <div class="bar"><i id="barfill"></i></div>
-    <div class="pct" id="pct"></div>
-    <div class="stats">
-      <div class="stat"><b id="s-cert">—</b><span>œuvres certifiées</span></div>
-      <div class="stat"><b id="s-rem">—</b><span>œuvres retirées</span></div>
-      <div class="stat"><b id="s-unc">—</b><span>à vérifier (conservées)</span></div>
-      <div class="stat"><b id="s-aut">—</b><span>auteurs validés</span></div>
-      <div class="stat"><b id="s-sus">—</b><span>auteurs suspects</span></div>
-      <div class="stat"><b id="s-nos">—</b><span>sans source (conservés)</span></div>
-      <div class="stat"><b id="s-eca">—</b><span>auteurs écartés</span></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Explorer la base (recherche sur PC)</h2>
-    <div class="row">
-      <div style="flex:2"><label>Nom, description…</label><input type="text" id="sq" placeholder="ex. Samain, poétesse, Madagascar…"></div>
-      <div><label>Pays</label><select id="spays"><option value="">Tous</option></select></div>
-      <div><label>Siècle</label><select id="ssiecle"><option value="">Tous</option></select></div>
-    </div>
-    <div style="margin-top:12px"><button id="sbtn">Rechercher</button></div>
-    <div id="sres" style="margin-top:14px"></div>
-  </div>
-
-  <div class="card">
-    <h2 style="display:flex;align-items:center;justify-content:space-between;gap:10px">Journal <button class="secondary" id="logcopy" style="flex:0 0 auto">📋 Copier tout le journal</button></h2>
-    <pre id="log"></pre>
-    <p style="margin:10px 0 0;font-size:14px;color:var(--mut)">Chaque décision est affichée en direct dans le journal ci-dessus, œuvre par œuvre, avec sa source.</p>
-  </div>
-  </div>
-
-  <div id="tab-base" style="display:none">
-    <div class="card">
-      <h2>Base des poètes — base du PC en direct</h2>
-      <p style="margin:0 0 12px;font-size:13.5px;color:var(--mut)">La base publiée sur GitHub, au format de l'application : fiches auteurs, statuts de certification, œuvres et leurs sources.</p>
-      <div class="row">
-        <div style="flex:2"><label>Nom, description…</label><input type="text" id="bq" placeholder="ex. Samain, poétesse, Madagascar…"></div>
-        <div><label>Statut</label><select id="bstatut">
-          <option value="">Tous</option>
-          <option value="certifie">✅ Certifiés (œuvres)</option>
-          <option value="poete">✒️ Poètes (biographie)</option>
-          <option value="inconnu">❔ Inconnus</option>
-          <option value="a-verifier">⚠️ À vérifier</option>
-          <option value="sans-info">— Sans information</option>
-          <option value="ecarte">🚫 Écartés</option>
-        </select></div>
-      </div>
-      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-        <button id="bbtn">Afficher</button>
-        <button class="secondary" id="brefresh">🔄 Rafraîchir</button>
-      </div>
-      <div id="bres" style="margin-top:14px"></div>
-    </div>
-  </div>
-</div>
-<script>
-const $ = (id) => document.getElementById(id);
-const FLAG = (code) => String.fromCodePoint(...code.split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
-let sFacetsLoaded = false, sOffset = 0;
-function escHtml(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-async function doSearch(off) {
-  sOffset = off || 0;
-  $('sres').innerHTML = '<p style="color:var(--mut)">Recherche…</p>';
-  try {
-    const u = new URL('/api/search', location);
-    u.searchParams.set('q', $('sq').value); u.searchParams.set('pays', $('spays').value);
-    u.searchParams.set('siecle', $('ssiecle').value); u.searchParams.set('offset', sOffset);
-    const d = await (await fetch(u)).json();
-    if (d.error) { $('sres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
-    if (!sFacetsLoaded) {
-      for (const c of (d.pays || [])) $('spays').insertAdjacentHTML('beforeend', '<option value="' + c.q + '">' + FLAG(c.code) + ' ' + escHtml(c.name) + '</option>');
-      for (const sc of (d.siecles || [])) $('ssiecle').insertAdjacentHTML('beforeend', '<option value="' + sc.n + '">' + escHtml(sc.label) + 'e siècle</option>');
-      sFacetsLoaded = true;
-    }
-    let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s) trouvé(s)</p>';
-    html += d.page.map(a =>
-      '<div style="padding:8px 0;border-bottom:1px solid #eee7d8">' +
-      '<b>' + escHtml(a.nom) + '</b>' +
-      (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') +
-      ' <span style="color:var(--mut);font-size:13px">' + (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') + (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') + '</span>' +
-      (a.description ? '<div style="font-size:14px;color:var(--mut)">' + escHtml(a.description) + '</div>' : '') +
-      '<div style="font-size:13px">' + a.oeuvres + ' œuvre(s), ' + a.certifiees + ' certifiée(s)' +
-      (a.bio ? ' · bio ✓' : ' · bio ✗') + ' · ' + a.sources + ' source(s) officielle(s)</div>' +
-      '</div>').join('');
-    if (sOffset + d.page.length < d.total) {
-      html += '<p><button class="secondary" id="smore">Suivant (déjà affichés : ' + (sOffset + d.page.length) + ')</button></p>';
-    }
-    $('sres').innerHTML = html;
-    const more = $('smore');
-    if (more) more.addEventListener('click', () => doSearch(sOffset + 50));
-  } catch (e) {
-    $('sres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
-  }
-}
-$('sbtn').addEventListener('click', () => doSearch(0));
-async function refreshEtat() {
-  try {
-    const d = await (await fetch('/api/etat')).json();
-    if (d.error) return;
-    $('e-rest').textContent = d.aTraiter;
-    $('e-cert').textContent = d.certifies;
-    $('e-poe').textContent = d.poetes;
-    $('e-eca').textContent = d.ecartes;
-    $('e-inc').textContent = d.inconnus;
-    $('e-oev').textContent = d.sansVerdict;
-  } catch (e) {}
-}
-refreshEtat(); setInterval(refreshEtat, 30000);
-$('sq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doSearch(0); });
-
-/* ===== Onglet Base des poètes ===== */
-let baseTabActive = false;
-function showTab(which) {
-  const main = which === 'main';
-  baseTabActive = which === 'base';
-  $('tab-main').style.display = main ? '' : 'none';
-  $('tab-base').style.display = which === 'base' ? '' : 'none';
-  $('tab-params').style.display = which === 'params' ? '' : 'none';
-  $('tabbtn-main').className = 'tab' + (main ? ' active' : '');
-  $('tabbtn-base').className = 'tab' + (which === 'base' ? ' active' : '');
-  $('tabbtn-params').className = 'tab' + (which === 'params' ? ' active' : '');
-  if (baseTabActive && !$('bres').innerHTML) doBase(0);
-  if (which === 'params' && !paramsLoaded) loadParams();
-}
-$('tabbtn-main').addEventListener('click', () => showTab('main'));
-$('tabbtn-base').addEventListener('click', () => showTab('base'));
-$('tabbtn-params').addEventListener('click', () => showTab('params'));
-
-/* ===== Onglet Paramètres : notes de patch + crédits ===== */
-let paramsLoaded = false;
-function showParamsTab(which) {
-  const notes = which === 'notes';
-  $('ptab-notes-body').style.display = notes ? '' : 'none';
-  $('ptab-credits-body').style.display = notes ? 'none' : '';
-  $('ptab-notes').className = 'tab' + (notes ? ' active' : '');
-  $('ptab-credits').className = 'tab' + (notes ? '' : ' active');
-}
-$('ptab-notes').addEventListener('click', () => showParamsTab('notes'));
-$('ptab-credits').addEventListener('click', () => showParamsTab('credits'));
-function mdLite(t) {
-  return escHtml(t).split('\\n').map(l => {
-    if (/^## /.test(l)) return '<h3 style="margin:14px 0 4px">' + l.slice(3) + '</h3>';
-    if (/^- /.test(l)) return '<div style="margin:2px 0 2px 14px">• ' + l.slice(2) + '</div>';
-    if (!l.trim()) return '<div style="height:6px"></div>';
-    return '<div>' + l + '</div>';
-  }).join('');
-}
-async function loadParams() {
-  paramsLoaded = true;
-  showParamsTab('notes');
-  try {
-    const r = await fetch('/api/notes');
-    const t = await r.text();
-    $('notes-body').innerHTML = t.trim() ? mdLite(t) : '<p style="color:var(--mut)">Aucune note pour l\\'instant — les prochaines améliorations automatiques y apparaîtront.</p>';
-  } catch (e) {
-    $('notes-body').innerHTML = '<p style="color:var(--mut)">Notes indisponibles : ' + escHtml(String(e)) + '</p>';
-  }
-  const v = (cur && cur.version) ? cur.version : '?';
-  $('credits-body').innerHTML =
-    '<p><b>Certificateur de la base poétique — « Poètes du XXe siècle »</b></p>' +
-    '<p>Version de l\\'application : <b>V' + escHtml(v) + '</b> — le badge en haut à droite donne aussi la date et l\\'heure de téléchargement.<br>' +
-    'Version de la base : badge « Base v… » en haut à droite, numérotée à chaque publication sur GitHub.</p>' +
-    '<p><b>Composants de l\\'écosystème</b></p>' +
-    '<div style="margin-left:14px">• <b>Application mobile</b> (PWA « Poètes du XXe siècle ») — lecture, abonnements par liste, marqueurs de certification, mise à jour de la base depuis GitHub.</div>' +
-    '<div style="margin-left:14px">• <b>Certificateur local</b> (ce logiciel) — certification des œuvres par BnF, Wikidata et OpenLibrary, aide du LLM local Ollama, audit des auteurs ; serveur local, rien n\\'est exposé sur le réseau.</div>' +
-    '<div style="margin-left:14px">• <b>Gardien</b> (automatisation GitHub) — validation et fusion automatiques des PR, journal des publications de base (#86).</div>' +
-    '<div style="margin-left:14px">• <b>Jardinier</b> (automatisation GitHub) — analyse chaque rapport de passage sur #110 et propose une amélioration du certificateur en PR automatique ; ses interventions apparaissent dans les notes de patch.</div>' +
-    '<p style="margin-top:10px">Sources et données : dépôt GitHub joriscarabia-dev/Laniakeon. Le jeton GitHub est stocké uniquement sur ce PC. Aucune donnée personnelle n\\'est collectée.</p>';
-}
-const BSTAT = {
-  'certifie': ['✅ Certifié (œuvres)', 'ok'],
-  'poete': ['✒️ Poète (biographie)', 'ok'],
-  'inconnu': ['❔ Inconnu', ''],
-  'a-verifier': ['⚠️ À vérifier', 'warn'],
-  'sans-info': ['— Sans information', ''],
-  'ecarte': ['🚫 Écarté', 'warn']
-};
-const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', llm: '🤖 LLM', admin: '✅ Admin' };
-let bOffset = 0;
-let ficheId = null;
-function bindCards() {
-  document.querySelectorAll('.aut-card').forEach(el => el.addEventListener('click', () => doFiche(el.getAttribute('data-id'))));
-}
-function showListeCachee() {
-  if (!doBase.lastHtml) return false;
-  ficheId = null;
-  $('bres').innerHTML = doBase.lastHtml;
-  window.scrollTo(0, doBase.lastY || 0);
-  bindCards();
-  return true;
-}
-function photoHtml(src, cls) {
-  if (src) return '<div class="' + cls + '" style="overflow:hidden;display:flex;align-items:center;justify-content:center">' +
-    '<img src="' + escHtml(src) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()"></div>';
-  return '<div class="' + cls + '" style="display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px">👤</div>';
-}
-async function doBase(off) {
-  bOffset = off || 0;
-  ficheId = null;
-  if (!$('bres').innerHTML) $('bres').innerHTML = '<p style="color:var(--mut)">Lecture de la base locale…</p>';
-  try {
-    const u = new URL('/api/search', location);
-    u.searchParams.set('q', $('bq').value);
-    u.searchParams.set('statut', $('bstatut').value);
-    u.searchParams.set('all', '1');
-    const d = await (await fetch(u)).json();
-    if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
-    const sig = d.total + '|' + d.page.map(a => a.id + ':' + a.statut + ':' + a.certifiees).join(',');
-    if (sig === doBase.lastSig) return;
-    doBase.lastSig = sig;
-    const y = window.scrollY;
-    let html = '<p style="color:var(--mut);font-size:14px">' + d.total + ' auteur(s) — base du PC · cliquez sur un auteur pour sa fiche</p>';
-    html += d.page.map(a => {
-      const bl = BSTAT[a.statut] || BSTAT['sans-info'];
-      let h = '<div class="aut-card" data-id="' + escHtml(a.id) + '">' +
-        photoHtml(a.photo, 'aut-photo') +
-        '<div style="flex:1;min-width:0">' +
-        '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="color:var(--ink);font-size:16px">' + escHtml(a.nom) + '</b>' +
-        (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') +
-        '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
-        '<div style="font-size:13px;color:var(--mut)">' +
-        (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') +
-        (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') +
-        ' · ' + a.oeuvres + ' œuvre(s), ' + a.certifiees + ' certifiée(s)</div>' +
-        (a.description ? '<div style="font-size:14px;color:var(--mut)">' + escHtml(a.description) + '</div>' : '') +
-        '</div></div>';
-      return h;
-    }).join('');
-    $('bres').innerHTML = html;
-    window.scrollTo(0, y);
-    doBase.lastHtml = html;
-    bindCards();
-  } catch (e) {
-    $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
-  }
-}
-async function doFiche(id) {
-  ficheId = id;
-  doBase.lastY = window.scrollY;
-  $('bres').innerHTML = '<p style="color:var(--mut)">Fiche…</p>';
-  try {
-    const d = await (await fetch('/api/author?id=' + encodeURIComponent(id))).json();
-    if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; ficheId = null; return; }
-    const bl = BSTAT[d.statut] || BSTAT['sans-info'];
-    let h = '<p><button class="secondary" id="bback">← Retour à la liste</button></p>';
-    h += '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">';
-    h += photoHtml(d.photo, 'fiche-photo');
-    h += '<div style="flex:1;min-width:220px">';
-    h += '<div style="font-size:22px"><b style="color:var(--ink)">' + escHtml(d.nom) + '</b>' + (d.pays || []).map(c => ' ' + FLAG(c.code)).join('') + '</div>';
-    h += '<div style="margin-top:4px"><span class="badge ' + bl[1] + '">' + bl[0] + '</span>' +
-      (d.statutSrc ? ' <span style="font-size:12.5px;color:var(--mut)">' + escHtml(d.statutSrc) + '</span>' : '') + '</div>';
-    h += '<div style="font-size:14px;color:var(--mut);margin-top:4px">' +
-      (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') +
-      (d.siecle ? ' · ' + escHtml(d.siecle) + 'e s.' : '') +
-      ' · ' + d.oeuvres + ' œuvre(s), ' + d.certifiees + ' certifiée(s)</div>';
-    if ((d.occupations || []).length) h += '<div style="font-size:13.5px;color:var(--mut);margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
-    if (d.description) h += '<div style="font-size:14px;color:var(--mut);margin-top:6px">' + escHtml(d.description) + '</div>';
-    if (d.wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
-    h += '</div></div>';
-    if (d.bio) h += '<div style="margin-top:12px;font-size:14px;color:var(--ink)"><b>Biographie</b><div style="color:var(--mut);margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
-    if ((d.oeuvresListe || []).length) {
-      h += '<div style="margin-top:12px"><b style="font-size:14.5px">Œuvres (' + d.oeuvresListe.length + ')</b>' +
-        '<div class="works-box" style="margin-top:6px"><ul style="margin:0;padding-left:18px;font-size:13.5px">' +
-        d.oeuvresListe.map(w => '<li>' + escHtml(w.t) +
-          (w.c ? ' <span style="color:var(--mut)">(' + (WCERT[w.c] || w.c) + ')</span>'
-               : ' <span style="color:var(--mut)">(❓ non vérifiée)</span>') + '</li>').join('') +
-        '</ul></div></div>';
-    }
-    $('bres').innerHTML = h;
-    $('bback').addEventListener('click', () => { if (!showListeCachee()) { doBase.lastSig = null; doBase(bOffset); } });
-  } catch (e) {
-    $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
-    ficheId = null;
-  }
-}
-$('bbtn').addEventListener('click', () => { doBase.lastSig = null; doBase(0); });
-$('brefresh').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset); });
-$('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0); });
-setInterval(() => { if (baseTabActive && !ficheId) doBase(bOffset); }, 30000);
-let cur = null;
-let tokManage = false;
-function render(s) {
-  cur = s;
-  const m = $('maj');
-  m.style.display = '';
-  const mi = s.majInfo;
-  if (mi && mi.version) {
-    const d = new Date(mi.at);
-    m.textContent = 'V' + mi.version + ' · ' + d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    m.className = 'badge ok';
-  } else {
-    m.textContent = 'V' + (s.version || '?') + ' · —';
-    m.className = 'badge';
-  }
-  const bv = $('basever');
-  bv.style.display = '';
-  if (s.baseVersion) {
-    let t = 'Base v' + s.baseVersion;
-    if (s.basePublishedAt) {
-      const bd = new Date(s.basePublishedAt);
-      t += ' · ' + bd.toLocaleDateString('fr-FR') + ' ' + bd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    }
-    bv.textContent = t;
-    bv.className = 'badge ok';
-  } else {
-    bv.textContent = 'Base v— (numérotée à la prochaine publication)';
-    bv.className = 'badge';
-  }
-  $('token').textContent = s.token ? (s.tokenSource === "fichier" ? "détecté (enregistré ici)" : "détecté (variable GH_TOKEN)") : "absent";
-  $('token').className = 'badge ' + (s.token ? 'ok' : 'warn');
-  $('tokenRow').style.display = (s.token && !tokManage) ? 'none' : '';
-  $('tokforget').style.display = s.token ? '' : 'none';
-  $('etat').textContent = s.running ? 'passage en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
-  $('etat').className = 'badge ' + (s.running ? 'warn' : 'ok');
-  $('go').disabled = s.running; $('stop').style.display = s.running ? '' : 'none'; $('reprise').disabled = s.running;
-  $('barfill').style.width = s.progress + '%';
-  $('pct').textContent = s.total ? s.done + ' / ' + s.total + ' auteurs (' + s.progress + ' %)' : '';
-  $('s-cert').textContent = s.certified || '—';
-  $('s-rem').textContent = s.removed || '—';
-  $('s-unc').textContent = s.unverified || '—';
-  $('s-aut').textContent = s.authors == null ? '—' : s.authors;
-  $('s-sus').textContent = s.suspects == null ? '—' : s.suspects;
-  $('s-nos').textContent = s.noSource == null ? '—' : s.noSource;
-  $('s-eca').textContent = s.ecartes == null ? '—' : s.ecartes;
-  $('log').textContent = s.log.join('\\n');
-  $('log').scrollTop = $('log').scrollHeight;
-}
-$('logcopy').addEventListener('click', () => {
-  const b = $('logcopy');
-  const done = () => { b.textContent = '✅ Copié'; setTimeout(() => { b.textContent = '📋 Copier tout le journal'; }, 1500); };
-  const txt = $('log').textContent;
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(txt).then(done, () => { fallbackCopy(txt); done(); });
-  } else { fallbackCopy(txt); done(); }
-});
-function fallbackCopy(txt) {
-  const ta = document.createElement('textarea');
-  ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
-  document.body.appendChild(ta); ta.select();
-  try { document.execCommand('copy'); } catch (e) {}
-  document.body.removeChild(ta);
-}
-$('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
-const OPTKEY = 'certificateur_options';
-function saveOpts() {
-  try { localStorage.setItem(OPTKEY, JSON.stringify({
-    limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
-    ollama: $('ollama').checked, model: $('model').value, pruneAuthors: $('pruneAuthors').checked,
-    continu: $('continu').checked, reset: $('reset').checked, decouvrir: $('decouvrir').checked, enrichir: $('enrichir').checked
-  })); } catch (e) {}
-}
-function loadOpts() {
-  try {
-    const o = JSON.parse(localStorage.getItem(OPTKEY) || 'null');
-    if (!o) return;
-    $('limit').value = o.limit || '';
-    $('workers').value = o.workers || '3';
-    $('push').checked = !!o.push;
-    $('ollama').checked = !!o.ollama;
-    $('model').value = o.model || 'mistral-small';
-    $('pruneAuthors').checked = !!o.pruneAuthors;
-    $('continu').checked = !!o.continu;
-    $('reset').checked = !!o.reset;
-    $('decouvrir').checked = !!o.decouvrir;
-    $('enrichir').checked = !!o.enrichir;
-    $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
-  } catch (e) {}
-}
-loadOpts();
-['limit', 'workers', 'push', 'ollama', 'model', 'pruneAuthors', 'continu', 'reset', 'decouvrir', 'enrichir'].forEach((id) => $(id).addEventListener('change', saveOpts));
-$('go').addEventListener('click', () => {
-  if ($('reset').checked && $('continu').checked) {
-    alert('Options incompatibles : « Re-audit complet depuis zéro » effacerait les verdicts au début de CHAQUE passage, et la boucle continue rejugerait indéfiniment les mêmes premiers auteurs.\\n\\nPour un re-audit complet : cochez « Re-audit complet » sans « Mode continu », en un seul passage (videz aussi le nombre max).');
-    return;
-  }
-  if ($('reset').checked && !confirm('Re-audit complet depuis z\u00e9ro : tous les verdicts actuels (certifi\u00e9s, \u00e9cart\u00e9s, \u00e0 v\u00e9rifier) seront effac\u00e9s et toute la base rejug\u00e9e. Continuer ?')) return;
-  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-    limit: $('limit').value, workers: $('workers').value, push: $('push').checked,
-    ollama: $('ollama').checked, ollamaUrl: 'http://localhost:11434', model: $('model').value,
-    pruneAuthors: $('pruneAuthors').checked, continu: $('continu').checked, reset: $('reset').checked, decouvrir: $('decouvrir').checked
-  })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
-});
-$('reprise').addEventListener('click', () => {
-  if (!confirm('Reprise : réintégrer les auteurs écartés et les œuvres retirées à tort, puis publier ?\\n\\nChaque nom n\\'est réintégré qu\\'une seule fois (immunité définitive). À utiliser uniquement après un changement de règles, jamais en routine.')) return;
-  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reprise: true }) }).then(r => r.json()).then(d => { if (d.error) alert(d.error); render(cur); });
-});
-$('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
-$('toksave').addEventListener('click', async () => {
-  const t = $('tokin').value.trim();
-  if (!t) { alert("Collez d'abord votre jeton dans le champ."); return; }
-  try {
-    const d = await (await fetch('/set-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) })).json();
-    if (d.error) { alert(d.error); return; }
-    $('tokin').value = '';
-    $('toktest').click();
-  } catch (e) { alert('Erreur : ' + e.message); }
-});
-$('toktest').addEventListener('click', async () => {
-  const el = $('toktestres');
-  el.style.display = '';
-  el.textContent = 'Test du jeton auprès de GitHub…';
-  try {
-    const d = await (await fetch('/test-token', { method: 'POST' })).json();
-    el.textContent = d.msg || (d.ok ? '✅ Jeton valide.' : '❌ Jeton refusé.');
-  } catch (e) {
-    el.textContent = '⚠️ Test impossible : ' + e.message;
-  }
-});
-$('tokin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('toksave').click(); });
-$('tokmanage').addEventListener('click', (e) => { e.preventDefault(); tokManage = !tokManage; if (cur) render(cur); });
-$('tokforget').addEventListener('click', async () => {
-  if (!confirm('Effacer le jeton enregistré sur cet ordinateur ?')) return;
-  try { await fetch('/forget-token', { method: 'POST' }); } catch (err) {}
-  tokManage = true;
-  if (cur) render(cur);
-});
-const es = new EventSource('/events');
-es.onmessage = (e) => { const d = JSON.parse(e.data); if (d.state) render(d.state); };
-fetch('/state').then(r => r.json()).then(render);
-</script></body></html>`;
+const PAGE = require('./interface-page');
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
@@ -1204,6 +702,72 @@ const server = http.createServer((req, res) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
     });
+  } else if (u.pathname === '/api/invalidations') {
+    loadRemovals().then((removals) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ invalidations: removals.invalidations }));
+    }).catch((e) => {
+      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Journal injoignable : ' + e.message }));
+    });
+  } else if (u.pathname === '/api/invalidate' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (d) => { body += d; if (body.length > 1e6) req.destroy(); });
+    req.on('end', async () => {
+      try {
+        const input = JSON.parse(body || '{}');
+        const id = String(input.id || '');
+        const raison = String(input.raison || '').trim();
+        const erreur = String(input.erreur || '').trim();
+        const analyse = String(input.analyse || '').trim();
+        if (!id || !raison || !erreur || !analyse) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Le motif, l’erreur commise et la correction sont obligatoires.' }));
+          return;
+        }
+        const base = await loadBase();
+        const index = (base.authors || []).findIndex(x => x.id === id);
+        if (index < 0) {
+          res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ error: 'Auteur introuvable.' }));
+          return;
+        }
+        const author = base.authors[index];
+        const removals = await loadRemovals();
+        const analyzed = analyzeInvalidation({ nom: authorName(author), raison, erreur, analyse });
+        const entry = Object.assign(analyzed, {
+          id: author.id || null,
+          auteur: authorName(author),
+          source: 'retrait demandé par l’utilisateur',
+          fiche: JSON.parse(JSON.stringify(author))
+        });
+        const nameKey = (value) => normTxt(value).replace(/[^a-z0-9]+/g, '');
+        const authorKey = nameKey(authorName(author));
+        const sameAuthor = (x) => x && ((author.id && x.id === author.id) || (authorKey && nameKey(x.nom || x.auteur) === authorKey));
+        removals.invalidations = [entry].concat(removals.invalidations.filter(x => !sameAuthor(x))).slice(0, 500);
+        const publicEntry = Object.assign({}, entry);
+        delete publicEntry.fiche;
+        const ecartEntry = {
+          nom: authorName(author), raison: raison + ' Erreur commise : ' + erreur,
+          date: entry.date, invalidation: true, analyse, categorie: entry.categorie, correction: entry.correction
+        };
+        removals.ecartes = [ecartEntry].concat(removals.ecartes.filter(x => !sameAuthor(x))).slice(0, 2000);
+        base.authors.splice(index, 1);
+        writeJson(LOCAL_BASE, base);
+        writeJson(LOCAL_REMOVALS, removals);
+        let published = false;
+        if (ghToken()) {
+          await putRemoteJson('poesie-xxe/data/removals.json', removals, 'Certificateur — invalidation analysée de ' + authorName(author));
+          await putRemoteJson('poesie-xxe/data/base.json', base, 'Certificateur — retrait de l’auteur invalidé ' + authorName(author));
+          published = true;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, published, invalidation: publicEntry }));
+      } catch (e) {
+        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Invalidation impossible : ' + e.message }));
+      }
+    });
   } else if (u.pathname === '/api/notes') {
     let t = '';
     try { t = fs.readFileSync(path.join(DIR, 'notes-patch.md'), 'utf8'); } catch (e) {}
@@ -1211,8 +775,11 @@ const server = http.createServer((req, res) => {
     res.end(t);
   } else if (u.pathname === '/api/etat') {
     loadBase().then((base) => {
-      let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0;
-      for (const a of (base.authors || [])) {
+      const authors = base.authors || [];
+      let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0, oeuvresPoetiques = 0;
+      for (const a of authors) {
+        const cert = a.workCert || {};
+        for (const work of (a.works || [])) if (cert[normWorkKey(work)] || cert[normTxt(work)]) oeuvresPoetiques++;
         if (a.status !== 'library' || !(a.works || []).length) continue;
         const st = a.authorCert && a.authorCert.status;
         if (!st) aTraiter++;
@@ -1222,10 +789,10 @@ const server = http.createServer((req, res) => {
         else if (st === 'inconnu') inconnus++;
         else if (st === 'a-verifier') aVerif++;
         const nW = (a.works || []).length - (a.manualWorks || []).length - (a.owned || []).length;
-        sansVerdict += Math.max(0, nW - Object.keys(a.workCert || {}).length);
+        sansVerdict += Math.max(0, nW - Object.keys(cert).length);
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
+      res.end(JSON.stringify({ auteurs: authors.length, oeuvresPoetiques, aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
     }).catch((e) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));

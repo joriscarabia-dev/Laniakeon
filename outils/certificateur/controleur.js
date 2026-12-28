@@ -1,0 +1,169 @@
+'use strict';
+
+const RELIABLE_CERTS = new Set(['bnf', 'wd', 'ol', 'gb']);
+const USER_CERTS = new Set(['fiable', 'admin']);
+const POET_RE = /(po\u00e8te|poete|po\u00e9tesse|po\u00e9sie|po\u00e9tique|poet\b|poems|poetry)/i;
+const NON_POET_RE = /(journaliste|reporter|compositeur|compositrice|musicien|musicienne|organiste|pianiste|peintre|sculpteur|graveur|acteur|actrice|homme politique|femme politique|math\u00e9maticien|m\u00e9decin|chirurgien|ing\u00e9nieur|juriste|photographe|réalisateur|realisateur)/i;
+const NON_PERSON_RE = /(commune fran|commune du d\u00e9partement|canton fran|arrondissement|groupe musical|\balbum\b|\bfilm\b|s\u00e9rie t\u00e9l\u00e9vis\u00e9e|monument historique|station de m\u00e9tro)/i;
+
+function normKey(value) {
+  return String(value || '').toLowerCase().replace(/\u0153/g, 'oe').replace(/\u0152/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
+}
+
+function authorName(a) {
+  return [a && a.first, a && a.last].filter(Boolean).join(' ') || (a && a.fullName) || '—';
+}
+
+function authorText(a) {
+  const occupations = a && Array.isArray(a.occupations) ? a.occupations : [];
+  return [occupations.join(' '), a && a.description || '', String(a && a.bio || '').slice(0, 600)].join(' ');
+}
+
+function officialSources(a) {
+  const sources = [];
+  if (a && a.bnfArk) sources.push('BnF');
+  if (a && a.isniId) sources.push('ISNI');
+  if (a && a.viafId) sources.push('VIAF');
+  if (a && a.gndId) sources.push('GND');
+  if (a && a.locId) sources.push('LoC');
+  if (a && a.wikidataId) sources.push('Wikidata');
+  return sources;
+}
+
+function integrationDecision(a, works) {
+  const list = Array.isArray(works) ? works : [];
+  const poetic = list.filter(w => w && w.verdict === 'poetic');
+  const text = authorText(a);
+  const textualPoet = POET_RE.test(text);
+  const claimedPoet = textualPoet || (a && a.poetProfile === true);
+  const nonPoet = NON_PERSON_RE.test((a && a.description) || '') || (NON_POET_RE.test(text) && !textualPoet);
+  if (nonPoet && !poetic.length) {
+    return { integrate: false, reason: 'profil non poétique sans œuvre poétique fiable' };
+  }
+  if (!poetic.length && !claimedPoet) {
+    return { integrate: false, reason: 'aucune œuvre poétique fiable dans les sources consultées' };
+  }
+  return { integrate: true, reason: poetic.length ? poetic.length + ' œuvre(s) poétique(s) source(s)' : 'poète confirmé par Wikidata' };
+}
+
+function evidenceSource(source) {
+  const s = String(source || '').toLowerCase();
+  if (s.indexOf('wikidata') >= 0) return 'wd';
+  if (s.indexOf('bnf') >= 0 || s.indexOf('b.n.f') >= 0) return 'bnf';
+  if (s.indexOf('openlibrary') >= 0) return 'ol';
+  if (s.indexOf('google books') >= 0) return 'gb';
+  return '';
+}
+
+function matchingEvidence(title, evidence) {
+  const key = normKey(title);
+  if (!key) return [];
+  return (Array.isArray(evidence) ? evidence : []).filter(item => {
+    if (!item) return false;
+    const other = normKey(item.title);
+    return other === key || (key.length >= 4 && other && key.indexOf(other) >= 0) || (other.length >= 4 && key.indexOf(other) >= 0);
+  });
+}
+
+function secondWork(title, source, evidence) {
+  if (USER_CERTS.has(source)) return { cert: source };
+  const matches = matchingEvidence(title, evidence);
+  const poetic = matches.find(item => item.verdict === 'poetic' && evidenceSource(item.src));
+  const prose = matches.find(item => item.verdict === 'prose' && evidenceSource(item.src));
+  if (poetic) {
+    return { cert: source === 'llm' ? evidenceSource(poetic.src) : source, source: poetic.src || source };
+  }
+  if (prose) return { cert: null, reason: 'une source fiable contredit la certification : ' + (prose.src || 'source fiable') };
+  if (source === 'llm') return { cert: null, reason: 'Ollama seul ne suffit pas : une source fiable est requise' };
+  return { cert: source };
+}
+
+function secondAuthor(a, cert) {
+  const values = Object.values(cert || {});
+  const reliable = values.some(value => RELIABLE_CERTS.has(value));
+  const userProof = values.some(value => USER_CERTS.has(value));
+  const sources = officialSources(a);
+  const text = authorText(a);
+  const textualPoet = POET_RE.test(text);
+  const poet = textualPoet || (a && a.poetProfile === true);
+  const nonPoet = NON_PERSON_RE.test((a && a.description) || '') || (NON_POET_RE.test(text) && !textualPoet);
+  const current = a && a.authorCert && a.authorCert.status;
+  if (nonPoet && !reliable && !userProof && !textualPoet) {
+    return { status: 'ecarte', src: 'second contrôle : profil non poétique sans œuvre ni référence utilisateur fiable' };
+  }
+  if (current === 'certifie' && !reliable && !userProof) {
+    if (poet && sources.length) return { status: 'poete', src: 'second contrôle : poète confirmé par une source officielle, sans œuvre fiable' };
+    return { status: 'inconnu', src: 'second contrôle : certification auteur sans source fiable' };
+  }
+  if (current === 'poete' && !sources.length && !reliable && !userProof) {
+    return { status: 'inconnu', src: 'second contrôle : biographie poétique sans ancre officielle' };
+  }
+  return null;
+}
+
+function secondControl(author, result, evidence) {
+  const cert = Object.assign({}, result && result.cert || {});
+  const notes = [];
+  let withdrawn = 0;
+  for (const work of result && result.works || []) {
+    const key = normKey(work);
+    const source = cert[key];
+    if (!source) continue;
+    const decision = secondWork(work, source, evidence);
+    if (!decision.cert) {
+      delete cert[key];
+      withdrawn++;
+      notes.push({ oeuvre: work, action: 'conservée — à vérifier : certification non confirmée par le second contrôle', source: decision.reason || '' });
+    } else if (decision.cert !== source) {
+      cert[key] = decision.cert;
+      notes.push({ oeuvre: work, action: 'certifiée par le second contrôle avec une source fiable', source: decision.source || decision.cert });
+    }
+  }
+  return { cert, notes, withdrawn, authorDecision: secondAuthor(author, cert) };
+}
+
+function analyzeInvalidation(entry) {
+  const value = entry || {};
+  const reason = String(value.raison || value.pourquoi || '').trim();
+  const error = String(value.erreur || value.erreurCommise || '').trim();
+  const analysis = String(value.analyse || '').trim();
+  const text = (reason + ' ' + error).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  let categorie = 'autre';
+  if (/homonym|mauvaise personne|identite/.test(text)) categorie = 'homonymie';
+  else if (/source|bnf|wikidata|openlibrary|google books/.test(text)) categorie = 'source';
+  else if (/filtre|titre|mot.cle|expression/.test(text)) categorie = 'filtre';
+  else if (/oeuvre|poesie|poeme|vers/.test(text)) categorie = 'oeuvre';
+  else if (/auteur|poete|profil/.test(text)) categorie = 'auteur';
+  const corrections = {
+    homonymie: 'Contrôler l’identité avec le QID, l’ark BnF et les dates avant toute certification.',
+    source: 'Exiger une source fiable et indépendante ; ne pas transformer un indice en certification.',
+    filtre: 'Revoir le filtre de titre et ajouter un test de non-régression avec ce cas.',
+    oeuvre: 'Vérifier le genre de l’œuvre dans au moins une source fiable avant certification.',
+    auteur: 'Revoir les occupations et la biographie ; exiger une preuve poétique explicite.',
+    autre: 'Documenter la règle à modifier et ajouter un test de non-régression.'
+  };
+  return Object.assign({}, value, {
+    nom: value.nom || value.auteur || '',
+    date: value.date || new Date().toISOString(),
+    raison: reason,
+    erreurCommise: error,
+    categorie,
+    correction: corrections[categorie],
+    analyse: analysis || 'Analyse à compléter : pourquoi cette erreur s’est-elle produite et quelle règle faut-il corriger ?',
+    statut: analysis ? 'analyse' : 'a-analyser'
+  });
+}
+
+module.exports = {
+  RELIABLE_CERTS,
+  USER_CERTS,
+  normKey,
+  authorName,
+  officialSources,
+  integrationDecision,
+  secondWork,
+  secondAuthor,
+  secondControl,
+  analyzeInvalidation
+};

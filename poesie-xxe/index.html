@@ -5082,6 +5082,7 @@ function buildRemovalsGuard(d) {
   const names = new Set();
   const works = new Map();
   ((d && d.ecartes) || []).forEach(e => { const k = normNameKey(e && e.nom); if (k) names.add(k); });
+  ((d && d.invalidations) || []).forEach(e => { const k = normNameKey(e && (e.nom || e.auteur)); if (k) names.add(k); });
   ((d && d.oeuvres) || []).forEach(o => {
     const ak = normNameKey((o && o.auteur) || '');
     const wk = normWorkKey((o && o.oeuvre) || '');
