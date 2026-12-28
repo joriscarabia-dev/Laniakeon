@@ -824,7 +824,7 @@ async function bnfWorkLookup(title, author) {
 /* Catalogue complet d'un auteur en une requête (2 pages max) : titres + types + sujets.
  * Une œuvre interrogée contre ce catalogue évite autant de requêtes que d'œuvres. */
 async function bnfAuthorCatalog(author) {
-  const base = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent('bib.author all "' + String(author).replace(/"/g, ' ') + '" AND (bib.subject all "po\u00e9sie" OR bib.subject all "poetry" OR bib.subject all "poem")') + '&maximumRecords=100&recordSchema=intermarcxchange';
+  const base = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent('bib.author all "' + String(author).replace(/"/g, ' ') + '"') + '&maximumRecords=100&recordSchema=intermarcxchange';
   const xml1 = await httpText(base, 'bnf');
   const recs = parseBnfTypes(xml1);
   const nm = /<srw:numberOfRecords>(\d+)<\/srw:numberOfRecords>/.exec(xml1);

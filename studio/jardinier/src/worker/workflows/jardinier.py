@@ -522,11 +522,12 @@ async def publier_pr_impl(fichiers: dict, pr_title: str, pr_body: str, summary: 
                 entree += "- " + ligne.lstrip("-").strip() + "\n"
             if len(entree) < 60:
                 entree += "- Amelioration automatique du certificateur\n"
+            entree = entree.strip("\n") + "\n\n"
             lignes = notes.split("\n")
             if lignes and lignes[0].startswith("# "):
-                notes = lignes[0] + "\n" + entree + "\n".join(lignes[1:]).lstrip("\n")
+                notes = lignes[0] + "\n\n" + entree + "\n".join(lignes[1:]).lstrip("\n")
             else:
-                notes = entree.lstrip("\n") + notes
+                notes = entree + notes
             fichiers["outils/certificateur/notes-patch.md"] = notes
         for path, content in fichiers.items():
             get_res = await client.get(

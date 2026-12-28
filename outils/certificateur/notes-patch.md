@@ -1,3 +1,8 @@
+## V79 — 2026-12-28 21:43 UTC
+- Annule le filtre BnF introduit en V78 : il ne corrige pas l’échec Wikidata et peut exclure des notices nécessaires au second contrôle.
+- Conserve le repli Wikidata borné et le garde-fou par rapport de V77.
+- Corrige l’espacement des notes automatiques du Jardinier.
+
 ## V78 — 2026-12-28 21:42 UTC (Jardinier, rapport #8164933605)
 - Modifie `bnfAuthorCatalog` pour inclure un filtre SOLR sur les sujets **poésie/poetry/poem**
 - Permet de récupérer en une seule requête toutes les œuvres poétiques d'un auteur
@@ -5,6 +10,7 @@
 - Conserve la logique de pagination existante (100/200 résultats)
 - Maintenir la compatibilité avec le reste du code (pas de changement d'interface)
 - Optimisation de la certification massive via requête SOLR ciblée sur les sujets poétiques.
+
 ## V77 — 2026-12-28 21:37 UTC
 - Fiabilise le repli Wikidata : requêtes individuelles bornées, suspension après une erreur serveur et marquage des QID indisponibles pour éviter les doublons de requêtes.
 - Le Jardinier ne bloque plus un nouveau rapport à cause d’une PR fusionnée ou d’un autre rapport ; seule une PR ouverte pour le même rapport est bloquante.

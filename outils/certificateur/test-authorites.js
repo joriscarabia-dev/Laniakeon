@@ -7,7 +7,7 @@ const path = require('path');
 const {
   extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof
 } = require('./authorites');
-const { parseBnfTypes, bnfWorkVerdict, authorCertStatus } = require('./certificateur');
+const { parseBnfTypes, bnfWorkVerdict, authorCertStatus, bnfAuthorCatalog } = require('./certificateur');
 const { quickAuthorDecision, secondAuthor } = require('./controleur');
 const { runParallelResearch, integrateCertified, finalizeIntegration } = require('./pipeline');
 
@@ -61,6 +61,26 @@ assert.strictEqual(authorCertStatus(bnfAuthor, {}).proof.source, 'bnf');
 assert.strictEqual(parseBnfAuthor('<rdf:RDF><rdf:Description rdf:about="http://www.idref.fr/841.91"/></rdf:RDF>').poet, true);
 
 async function main() {
+  const originalFetch = global.fetch;
+  const bnfUrls = [];
+  global.fetch = async url => {
+    bnfUrls.push(String(url));
+    return {
+      ok: true,
+      status: 200,
+      text: async () => '<srw:numberOfRecords>0</srw:numberOfRecords>'
+    };
+  };
+  try {
+    await bnfAuthorCatalog('Auteur Test');
+    assert.strictEqual(bnfUrls.length, 1);
+    const query = decodeURIComponent(bnfUrls[0]);
+    assert.ok(query.includes('bib.author all "Auteur Test"'));
+    assert.ok(!query.includes('bib.subject'), 'le catalogue auteur doit rester complet');
+  } finally {
+    global.fetch = originalFetch;
+  }
+
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-authorites-'));
   const file = path.join(directory, 'attente.json');
   try {
