@@ -1,3 +1,8 @@
+## V68 — 2026-12-28 17:39 UTC
+- Google Books ajouté comme 3e source de genre (après BnF et OpenLibrary) : catégorie « Poetry » → certifiée (tampon gb), « Fiction / Literary Criticism / Science… » → signal prose. Interrogé seulement si BnF et OpenLibrary n'ont rien tranché, plafonné à 150 requêtes par passage, repli silencieux.
+- Garde d'identité Wikidata : si l'élément Wikidata de la fiche porte un autre nom que l'auteur (cas « Lilach Lachman » récupérant les œuvres de John Keats), ses œuvres sont ignorées et le journal affiche un avertissement — les autres sources continuent.
+- Typo corrigée dans le journal : « BnF connaêt » → « BnF connaît ».
+
 # Notes de patch — Certificateur
 
 ## V67 — 2026-12-28 17:55 UTC

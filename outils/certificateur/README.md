@@ -215,10 +215,10 @@ Claude Delarue;Le Mal du pays
   Wikidata (« type = prose ») + titre hors poésie — deux sources, jamais une seule.
 - **Vos données sont intouchables** : œuvres possédées et ajoutées manuellement, jamais modifiées.
 
-## Consultation d'Internet : BnF et OpenLibrary, œuvre par œuvre
+## Consultation d'Internet : BnF, OpenLibrary et Google Books, œuvre par œuvre
 
 Pour chaque œuvre **encore indécise** après Wikidata et le LLM, l'outil interroge
-deux catalogues en ligne (requêtes espacées, pas de saturation des services) :
+trois catalogues en ligne (requêtes espacées, pas de saturation des services) :
 
 - **Catalogue BnF (API SRU)** — si une notice correspond à l'auteur et au titre :
   - document **musical** (partition, musique enregistrée), image, carte, vidéo… →
@@ -228,11 +228,27 @@ deux catalogues en ligne (requêtes espacées, pas de saturation des services) :
 - **OpenLibrary** — les sujets d'une édition au titre correspondant tranchent :
   sujets *poetry / poésie* → **certifiée** (tampon `ol`) ; sujets *novel / roman /
   théâtre…* → signal prose (retrait seulement si le titre confirme).
+- **Google Books** — interrogé seulement si BnF et OpenLibrary n'ont rien tranché ;
+  les catégories éditoriales du volume au titre correspondant tranchent :
+  *Poetry* → **certifiée** (tampon `gb`) ; *Fiction, Literary Criticism, Science,
+  Biography…* → signal prose (retrait seulement si le titre confirme). Sans clé
+  API, quota ~1 000 requêtes/jour par IP, plafonné à 150 requêtes par passage ;
+  au-delà (ou en cas d'indisponibilité), l'œuvre reste simplement conservée.
 
-Une œuvre que ni la BnF ni OpenLibrary ne connaissent reste **conservée**, à
+Une œuvre qu'aucun de ces catalogues ne connaît reste **conservée**, à
 vérifier. Pour limiter la charge, au plus 30 œuvres indécises par auteur sont
 consultées par passage (`--web-cap N` pour ajuster) ; les passages suivants
 continuent — les décisions déjà prises ne sont jamais refaites.
+
+## Garde d'identité Wikidata
+
+Les œuvres Wikidata ne sont utilisées que si le label de l'élément Wikidata
+correspond à l'auteur de la fiche (au moins un token commun du nom). Si
+l'élément pointé porte un autre nom (ex. une fiche « Lilach Lachman » qui
+récupérait les œuvres de *John Keats* par erreur d'identifiant), les œuvres
+sont **ignorées** et le journal affiche un avertissement — les autres sources
+(BnF, OpenLibrary, Google Books, LLM) continuent normalement. Aucune donnée
+n'est perdue : la fiche est simplement jugée sur des sources fiables.
 
 ## Statuts des auteurs (ce qui fait avancer les passages)
 

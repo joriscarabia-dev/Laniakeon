@@ -262,3 +262,26 @@ T(rGarde.cert['sonate perdue'] === undefined, 'orphelines : seul le verdict orph
 
 
 console.log(ok + ' tests OK');
+
+/* V68 : Google Books (3e source de genre) + garde d'identité Wikidata */
+const { googleBooksVerdict, wikidataIdentityConflict } = require('./certificateur.js');
+const gbPoem = googleBooksVerdict([{ volumeInfo: { title: 'Poèmes juifs', authors: ['Edmond Fleg'], categories: ['Poetry'] } }], 'Poèmes juifs', 'Edmond Fleg');
+T(gbPoem && gbPoem.verdict === 'poetic' && gbPoem.src.indexOf('Google Books') === 0, 'Google Books : catégorie Poetry → certifiée');
+const gbProse = googleBooksVerdict([{ volumeInfo: { title: 'Le matérialisme et la science', authors: ['Maurice Fournier'], categories: ['Science'] } }], 'Le matérialisme et la science', 'Maurice Fournier');
+T(gbProse && gbProse.verdict === 'prose', 'Google Books : catégorie Science → prose');
+const gbTitre = googleBooksVerdict([{ volumeInfo: { title: 'Autre chose entirely', categories: ['Poetry'] } }], 'Poèmes juifs', 'Edmond Fleg');
+T(gbTitre === null, 'Google Books : titre sans correspondance → aucun verdict');
+const gbSans = googleBooksVerdict([{ volumeInfo: { title: 'Poèmes juifs' } }], 'Poèmes juifs', 'Edmond Fleg');
+T(gbSans === null, 'Google Books : sans catégories → aucun verdict');
+T(googleBooksVerdict([{ volumeInfo: { title: 'Recueil divers', categories: ['Literary Collections'] } }], 'Recueil divers', 'X Y') === null, 'Google Books : catégorie ambiguë (Literary Collections seule) → aucun verdict');
+T(wikidataIdentityConflict('John Keats', 'Lilach Lachman') === true, 'identité : fiche Lachman vs élément « John Keats » → conflit détecté');
+T(wikidataIdentityConflict('Lilach Lachman', 'LACHMAN Lilach') === false, 'identité : mêmes tokens (ordre/casse différents) → pas de conflit');
+T(wikidataIdentityConflict('', 'Nimporte Qui') === false, 'identité : sans label lisible → conservateur, pas de conflit');
+const aGb = { first: 'A', last: 'B', status: 'library', works: ['Poemes'] };
+const rGb = applyCertification(aGb, [{ title: 'Poemes', verdict: 'poetic', src: 'Google Books : Poetry' }], null, {});
+T(rGb.cert['poemes'] === 'gb', 'Google Books : tampon gb dans workCert');
+const aGb2 = { first: 'A', last: 'B', status: 'library', works: ['Dissertation sur le traitement'] };
+const rGb2 = applyCertification(aGb2, [{ title: 'Dissertation sur le traitement', verdict: 'prose', src: 'Google Books : Literary Criticism' }], null, {});
+T(rGb2.works.length === 0, 'Google Books : prose + titre hors poésie → retirée (comme OpenLibrary)');
+
+console.log(ok + ' tests OK');
