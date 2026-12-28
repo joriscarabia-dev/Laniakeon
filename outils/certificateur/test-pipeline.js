@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
 const { quickAuthorDecision, normKey } = require('./controleur');
-const { certifyAuthor, parseArgs, runRecherche, runIntegration, isTwentiethCentury } = require('./certificateur');
+const { certifyAuthor, parseArgs, runRecherche, runIntegration, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows } = require('./certificateur');
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-pipeline-'));
@@ -25,6 +25,7 @@ async function main() {
         events.push('discover-start');
         await discoveryGate;
         await opts.onCandidate(candidate);
+        await opts.onCandidate(Object.assign({}, candidate, { wikidataId: 'Q3' }));
         events.push('discover-end');
       },
       certify: async author => {
@@ -40,6 +41,7 @@ async function main() {
     releaseDiscovery();
     const result = await running;
     assert.strictEqual(result.certified.length, 2);
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).authors.length, 2);
     assert.ok(events.includes('certify:Nouveau'));
     assert.strictEqual(queueStats(file).certifiesAttente, 2);
 
@@ -148,6 +150,38 @@ async function main() {
   const fastResult = await certifyAuthor(fastAuthor, {});
   assert.strictEqual(fastResult.cert[normKey('Poèmes')], 'wd');
   assert.strictEqual(fastResult.cert[normKey('Roman')], undefined);
+
+  const parallelId = Date.now().toString(36);
+  const parallelTitle1 = 'Poème un ' + parallelId;
+  const parallelTitle2 = 'Poème deux ' + parallelId;
+  let activeSources = 0, maxActiveSources = 0, googleCalls = 0;
+  const pause = () => new Promise(resolve => setTimeout(resolve, 20));
+  const parallelResult = await certifyAuthor({
+    id: 'parallel', fullName: 'Parallèle Test', status: 'library', works: [parallelTitle1, parallelTitle2], researchEvidence: []
+  }, {
+    sourceWorkers: 2,
+    sources: {
+      bnfCatalog: async () => null,
+      bnf: async () => {
+        activeSources++;
+        maxActiveSources = Math.max(maxActiveSources, activeSources);
+        await pause();
+        activeSources--;
+        return [];
+      },
+      ol: async title => {
+        await pause();
+        return [{ title, subjects: ['Poetry'] }];
+      },
+      gb: async () => { googleCalls++; return []; }
+    }
+  });
+  assert.ok(maxActiveSources >= 2, 'deux œuvres doivent interroger les sources en parallèle');
+  assert.strictEqual(googleCalls, 0, 'OpenLibrary concluant évite Google Books');
+  assert.strictEqual(parallelResult.cert[normKey(parallelTitle1)], 'ol');
+  assert.strictEqual(parallelResult.cert[normKey(parallelTitle2)], 'ol');
+  assert.strictEqual(parseArgs(['node', 'x', '--source-workers', '2']).sourceWorkers, 2);
+  assert.strictEqual(parseArgs(['node', 'x', '--bulk-size', '5']).bulkSize, 5);
   assert.strictEqual(parseArgs(['node', 'x', '--recherche']).decouvrir, true);
   assert.strictEqual(parseArgs(['node', 'x', '--integrer-attente']).integrerAttente, true);
   let quickAfterConflict = false;
@@ -156,6 +190,28 @@ async function main() {
     researchEvidence: [{ title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' }]
   }, { onQuickDecision: () => { quickAfterConflict = true; } });
   assert.strictEqual(quickAfterConflict, false);
+
+  const sparqlRows = [
+    { author: { value: 'http://www.wikidata.org/entity/Q1' }, work: { value: 'http://www.wikidata.org/entity/W1' }, workLabel: { value: 'Recueil test' }, desc: { value: 'recueil de poèmes' }, autLabel: { value: 'Auteur Un' } },
+    { author: { value: 'http://www.wikidata.org/entity/Q2' }, work: { value: 'http://www.wikidata.org/entity/W2' }, workLabel: { value: 'Roman test' }, desc: { value: 'roman' }, autLabel: { value: 'Auteur Deux' } }
+  ];
+  const parsedRows = parseWikidataWorksRows(sparqlRows, ['Q1', 'Q2']);
+  assert.strictEqual(parsedRows.get('Q1')[0].verdict, 'poetic');
+  assert.strictEqual(parsedRows.get('Q2')[0].verdict, 'prose');
+  assert.strictEqual(parsedRows.get('Q1').autLabel, 'Auteur Un');
+  let bulkRequests = 0;
+  const bulkWorks = await wikidataAuthorsWorksBulk(['Q1', 'Q2'], {
+    apiJSON: async () => { bulkRequests++; return { results: { bindings: sparqlRows } }; }
+  });
+  assert.strictEqual(bulkRequests, 1, 'deux QID doivent être lus dans un même lot');
+  assert.strictEqual(bulkWorks.get('Q1')[0].title, 'Recueil test');
+  assert.strictEqual(bulkWorks.get('Q2')[0].verdict, 'prose');
+  let chunkRequests = 0;
+  await wikidataAuthorsWorksBulk(Array.from({ length: 23 }, (_, index) => 'Q' + (index + 1)), {
+    bulkSize: 10,
+    apiJSON: async () => { chunkRequests++; return { results: { bindings: [] } }; }
+  });
+  assert.strictEqual(chunkRequests, 3, '23 QID avec des lots de 10 doivent produire 3 requêtes');
   console.log('Tests du pipeline et de la certification rapide : OK');
 }
 

@@ -80,21 +80,45 @@ async function runParallelResearch(base, opts, handlers) {
   const file = opts.attenteFile || DEFAULT_QUEUE_FILE;
   const entries = loadQueue(file);
   const queue = entries.filter(author => author.state === 'attente');
+  const knownKeys = new Set(entries.map(keyOf).filter(Boolean));
+  const knownNames = new Set(entries.map(nameKeyOf).filter(Boolean));
   const waiters = new Set();
   let active = 0;
   let done = !handlers.discover;
   let discoveryError = null;
+  let saveTimer = null;
+  let savePending = false;
+  let saveError = null;
   const changed = () => {
     for (const resolve of waiters) resolve();
     waiters.clear();
   };
-  const save = () => saveQueue(file, entries);
-  const enqueue = async author => {
+  const write = () => {
+    savePending = false;
+    try { saveQueue(file, entries); saveError = null; } catch (error) { saveError = error; }
+  };
+  const save = () => {
+    savePending = true;
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      if (savePending) write();
+    }, 25);
+  };
+  const flush = () => {
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    if (savePending) write();
+    if (saveError) throw saveError;
+  };
+  const enqueue = async (author, dedupeName) => {
     const key = keyOf(author);
-    if (key && entries.some(entry => keyOf(entry) === key)) return false;
+    const name = nameKeyOf(author);
+    if ((key && knownKeys.has(key)) || (dedupeName && name && knownNames.has(name))) return false;
     const item = Object.assign({}, author, { state: 'attente', addedAt: author.addedAt || new Date().toISOString() });
     entries.push(item);
     queue.push(item);
+    if (key) knownKeys.add(key);
+    if (name) knownNames.add(name);
     save();
     changed();
     return true;
@@ -140,16 +164,18 @@ async function runParallelResearch(base, opts, handlers) {
   const workers = Array.from({ length: Math.max(1, Math.min(4, opts.workers || 3)) }, () => worker());
   let discovery = Promise.resolve();
   if (handlers.discover) {
-    const knownKeys = new Set(entries.map(keyOf).filter(Boolean));
-    const knownNames = new Set(entries.map(nameKeyOf).filter(Boolean));
     discovery = Promise.resolve()
-      .then(() => handlers.discover(base, Object.assign({}, opts, { onCandidate: enqueue, knownKeys, knownNames })))
+      .then(() => handlers.discover(base, Object.assign({}, opts, { onCandidate: author => enqueue(author, true), knownKeys, knownNames })))
       .then(() => { done = true; changed(); }, error => { discoveryError = error; done = true; changed(); });
   } else {
     done = true;
     changed();
   }
-  await Promise.all([discovery].concat(workers));
+  try {
+    await Promise.all([discovery].concat(workers));
+  } finally {
+    flush();
+  }
   if (discoveryError) throw discoveryError;
   return {
     file,
