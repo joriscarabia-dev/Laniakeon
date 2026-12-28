@@ -347,6 +347,24 @@ async function main() {
     assert.strictEqual(integrateCertified(blockedBase, blockedFile, false, { invalidations: [{ nom: 'Invalidé' }] }), 0);
     assert.strictEqual(blockedBase.authors.length, 0);
     assert.strictEqual(JSON.parse(fs.readFileSync(blockedFile, 'utf8')).authors[0].state, 'ecarte');
+
+    const bulkFile = path.join(integrationDir, 'bulk.json');
+    saveQueue(bulkFile, Array.from({ length: 237 }, (_, index) => ({
+      id: 'bulk' + index,
+      fullName: 'Poète Bulk ' + index,
+      wikidataId: 'Qbulk' + index,
+      status: 'library',
+      works: ['Poèmes'],
+      workCert: { poemes: 'bnf' },
+      authorCert: { status: 'certifie' },
+      state: 'certifie'
+    })));
+    const bulkBase = { authors: [] };
+    assert.strictEqual(integrateCertified(bulkBase, bulkFile, false), 237);
+    assert.strictEqual(bulkBase.authors.length, 237, 'tous les candidats certifiés existants doivent être intégrés en une passe');
+    assert.strictEqual(queueStats(bulkFile).certifiesAttente, 237);
+    assert.strictEqual(finalizeIntegration(bulkFile), 237);
+    assert.strictEqual(queueStats(bulkFile).certifiesAttente, 0);
   } finally {
     fs.rmSync(integrationDir, { recursive: true, force: true });
   }

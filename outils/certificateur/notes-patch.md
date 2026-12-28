@@ -1,3 +1,10 @@
+## V85 — 2026-12-28 22:37 UTC
+- **Mettre à jour** reste disponible pendant la recherche : la demande arrête proprement la découverte, puis intègre et publie tous les candidats certifiés de la file locale au lieu de rester bloquée.
+- L’intégration est chaînée après l’envoi du rapport et la vérification de mise à jour automatique est suspendue pendant cette transition.
+- La mise à jour automatique est également différée tant que des candidats certifiés attendent leur intégration, pour ne pas interrompre leur publication.
+- Test ajouté avec 237 candidats certifiés existants : intégration complète en une passe puis finalisation de la file.
+- Le bouton et le texte de l’interface expliquent explicitement cette transition.
+
 ## V84 — 2026-12-28 22:32 UTC (Jardinier, rapport #8166438691)
 - Ajout d'un paramètre optionnel `subject` à `bnfAuthorCatalog` pour filtrer par sujet (ex: 'poésie')
 - Permet de certifier en masse les œuvres poétiques d'un auteur via le cache existant
