@@ -442,7 +442,7 @@ function wikidataWorksQuery(qids, limit) {
 async function fetchWikidataWorks(qids, opts) {
   const request = opts && opts.apiJSON || apiJSON;
   const limit = opts && opts.workLimit || (qids.length === 1 ? 500 : 5000);
-  const data = await request('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(wikidataWorksQuery(qids, limit)));
+  const data = await request('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(wikidataWorksQuery(qids, limit)), opts);
   return parseWikidataWorksRows((data.results && data.results.bindings) || [], qids);
 }
 
@@ -1731,7 +1731,8 @@ async function runReprise(opts) {
 /* ================= Découverte de nouveaux auteurs (port des pistes Wikidata de l'APK) ================= */
 
 const WD_FIRST_YEAR = 1830;
-const WD_LAST_YEAR = 2005;
+const WD_LAST_YEAR = 2000;
+const DISCOVERY_CYCLE_GAP = 30000;
 
 async function decPoetsBorn(year) {
   const query =
@@ -1790,7 +1791,11 @@ async function decPoetsFrenchNat(year) {
   return out;
 }
 
-async function decPoetsFrenchTwentieth() {
+async function decPoetsFrenchTwentieth(year, opts) {
+  const selectedYear = Number.isInteger(year) && year >= WD_FIRST_YEAR && year <= WD_LAST_YEAR ? year : null;
+  const birthFilter = selectedYear
+    ? 'FILTER(YEAR(?birth) = ' + selectedYear + ')'
+    : 'FILTER(YEAR(?birth) >= ' + WD_FIRST_YEAR + ' && YEAR(?birth) <= ' + WD_LAST_YEAR + ')';
   const query =
     'SELECT ?item ?label ?birth ?death ?nat ?desc WHERE {' +
     ' { SELECT DISTINCT ?item ?label ?birth ?death WHERE {' +
@@ -1800,7 +1805,7 @@ async function decPoetsFrenchTwentieth() {
     ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
     ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
     ' BIND(COALESCE(?lfr, ?len, ?item) AS ?label)' +
-    ' FILTER(YEAR(?birth) >= 1830 && YEAR(?birth) <= 2000)' +
+    ' ' + birthFilter +
     ' FILTER(!BOUND(?death) || YEAR(?death) >= 1901)' +
     ' FILTER(!STRSTARTS(STR(?label), "http"))' +
     ' } LIMIT 500' +
@@ -1808,7 +1813,8 @@ async function decPoetsFrenchTwentieth() {
     ' OPTIONAL { ?item wdt:P27 ?nat . }' +
     ' OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "fr") }' +
     '} LIMIT 5000';
-  const data = await apiJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query));
+  const request = opts && opts.apiJSON || apiJSON;
+  const data = await request('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query), opts);
   const out = [];
   const byQid = new Map();
   for (const b of ((data.results && data.results.bindings) || [])) {
@@ -1924,18 +1930,34 @@ const DECOUVRIR_PISTES = [
   {
     key: 'frenchXX',
     unique: true,
-    sources: [{ fn: decPoetsFrenchTwentieth, source: () => 'Wikidata — poésie française du XXe siècle' }]
+    sources: [{ fn: decPoetsFrenchTwentieth, source: year => 'Wikidata — poésie française du XXe siècle' + (year ? ' — naissance ' + year : '') }]
   }
 ];
 
 function decPointeurPath() { return path.join(__dirname, 'decouverte-pointeur.json'); }
 
-function decLoadPointeur() {
-  try { return JSON.parse(fs.readFileSync(decPointeurPath(), 'utf8')) || {}; } catch (e) { return {}; }
+function decLoadPointeur(filePath) {
+  try { return JSON.parse(fs.readFileSync(filePath || decPointeurPath(), 'utf8')) || {}; } catch (e) { return {}; }
 }
 
-function decSavePointeur(pt) {
-  try { fs.writeFileSync(decPointeurPath(), JSON.stringify(pt, null, 1)); } catch (e) { /* lecture seule : reprise impossible, sans gravité */ }
+function decSavePointeur(pt, filePath) {
+  try { fs.writeFileSync(filePath || decPointeurPath(), JSON.stringify(pt, null, 1)); } catch (e) { /* lecture seule : reprise impossible, sans gravité */ }
+}
+
+function decAborted(opts) { return !!(opts.signal && opts.signal.aborted); }
+
+async function decPause(opts, milliseconds) {
+  if (decAborted(opts) || !milliseconds) return;
+  await new Promise(resolve => {
+    let timer = null;
+    const finish = () => {
+      if (timer) clearTimeout(timer);
+      if (opts.signal) opts.signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    timer = setTimeout(finish, milliseconds);
+    if (opts.signal) opts.signal.addEventListener('abort', finish, { once: true });
+  });
 }
 
 function dedupeWorksList(items) {
@@ -1970,59 +1992,97 @@ function isTwentiethCentury(row) {
 }
 
 async function decouvrirAuteurs(base, opts) {
-  const pointeur = decLoadPointeur();
+  const yearMode = opts.recherche === true;
+  const continuous = yearMode && opts.decouvrirAnnees == null;
+  const pointerFile = opts.pointerFile || decPointeurPath();
+  const pointeur = decLoadPointeur(pointerFile);
   const annees = Math.max(1, parseInt(opts.decouvrirAnnees, 10) || 3);
-  const existingQ = new Set((base.authors || []).map(a => a.wikidataId).filter(Boolean));
+  const existingQ = new Set((base.authors || []).map(a => a.wikidataId && String(a.wikidataId).toUpperCase()).filter(Boolean));
   const existingN = new Set((base.authors || []).map(a => normNameKey(a.fullName || authorName(a))).filter(Boolean));
-  const rem = await ghDownloadRemovals(opts.repo);
+  const discoveryKey = row => keyOf({ wikidataId: row.qid, fullName: row.label });
+  if (decAborted(opts)) return 0;
+  const rem = opts.removals !== undefined ? opts.removals : await ghDownloadRemovals(opts.repo);
+  if (decAborted(opts)) return 0;
   process.stderr.write('Découverte : lecture des candidats Wikidata…\n');
-  for (const e of (rem.ecartes || [])) existingN.add(normNameKey(e.nom));
-  for (const e of (rem.invalidations || [])) existingN.add(normNameKey(e.nom || e.auteur || (e.fiche && (e.fiche.fullName || [e.fiche.first, e.fiche.last].filter(Boolean).join(' ')))));
+  const addRemovalNames = removals => {
+    const value = removals || {};
+    for (const e of (value.ecartes || [])) existingN.add(normNameKey(e.nom));
+    for (const e of (value.invalidations || [])) existingN.add(normNameKey(e.nom || e.auteur || (e.fiche && (e.fiche.fullName || [e.fiche.first, e.fiche.last].filter(Boolean).join(' ')))));
+    for (const e of (value.ecartes || []).concat(value.invalidations || [])) {
+      const qid = e && (e.wikidataId || e.qid || (e.fiche && e.fiche.wikidataId));
+      if (qid) existingQ.add(String(qid).toUpperCase());
+    }
+  };
+  addRemovalNames(rem);
+  const refreshLocalRemovals = () => {
+    if (!continuous || opts.removals !== undefined) return;
+    const local = readLocalJson(localDataPath('removals.json'));
+    if (local) {
+      addRemovalNames(normalizeRemovalsData(local));
+      for (const name of existingN) seenN.add(name);
+    }
+  };
   const seenQ = new Set();
   const seenN = new Set(existingN);
   for (const key of opts.knownNames || []) seenN.add(key);
+  const bulkWorksFn = opts.wikidataAuthorsWorksBulk || wikidataAuthorsWorksBulk;
+  const authorWorksFn = opts.wikidataAuthorWorks || wikidataAuthorWorks;
   let added = 0, skipped = 0;
-  for (const piste of DECOUVRIR_PISTES) {
+  const discoveryPistes = opts.discoveryPistes || DECOUVRIR_PISTES;
+  for (const originalPiste of discoveryPistes) {
+    const piste = Object.assign({}, originalPiste, { unique: originalPiste.unique && !yearMode });
     let y = parseInt(opts.decouvrirAnnee, 10) || parseInt(pointeur[piste.key], 10) || WD_FIRST_YEAR;
     if (isNaN(y) || y < WD_FIRST_YEAR || y > WD_LAST_YEAR) y = WD_FIRST_YEAR;
-    const iterations = piste.unique ? 1 : annees;
-    for (let i = 0; i < iterations && (piste.unique || y <= WD_LAST_YEAR); i++) {
+    const iterations = piste.unique ? 1 : continuous ? Infinity : annees;
+    for (let i = 0; i < iterations && (piste.unique || continuous || y <= WD_LAST_YEAR); i++) {
+      if (decAborted(opts)) break;
+      refreshLocalRemovals();
       const year = piste.unique ? 0 : y;
+      let failed = false;
       for (const src of piste.sources) {
+        if (decAborted(opts)) break;
         let rows = [];
         try {
-          rows = await src.fn(year);
+          rows = await src.fn(year, opts);
         } catch (e) {
-          process.stderr.write('  Découverte : ' + src.source(year) + ' indisponible (' + e.message + ') — à réessayer lors d’une prochaine recherche\n');
+          failed = true;
+          process.stderr.write('  Découverte : ' + src.source(year) + ' indisponible (' + e.message + ') — à réessayer au prochain tour\n');
           continue;
         }
+        if (decAborted(opts)) break;
         process.stderr.write('Découverte : ' + rows.length + ' candidat(s), récupération groupée des œuvres…\n');
-        const bulkQids = Array.from(new Set(rows.filter(row => row.qid && row.label && !/^[Qq]\d+$/.test(row.label) && isTwentiethCentury(row) && !existingQ.has(row.qid) && !(opts.knownKeys && opts.knownKeys.has(keyOf(row)))).map(row => row.qid)));
-        const bulkWorksP = bulkQids.length ? wikidataAuthorsWorksBulk(bulkQids, opts).catch(() => new Map()) : Promise.resolve(new Map());
+        const batchQ = new Set();
+        const bulkQids = Array.from(new Set(rows.filter(row => row.qid && row.label && !/^[Qq]\d+$/.test(row.label) && isTwentiethCentury(row) && !seenQ.has(row.qid) && !existingQ.has(row.qid) && !seenN.has(normNameKey(row.label)) && !(opts.knownKeys && opts.knownKeys.has(discoveryKey(row)))).map(row => row.qid)));
+        const bulkWorksP = bulkQids.length ? bulkWorksFn(bulkQids, opts).catch(() => new Map()) : Promise.resolve(new Map());
         let nouv = 0;
         await pool(rows, opts.workers || 3, async row => {
-          if (!row.qid || !row.label || /^[Qq]\d+$/.test(row.label)) return;
-          if (!isTwentiethCentury(row)) { skipped++; return; }
-          if (seenQ.has(row.qid) || existingQ.has(row.qid) || (opts.knownKeys && opts.knownKeys.has(keyOf(row)))) return;
-          seenQ.add(row.qid);
+          if (decAborted(opts) || !row.qid || !row.label || /^[Qq]\d+$/.test(row.label)) return;
+          if (!isTwentiethCentury(row)) { seenQ.add(row.qid); skipped++; return; }
+          if (batchQ.has(row.qid) || seenQ.has(row.qid) || existingQ.has(row.qid) || (opts.knownKeys && opts.knownKeys.has(discoveryKey(row)))) return;
+          batchQ.add(row.qid);
           const nameKey = normNameKey(row.label);
-          if (seenN.has(nameKey)) { skipped++; return; }
-          seenN.add(nameKey);
+          if (seenN.has(nameKey)) { seenQ.add(row.qid); skipped++; return; }
           let works = [];
           let rawWorks = [];
           try {
             const bulkWorks = await bulkWorksP;
+            if (decAborted(opts)) return;
             const bulkQid = String(row.qid).toUpperCase();
-            rawWorks = bulkWorks.has(bulkQid) ? bulkWorks.get(bulkQid) : await wikidataAuthorWorks(row.qid, opts);
+            rawWorks = bulkWorks.has(bulkQid) ? bulkWorks.get(bulkQid) : await authorWorksFn(row.qid, opts);
+            rawWorks = rawWorks || [];
             const candidate = { fullName: row.label, wikidataId: row.qid, description: row.description || '', occupations: row.occupations || [], poetProfile: true };
             const decision = integrationDecision(candidate, rawWorks);
-            if (!decision.integrate) { skipped++; return; }
+            if (!decision.integrate) {
+              seenQ.add(row.qid); seenN.add(nameKey); skipped++; return;
+            }
             works = dedupeWorksList(rawWorks);
           } catch (e) {
-            process.stderr.write('  Découverte : œuvres de ' + row.label + ' indisponibles (' + e.message + ') — fiche ignorée, à reprendre lors d’une prochaine recherche\n');
+            failed = true;
+            process.stderr.write('  Découverte : œuvres de ' + row.label + ' indisponibles (' + e.message + ') — fiche ignorée, à reprendre au prochain tour\n');
             return;
           }
-          if (!works.length) return;
+          if (!works.length) { seenQ.add(row.qid); seenN.add(nameKey); return; }
+          if (decAborted(opts)) return;
           const parts = String(row.label).trim().split(/\s+/);
           const entry = {
             id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
@@ -2042,26 +2102,29 @@ async function decouvrirAuteurs(base, opts) {
             entry.researchAuthorLabel = rawWorks.autLabel || null;
           }
           if (row.natQid) entry.natQid = row.natQid;
-          if (opts.onCandidate) await opts.onCandidate(entry);
-          else base.authors.push(entry);
-          existingQ.add(row.qid);
-          existingN.add(normNameKey(entry.fullName));
+          const queued = opts.onCandidate ? await opts.onCandidate(entry) : (base.authors.push(entry), true);
+          seenQ.add(row.qid); seenN.add(nameKey);
+          existingQ.add(row.qid); existingN.add(normNameKey(entry.fullName));
+          if (queued === false) return;
           nouv++; added++;
         });
         if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + ' nouveau(x) auteur(s) avec œuvres\n');
       }
-      if (!piste.unique) {
+      if (!piste.unique && !decAborted(opts) && !failed) {
         pointeur[piste.key] = year >= WD_LAST_YEAR ? WD_FIRST_YEAR : year + 1;
         y = pointeur[piste.key];
-        decSavePointeur(pointeur);
+        decSavePointeur(pointeur, pointerFile);
       }
+      const pause = failed ? 2000 : year >= WD_LAST_YEAR ? DISCOVERY_CYCLE_GAP : (opts.discoveryGap == null ? 500 : opts.discoveryGap);
+      if (continuous && !decAborted(opts)) await decPause(opts, pause);
     }
-    if (piste.unique) {
+    if (piste.unique && !decAborted(opts)) {
       pointeur[piste.key] = WD_LAST_YEAR;
-      decSavePointeur(pointeur);
+      decSavePointeur(pointeur, pointerFile);
     }
   }
-  decSavePointeur(pointeur);
+  decSavePointeur(pointeur, pointerFile);
+  if (decAborted(opts)) process.stderr.write('Découverte : arrêt demandé — pointeur conservé pour la reprise.\n');
   process.stderr.write('  Découverte : bilan ' + added + ' ajout(s), ' + skipped + ' déjà connu(s) par le nom — pointeurs enregistrés\n');
   return added;
 }
@@ -2204,7 +2267,23 @@ async function main() {
   const t0 = Date.now();
 
   if (opts.reprise) { await runReprise(opts); return; }
-  if (opts.recherche) { await runRecherche(opts); return; }
+  if (opts.recherche) {
+    const controller = new AbortController();
+    const requestStop = () => {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      process.stderr.write('Arrêt demandé — fin de la découverte et sauvegarde de la file…\n');
+    };
+    opts.signal = controller.signal;
+    process.once('SIGINT', requestStop);
+    process.once('SIGTERM', requestStop);
+    try { await runRecherche(opts); }
+    finally {
+      process.removeListener('SIGINT', requestStop);
+      process.removeListener('SIGTERM', requestStop);
+    }
+    return;
+  }
   if (opts.integrerAttente) { await runIntegration(opts); return; }
 
   resetSourceQuotas();

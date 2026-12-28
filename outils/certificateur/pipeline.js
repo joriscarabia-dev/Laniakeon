@@ -86,6 +86,7 @@ async function runParallelResearch(base, opts, handlers) {
   let active = 0;
   let done = !handlers.discover;
   let discoveryError = null;
+  const aborted = () => !!(opts.signal && opts.signal.aborted);
   let saveTimer = null;
   let savePending = false;
   let saveError = null;
@@ -93,6 +94,11 @@ async function runParallelResearch(base, opts, handlers) {
     for (const resolve of waiters) resolve();
     waiters.clear();
   };
+  const onAbort = () => { done = true; changed(); };
+  if (opts.signal) {
+    if (aborted()) onAbort();
+    else opts.signal.addEventListener('abort', onAbort, { once: true });
+  }
   const write = () => {
     savePending = false;
     try { saveQueue(file, entries); saveError = null; } catch (error) { saveError = error; }
@@ -150,6 +156,7 @@ async function runParallelResearch(base, opts, handlers) {
 
   const worker = async () => {
     while (true) {
+      if (aborted()) return;
       if (queue.length) {
         const item = queue.shift();
         active++;
@@ -174,6 +181,7 @@ async function runParallelResearch(base, opts, handlers) {
   try {
     await Promise.all([discovery].concat(workers));
   } finally {
+    if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
     flush();
   }
   if (discoveryError) throw discoveryError;

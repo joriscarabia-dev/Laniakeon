@@ -510,7 +510,9 @@ function startJob(opts) {
       const successMessage = state.job === 'reprise'
         ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s.'
         : state.job === 'recherche'
-          ? '\u2705  RECHERCHE ET CERTIFICATION TERMIN\u00c9ES \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
+          ? manualStop
+            ? '\u23f9  RECHERCHE ARR\u00c9T\u00c9E \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
+            : '\u2705  RECHERCHE ET CERTIFICATION TERMIN\u00c9ES \u2014 les candidats certifi\u00e9s attendent « Mettre \u00e0 jour ».'
           : state.job === 'integration'
             ? '\u2705  MISE \u00c0 JOUR TERM\u00c9E \u2014 la base certifi\u00e9e est publi\u00e9e.'
             : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour.';
@@ -580,7 +582,7 @@ const server = http.createServer((req, res) => {
     });
   } else if (u.pathname === '/stop' && req.method === 'POST') {
     manualStop = true;
-    if (child) child.kill();
+    if (child) child.kill('SIGINT');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
   } else if (u.pathname === '/__fermer') {

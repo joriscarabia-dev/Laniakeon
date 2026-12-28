@@ -1,3 +1,10 @@
+## V80 — 2026-12-28 22:01 UTC
+- **Rechercher** explore désormais en continu les années de naissance de 1830 à 2000, avec un pointeur persistant et de nouveaux cycles sans re-télécharger les QID ou les noms déjà connus.
+- La certification rapide reste active pendant la découverte. **Arrêter** ou `Ctrl+C` interrompt la recherche, termine la certification en cours et sauvegarde les candidats non commencés dans la file locale.
+- Les années en échec sont reprises avec un délai au lieu d’avancer le pointeur ; le journal local des invalidations est rechargé pendant la recherche continue.
+- La requête Wikidata cible une année à la fois. `--decouvrir-annees N` permet toujours un essai borné en ligne de commande.
+- Tests hors ligne ajoutés pour la progression annuelle, la déduplication, l’arrêt de la boucle et la conservation des certifications actives.
+
 ## V79 — 2026-12-28 21:43 UTC
 - Annule le filtre BnF introduit en V78 : il ne corrige pas l’échec Wikidata et peut exclure des notices nécessaires au second contrôle.
 - Conserve le repli Wikidata borné et le garde-fou par rapport de V77.
