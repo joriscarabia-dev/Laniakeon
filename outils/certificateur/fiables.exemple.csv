@@ -1,0 +1,9 @@
+# Liste fiable — le certificateur fait confiance à ces œuvres sans vérification.
+# Copiez ce fichier en « fiables.csv » (même dossier que Lancer-Certificateur.bat, interface.js)
+# puis relancez un passage : les œuvres sont ajoutées à la base si absentes, certifiées d'office
+# (source « fiable ») et jamais retirées par les passages suivants.
+# Format : une ligne par œuvre, « Auteur;Titre ». Une ligne « Auteur » seule est acceptée.
+# Le nom d'auteur doit correspondre à une fiche de la base (orthographe du journal).
+# Exemples :
+# Max Jacob;Le Cornet à dés
+# Claude Delarue;Le Mal du pays
