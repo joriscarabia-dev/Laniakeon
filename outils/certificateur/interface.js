@@ -361,7 +361,7 @@ function gitUpdate(cb) {
     if (code === 0) {
       state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
       saveMaj();
-      pushLog('✅ Dépôt à jour — lancement du passage.');
+      pushLog('✅ Dépôt à jour — lancement du traitement.');
       broadcast({ type: 'state', state: publicState() });
       cb();
     } else {

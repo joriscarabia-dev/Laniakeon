@@ -387,6 +387,17 @@ concurrence, les lots et la persistance sans faire de requête externe.
 L'outil peut être relancé : les œuvres déjà certifiées sont simplement confirmées.
 Utilisez `--workers` avec prudence pour ne pas être bridé par l'API Wikidata.
 
+## Diagnostic du bouton **Rechercher**
+
+Le lancement fait d’abord `git pull --ff-only`, puis télécharge `base.json` avec un délai de
+10 secondes pour les en-têtes **et** la lecture du corps. Si GitHub est lent ou injoignable,
+**Rechercher** utilise alors `poesie-xxe/data/base.json` en local et affiche le motif du repli.
+Ce repli est réservé à la recherche : une intégration ou une publication ne bascule jamais
+silencieusement sur une base locale. Le journal des invalidations utilise également sa copie
+locale en cas d’indisponibilité distante, pour ne pas perdre les blocages de réintégration.
+Des messages indiquent la base chargée, le début de la découverte et la récupération groupée
+des œuvres.
+
 ## Recherche, file d'attente et certification rapide
 
 Le bouton **Rechercher** (ou `--recherche` en CLI) lance deux mécanismes en parallèle :

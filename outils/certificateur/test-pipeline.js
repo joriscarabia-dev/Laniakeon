@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
 const { quickAuthorDecision, normKey } = require('./controleur');
-const { certifyAuthor, parseArgs, runRecherche, runIntegration, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows } = require('./certificateur');
+const { certifyAuthor, parseArgs, runRecherche, runIntegration, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows } = require('./certificateur');
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-pipeline-'));
@@ -190,6 +190,23 @@ async function main() {
     researchEvidence: [{ title: 'Poèmes', verdict: 'poetic', src: 'Wikidata' }]
   }, { onQuickDecision: () => { quickAfterConflict = true; } });
   assert.strictEqual(quickAfterConflict, false);
+
+  await assert.rejects(responseText({
+    text: () => new Promise(() => {}),
+    body: { cancel: () => Promise.resolve() }
+  }, 20), /délai de lecture dépassé/);
+
+  const fallbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-fallback-'));
+  try {
+    const localBase = path.join(fallbackDir, 'base.json');
+    fs.writeFileSync(localBase, JSON.stringify({ authors: [{ fullName: 'Base locale' }] }));
+    const offline = async () => { throw new Error('hors ligne'); };
+    const fallback = await loadRunBase({ recherche: true, localBase, downloadBase: offline });
+    assert.strictEqual(fallback.authors[0].fullName, 'Base locale');
+    await assert.rejects(loadRunBase({ localBase, downloadBase: offline }), /hors ligne/);
+  } finally {
+    fs.rmSync(fallbackDir, { recursive: true, force: true });
+  }
 
   const sparqlRows = [
     { author: { value: 'http://www.wikidata.org/entity/Q1' }, work: { value: 'http://www.wikidata.org/entity/W1' }, workLabel: { value: 'Recueil test' }, desc: { value: 'recueil de poèmes' }, autLabel: { value: 'Auteur Un' } },
