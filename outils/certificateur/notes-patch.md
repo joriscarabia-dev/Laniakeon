@@ -1,3 +1,10 @@
+## V84 — 2026-12-28 22:32 UTC (Jardinier, rapport #8166438691)
+- Ajout d'un paramètre optionnel `subject` à `bnfAuthorCatalog` pour filtrer par sujet (ex: 'poésie')
+- Permet de certifier en masse les œuvres poétiques d'un auteur via le cache existant
+- Conservation du comportement par défaut (sans filtre) pour la rétrocompatibilité
+- Intègre naturellement le cache des verdicts BnF déjà en place
+- Ajoute un filtre sujet optionnel à la requête SOLR catalogue-auteur BnF pour cibler les œuvres poétiques.
+
 ## V83 — 2026-12-28 22:24 UTC
 - Le second contrôle rapide consulte le catalogue BnF des auteurs uniquement lorsqu’aucune preuve fiable suffisante n’est déjà disponible.
 - Les codes Dewey BnF `841` et `841.91` sont injectés dans les preuves des œuvres : ils produisent `workCert = bnf` et peuvent certifier l'auteur, comme demandé.
