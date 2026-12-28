@@ -1,3 +1,11 @@
+## V81 — 2026-12-28 22:12 UTC (Jardinier, rapport #8165960134)
+- Ajoute une mention explicite pour piloter la priorité 1 dans le résumé final
+- Met en évidence le taux de certification et son évolution
+- Conserve le format existant tout en ajoutant la précision demandée
+- Modification minimale et ciblée dans la sortie console
+- Aucun impact sur la logique métier, uniquement sur l'affichage
+- Le taux et son évolution étaient déjà calculés, il suffit de les souligner
+
 ## V80 — 2026-12-28 22:01 UTC
 - **Rechercher** explore désormais en continu les années de naissance de 1830 à 2000, avec un pointeur persistant et de nouveaux cycles sans re-télécharger les QID ou les noms déjà connus.
 - La certification rapide reste active pendant la découverte. **Arrêter** ou `Ctrl+C` interrompt la recherche, termine la certification en cours et sauvegarde les candidats non commencés dans la file locale.
