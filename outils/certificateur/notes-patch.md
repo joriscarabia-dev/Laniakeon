@@ -1,3 +1,10 @@
+## V74 — 2026-12-28 20:55 UTC
+- Correction du blocage possible au téléchargement : délai de 10 s appliqué aux en-têtes et à la lecture du corps de `base.json`/`removals.json`, avec validation du tableau `authors`.
+- **Rechercher** dispose d’un repli explicite vers `poesie-xxe/data/base.json` si GitHub est lent ou injoignable ; aucune bascule locale pour l’intégration ou la publication.
+- Le journal local des invalidations est utilisé si le distant est indisponible, pour préserver les blocages de réintégration.
+- Messages de progression entre le téléchargement, l’initialisation de la file et la récupération groupée Wikidata ; message générique « lancement du traitement » dans l’interface.
+- Tests ajoutés pour le corps de réponse bloqué, le repli local et l’interdiction du repli hors recherche.
+
 ## V73 — 2026-12-28 20:44 UTC
 - Certification plus fluide : les œuvres indécises sont traitées en parallèle (`--source-workers`, maximum 4), avec conservation de l’ordre des preuves et du second contrôle.
 - Découverte Wikidata par lots de QID (`--bulk-size`, défaut 10, maximum 20), avec cache et repli individuel si un lot échoue ; moins de requêtes pour les mêmes auteurs.

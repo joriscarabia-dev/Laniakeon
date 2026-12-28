@@ -302,11 +302,34 @@ function sanitizeWikiLinks(base) {
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const FETCH_TIMEOUT = 20000;
+const DOWNLOAD_TIMEOUT = 10000;
 async function fetchTO(url, opts) {
   const c = new AbortController();
-  const t = setTimeout(() => c.abort(), FETCH_TIMEOUT);
-  try { return await fetch(url, Object.assign({ signal: c.signal }, opts || {})); }
+  const timeout = opts && opts.timeout || FETCH_TIMEOUT;
+  const fetchOpts = Object.assign({}, opts || {});
+  delete fetchOpts.timeout;
+  const t = setTimeout(() => c.abort(), timeout);
+  try { return await fetch(url, Object.assign({ signal: c.signal }, fetchOpts)); }
   finally { clearTimeout(t); }
+}
+
+async function responseText(res, timeout) {
+  let timer;
+  const delay = timeout || FETCH_TIMEOUT;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      try {
+        if (res.body && typeof res.body.cancel === 'function') Promise.resolve(res.body.cancel()).catch(() => {});
+      } catch (e) {}
+      reject(new Error('délai de lecture dépassé (' + delay + ' ms)'));
+    }, delay);
+  });
+  try { return await Promise.race([res.text(), timeoutPromise]); }
+  finally { clearTimeout(timer); }
+}
+
+async function responseJSON(res, timeout) {
+  return JSON.parse(await responseText(res, timeout));
 }
 
 let lastSparql = 0;
@@ -344,7 +367,7 @@ async function apiJSON(url) {
     }
     if (!res.ok) throw new Error('HTTP ' + res.status + ' — ' + url.slice(0, 90));
     pace.gap = Math.max(250, pace.gap - 125);
-    return res.json();
+    return responseJSON(res);
   }
   throw new Error('API indisponible apr\u00e8s 5 essais (service surcharg\u00e9) — reprise au prochain passage');
 }
@@ -487,7 +510,7 @@ async function ollamaClassify(base, model, author, titles) {
     body: JSON.stringify({ model, stream: false, format: 'json', messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] })
   });
   if (!res.ok) throw new Error('Ollama HTTP ' + res.status);
-  const data = await res.json();
+  const data = await responseJSON(res);
   const txt = (data.message && data.message.content) || '';
   const j = JSON.parse(txt);
   return j && j.titres ? j.titres : {};
@@ -638,7 +661,7 @@ async function httpText(url, which) {
       continue;
     }
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.text();
+    return responseText(res);
   }
   throw new Error('Service indisponible après 3 essais');
 }
@@ -1477,34 +1500,56 @@ async function pool(items, n, fn) {
 
 /* ================= GitHub : téléchargement / publication ================= */
 
+function localDataPath(name) { return path.join(__dirname, '..', '..', 'poesie-xxe', 'data', name); }
+function readLocalJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (e) {
+    if (e.code !== 'ENOENT') process.stderr.write('Fichier local illisible (' + file + ') : ' + e.message + '\n');
+    return null;
+  }
+}
+function emptyRemovalsData() { return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [], invalidations: [] }; }
+function normalizeRemovalsData(value) {
+  const d = value || {};
+  return {
+    ecartes: Array.isArray(d.ecartes) ? d.ecartes : [],
+    oeuvres: Array.isArray(d.oeuvres) ? d.oeuvres : [],
+    reprisesAuteurs: Array.isArray(d.reprisesAuteurs) ? d.reprisesAuteurs : [],
+    reprisesOeuvres: Array.isArray(d.reprisesOeuvres) ? d.reprisesOeuvres : [],
+    invalidations: Array.isArray(d.invalidations) ? d.invalidations : []
+  };
+}
+
 async function ghDownloadBase(repo) {
   const url = 'https://raw.githubusercontent.com/' + repo + '/main/poesie-xxe/data/base.json';
-  const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
+  const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' }, timeout: DOWNLOAD_TIMEOUT });
   if (!res.ok) throw new Error('Téléchargement base.json : HTTP ' + res.status);
-  return JSON.parse(await res.text());
+  const base = await responseJSON(res, DOWNLOAD_TIMEOUT);
+  if (!base || !Array.isArray(base.authors)) throw new Error('base.json invalide : tableau authors absent');
+  return base;
 }
 
 async function ghDownloadRemovals(repo) {
   try {
     const url = 'https://raw.githubusercontent.com/' + repo + '/main/poesie-xxe/data/removals.json';
-    const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
-    if (!res.ok) return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [], invalidations: [] };
-    const d = JSON.parse(await res.text());
-    return {
-      ecartes: Array.isArray(d.ecartes) ? d.ecartes : [],
-      oeuvres: Array.isArray(d.oeuvres) ? d.oeuvres : [],
-      reprisesAuteurs: Array.isArray(d.reprisesAuteurs) ? d.reprisesAuteurs : [],
-      reprisesOeuvres: Array.isArray(d.reprisesOeuvres) ? d.reprisesOeuvres : [],
-      invalidations: Array.isArray(d.invalidations) ? d.invalidations : []
-    };
-  } catch (e) { return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [], invalidations: [] }; }
+    const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' }, timeout: DOWNLOAD_TIMEOUT });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return normalizeRemovalsData(await responseJSON(res, DOWNLOAD_TIMEOUT));
+  } catch (e) {
+    const local = readLocalJson(localDataPath('removals.json'));
+    if (local) {
+      process.stderr.write('Journal distant indisponible (' + e.message + ') — utilisation du journal local.\n');
+      return normalizeRemovalsData(local);
+    }
+    return emptyRemovalsData();
+  }
 }
 
 async function ghPushFile(repo, token, filePath, obj, message) {
   const url = 'https://api.github.com/repos/' + repo + '/contents/' + filePath;
   const metaRes = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
   let sha = null;
-  if (metaRes.ok) sha = (await metaRes.json()).sha;
+  if (metaRes.ok) sha = (await responseJSON(metaRes)).sha;
   const payload = { message, content: Buffer.from(JSON.stringify(obj), 'utf8').toString('base64'), branch: 'main' };
   if (sha) payload.sha = sha;
   const res = await fetchTO(url, {
@@ -1512,7 +1557,7 @@ async function ghPushFile(repo, token, filePath, obj, message) {
     headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0', Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
-  if (!res.ok) throw new Error('Publication ' + filePath + ' : HTTP ' + res.status + ' — ' + (await res.text()).slice(0, 200));
+  if (!res.ok) throw new Error('Publication ' + filePath + ' : HTTP ' + res.status + ' — ' + (await responseText(res)).slice(0, 200));
   return true;
 }
 
@@ -1582,7 +1627,7 @@ async function ghListCommits(repo, token) {
   if (token) headers.Authorization = 'Bearer ' + token;
   const res = await fetchTO(url, { headers });
   if (!res.ok) throw new Error('Historique base.json : HTTP ' + res.status);
-  const arr = await res.json();
+  const arr = await responseJSON(res);
   return (Array.isArray(arr) ? arr : []).map(c => ({
     sha: c.sha,
     parent: (c.parents && c.parents[0] && c.parents[0].sha) || null,
@@ -1594,7 +1639,7 @@ async function ghBaseAtSha(repo, sha) {
   const url = 'https://raw.githubusercontent.com/' + repo + '/' + sha + '/poesie-xxe/data/base.json';
   const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0' } });
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  return JSON.parse(await res.text());
+  return await responseJSON(res);
 }
 
 async function runReprise(opts) {
@@ -1894,6 +1939,7 @@ async function decouvrirAuteurs(base, opts) {
   const existingQ = new Set((base.authors || []).map(a => a.wikidataId).filter(Boolean));
   const existingN = new Set((base.authors || []).map(a => normNameKey(a.fullName || authorName(a))).filter(Boolean));
   const rem = await ghDownloadRemovals(opts.repo);
+  process.stderr.write('Découverte : lecture des candidats Wikidata…\n');
   for (const e of (rem.ecartes || [])) existingN.add(normNameKey(e.nom));
   for (const e of (rem.invalidations || [])) existingN.add(normNameKey(e.nom || e.auteur || (e.fiche && (e.fiche.fullName || [e.fiche.first, e.fiche.last].filter(Boolean).join(' ')))));
   const seenQ = new Set();
@@ -1914,6 +1960,7 @@ async function decouvrirAuteurs(base, opts) {
           process.stderr.write('  Découverte : ' + src.source(year) + ' indisponible (' + e.message + ') — à réessayer lors d’une prochaine recherche\n');
           continue;
         }
+        process.stderr.write('Découverte : ' + rows.length + ' candidat(s), récupération groupée des œuvres…\n');
         const bulkQids = Array.from(new Set(rows.filter(row => row.qid && row.label && !/^[Qq]\d+$/.test(row.label) && isTwentiethCentury(row) && !existingQ.has(row.qid) && !(opts.knownKeys && opts.knownKeys.has(keyOf(row)))).map(row => row.qid)));
         const bulkWorksP = bulkQids.length ? wikidataAuthorsWorksBulk(bulkQids, opts).catch(() => new Map()) : Promise.resolve(new Map());
         let nouv = 0;
@@ -1985,8 +2032,21 @@ async function decouvrirAuteurs(base, opts) {
 
 async function loadRunBase(opts) {
   if (opts.in) return JSON.parse(fs.readFileSync(opts.in, 'utf8'));
+  const download = opts.downloadBase || ghDownloadBase;
+  const localFile = opts.localBase || localDataPath('base.json');
+  const local = opts.recherche ? readLocalJson(localFile) : null;
+  if (local) process.stderr.write('Base locale disponible (' + ((local && local.authors) || []).length + ' auteur(s)) — repli automatique si GitHub est lent.\n');
   process.stderr.write('Téléchargement de la base partagée…\n');
-  return ghDownloadBase(opts.repo);
+  try {
+    const base = await download(opts.repo);
+    if (!base || !Array.isArray(base.authors)) throw new Error('base.json invalide : tableau authors absent');
+    process.stderr.write('Base partagée chargée : ' + base.authors.length + ' auteur(s).\n');
+    return base;
+  } catch (error) {
+    if (!local) throw error;
+    process.stderr.write('GitHub indisponible (' + error.message + ') — utilisation de la base locale ' + localFile + '.\n');
+    return local;
+  }
 }
 
 function needsCertification(a) {
@@ -2003,6 +2063,7 @@ function needsCertification(a) {
 async function runRecherche(opts) {
   resetSourceQuotas();
   const base = await loadRunBase(opts);
+  process.stderr.write('Recherche : initialisation de la file et de la découverte…\n');
   const result = await runParallelResearch(base, opts, {
     initial: (base.authors || []).filter(needsCertification),
     discover: opts.decouvrir === false ? null : (baseToSearch, options) => decouvrirAuteurs(baseToSearch, options),
@@ -2382,4 +2443,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
