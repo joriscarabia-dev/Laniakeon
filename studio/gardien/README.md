@@ -7,7 +7,9 @@ Agent déployé sur Mistral Studio qui surveille le dépôt et publie le journal
 
 Quand une PR est refusée, le Gardien publie aussi une alerte sur cette issue #86 avec le numéro de PR,
 la branche, le commit et les motifs du blocage. Le marqueur `[gardien:pr:<PR>:<SHA>]` évite de dupliquer
-l'alerte pour un même commit ; une session Vibe peut ainsi lire le résultat et corriger la branche existante.
+l'alerte pour un même commit. Le trigger **Jardinier — correction PR (#86)** lit cette alerte et lance
+`jardinier-correction-pr`, qui corrige la branche existante après tests puis la pousse sans force-push.
+Les secrets et les fichiers de données restent bloqués pour revue humaine.
 
 ## Déclencheurs
 
@@ -15,6 +17,7 @@ l'alerte pour un même commit ; une session Vibe peut ainsi lire le résultat et
 |---|---|
 | Webhook GitHub `pull_request` (opened / synchronize / reopened) | Validation de la PR |
 | Webhook GitHub `push` sur `main` touchant `poesie-xxe/data/` | Publication du journal |
+| Webhook GitHub `issue_comment` créé sur #86 avec `[gardien:pr:…]` | Correction automatique par `jardinier-correction-pr` |
 | Appel direct `{"mode": "valider_pr", "pr": N}` | Validation de la PR N |
 | Appel direct `{"mode": "publier_journal"}` | Publication du journal |
 
