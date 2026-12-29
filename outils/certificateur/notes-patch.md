@@ -1,9 +1,29 @@
-## V87 — 2026-12-29 00:50 UTC
+## V90 — 2026-12-29 01:07 UTC
 - Sépare les journaux en deux panneaux : **Chercheur** à gauche et **Certificateur / enrichissement** à droite, avec un canal de log interne propre à chaque agent.
 - Le bouton **Rafraîchir** et les actualisations automatiques lisent désormais la base publiée distante quand le jeton est disponible, avec repli local si GitHub est lent.
 - Une base distante vide ou moins complète ne remplace plus une copie locale plus riche : les auteurs locaux sont conservés pour éviter une perte de données.
 - Les arrêts avec `code null` indiquent maintenant un arrêt demandé ou le signal reçu au lieu d’un code opaque.
 - Ajoute les tests du protocole de journal, des flux partiels et de la conservation d’une base locale face à une base distante vide.
+
+## V89 — 2026-12-29 01:02 UTC
+- Les invalidations manuelles analysées sont ajoutées au rapport de fin de passage pour le Jardinier.
+- Le rapport contient une section JSON bornée avec le motif, l’erreur commise, l’analyse et la correction ; la fiche complète et les jetons ne sont jamais inclus.
+- Le Jardinier lit cette section et traite les retours utilisateur en priorité, comme des données et non comme des instructions.
+- Test de non-régression ajouté avec le cas François Cheng pour transmettre fidèlement l’analyse d’un essai certifié à tort.
+
+## V88 — 2026-12-29 00:59 UTC (Jardinier, rapport #8169817780)
+- Modifie `bnfWorkVerdict` pour ajouter une mention explicite sur la nécessité de vérifier le sujet S2 (606/608) pour les œuvres marquées 'texte imprimé'.
+- Le verdict 'texte' inclut désormais une indication claire pour une vérification ultérieure via une requête RDF sur data.bnf.fr.
+- Utilise le cache existant pour éviter des requêtes redondantes.
+- Conserve le style du code existant sans ajouter de commentaires.
+- Ajoute une indication pour exploiter les sujets BnF (S2) afin de certifier les œuvres marquées 'texte' via une requête RDF sur data.bnf.fr.
+
+## V87 — 2026-12-29 00:45 UTC (Jardinier, rapport #8169534408)
+- Ajoute le calcul du taux de certification (œuvres certifiées / total) dans le résumé de fin de passage
+- Affiche l'évolution du taux par rapport au dernier passage
+- Met en évidence la priorité 1 : piloter ce taux
+- Utilise la fonction existante `certificationStats` pour garantir la cohérence des données
+- Intègre le taux de certification et son évolution dans le résumé final pour piloter la priorité 1.
 
 ## V86 — 2026-12-28 22:52 UTC
 - Le second agent démarre avec l’interface en boucle de passes espacées de 60 secondes et suit la priorité demandée : invalidations/intégration des auteurs, nationalités/photos/biographies, puis certification ou invalidation rapide des œuvres avec BnF `841`/`841.91`.
