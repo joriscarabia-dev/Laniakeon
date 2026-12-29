@@ -16,7 +16,7 @@ const { URL } = require('url');
 const { sendReport, ghReq, REPO, updateReportStats } = require('./journal');
 const { analyzeInvalidation, authorName, hasReliableWorkCert } = require('./controleur');
 const { queueStats, DEFAULT_QUEUE_FILE, mergeRemovalsData } = require('./pipeline');
-const { getWorkYear, getWorkPeriod, countCertifiedByPeriod, authorPeriod, authorHasPeriod, authorCentury: authorCenturyFromWorks, authorCenturies, authorHasCentury } = require('./periods');
+const { getWorkYear, getWorkPeriod, findWorkCert, countCertifiedByPeriod, authorPeriod, authorHasPeriod, authorCentury: authorCenturyFromWorks, authorCenturies, authorHasCentury } = require('./periods');
 const { createLogStreamDecoder } = require('./log-channel');
 
 const PORT = 8477;
@@ -486,7 +486,7 @@ function selfUpdateAndRestart() {
   };
   step(['-C', GIT_ROOT, 'fetch', 'origin'], (e1) => {
     if (e1) { pushLog('\u26a0\ufe0f Mise \u00e0 jour annul\u00e9e : ' + e1.message); updating = false; scheduleUpdateCheck(300000); return; }
-    step(['-C', GIT_ROOT, 'reset', '--hard', 'origin/main'], (e2) => {
+    step(['-C', GIT_ROOT, 'pull', '--ff-only'], (e2) => {
       if (e2) { pushLog('\u26a0\ufe0f Mise \u00e0 jour annul\u00e9e : ' + e2.message); updating = false; scheduleUpdateCheck(300000); return; }
       try {
         const localBase = JSON.parse(fs.readFileSync(backup, 'utf8'));
@@ -877,10 +877,10 @@ const server = http.createServer((req, res) => {
         certifieesInconnues: certifiedWorkCount(a, 'inconnu'),
         periode: authorPeriod(a),
         oeuvresListe: (a.works || []).map(t => {
-          const key = normWorkKey(t) || normTxt(t);
-          const value = cert[key] || cert[normTxt(t)] || null;
-          const valid = value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [key]: value }));
-          const trace = valid && a.workCertTrace ? a.workCertTrace[key] : null;
+          const certEntry = findWorkCert(cert, t);
+          const value = certEntry.value;
+          const valid = value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [certEntry.key]: value }));
+          const trace = valid && a.workCertTrace ? a.workCertTrace[certEntry.key] : null;
           return { t, c: valid ? value : null, trace: trace || null, year: getWorkYear(a, t), periode: getWorkPeriod(a, t) };
         })
       };
@@ -927,14 +927,14 @@ const server = http.createServer((req, res) => {
           id: author.id || null,
           auteur: authorName(author),
           source: 'retrait demandé par l’utilisateur',
-          fiche: JSON.parse(JSON.stringify(author))
+          wikidataId: author.wikidataId || null,
+          qid: author.wikidataId || null
         });
         const nameKey = (value) => normTxt(value).replace(/[^a-z0-9]+/g, '');
         const authorKey = nameKey(authorName(author));
         const sameAuthor = (x) => x && ((author.id && x.id === author.id) || (authorKey && nameKey(x.nom || x.auteur) === authorKey));
         removals.invalidations = [entry].concat(removals.invalidations.filter(x => !sameAuthor(x))).slice(0, 500);
         const publicEntry = Object.assign({}, entry);
-        delete publicEntry.fiche;
         const ecartEntry = {
           nom: authorName(author), raison: raison + ' Erreur commise : ' + erreur,
           date: entry.date, invalidation: true, analyse, categorie: entry.categorie, correction: entry.correction
@@ -975,12 +975,11 @@ const server = http.createServer((req, res) => {
         const cert = a.workCert || {};
         let certifiedWorks = 0;
         for (const work of (a.works || [])) {
-          const key = normWorkKey(work);
-          const certKey = cert[key] ? key : normTxt(work);
-          const value = cert[certKey];
-          if (value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [certKey]: value }))) {
+          const certEntry = findWorkCert(cert, work);
+          const value = certEntry.value;
+          if (value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [certEntry.key]: value }))) {
             oeuvresPoetiques++;
-            const period = getWorkPeriod(a, certKey);
+            const period = getWorkPeriod(a, certEntry.key);
             if (period === 'xxe') oeuvresXXe++;
             else if (period === 'xxi') oeuvresXXI++;
             else oeuvresInconnues++;
@@ -1090,14 +1089,18 @@ function tuerViaOS() {
       });
       return;
     }
-    const n = spawn('sh', ['-c', 'lsof -ti tcp:' + PORT + ' 2>/dev/null'], { windowsHide: true });
+    const n = spawn('lsof', ['-nP', '-iTCP:' + PORT, '-sTCP:LISTEN'], { windowsHide: true });
     let out = '';
     n.stdout.on('data', (d) => { out += d; });
     n.on('error', () => resolve(false));
     n.on('close', () => {
-      const pids = out.split(/\s+/).filter(Boolean);
-      if (!pids.length) { resolve(false); return; }
-      const k = spawn('sh', ['-c', 'kill ' + pids.join(' ')], { windowsHide: true });
+      const pids = new Set();
+      for (const line of out.split(/\r?\n/)) {
+        const match = /^\s*(\S+)\s+(\d+)\s+/.exec(line);
+        if (match && /^node(?:js)?(?:\.exe)?$/i.test(match[1])) pids.add(match[2]);
+      }
+      if (!pids.size) { resolve(false); return; }
+      const k = spawn('kill', Array.from(pids), { windowsHide: true });
       k.on('error', () => resolve(false));
       k.on('close', () => resolve(true));
     });

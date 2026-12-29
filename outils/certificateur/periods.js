@@ -11,6 +11,15 @@ function rawWorkKey(value) {
   return String(value || '').toLowerCase().trim();
 }
 
+function findWorkCert(cert, title) {
+  const entries = Object.entries(cert || {});
+  const key = periodWorkKey(title);
+  const raw = rawWorkKey(title);
+  const match = entries.find(([stored]) => stored === title || stored === key || stored === raw)
+    || entries.find(([stored]) => (key && periodWorkKey(stored) === key) || rawWorkKey(stored) === raw);
+  return match ? { key: match[0], value: match[1] } : { key, value: null };
+}
+
 function yearOf(value) {
   const match = String(value == null ? '' : value).match(/(\d{4})/);
   return match ? Number(match[1]) : null;
@@ -25,7 +34,8 @@ function periodOfYear(value) {
 function findWorkTitle(author, key) {
   const normalized = periodWorkKey(key);
   const raw = rawWorkKey(key);
-  return ((author && author.works) || []).find(work => periodWorkKey(work) === normalized || rawWorkKey(work) === raw) || key;
+  const titles = [].concat(author && author.works || [], author && author.manualWorks || [], author && author.owned || []);
+  return titles.find(work => periodWorkKey(work) === normalized || rawWorkKey(work) === raw) || key;
 }
 
 function getWorkYear(author, title) {
@@ -93,8 +103,10 @@ function syncWorkYears(author, entries) {
 }
 
 function countCertifiedByPeriod(author, cert, period, isReliable) {
+  const known = new Set([].concat(author && author.works || [], author && author.manualWorks || [], author && author.owned || [])
+    .map(periodWorkKey).filter(Boolean));
   return Object.entries(cert || {}).filter(([key, value]) => {
-    if (!isReliable(author, key, value)) return false;
+    if (!known.has(periodWorkKey(key)) || !isReliable(author, key, value)) return false;
     return !period || getWorkPeriod(author, key) === period;
   }).length;
 }
@@ -151,6 +163,7 @@ module.exports = {
   periodOfYear,
   getWorkYear,
   getWorkPeriod,
+  findWorkCert,
   setWorkYear,
   syncWorkYears,
   countCertifiedByPeriod,

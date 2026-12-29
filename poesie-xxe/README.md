@@ -13,7 +13,8 @@ données restent sur votre appareil (stockage local du navigateur).
   « ☕ Enrichir toute la base » lance la recherche de bios & œuvres pour tous les auteurs,
   avec progression et arrêt au toucher.
 - **Périodes et nationalités** : chaque fiche d’auteur affiche tous les pays de nationalité avec
-  leur drapeau et leur nom. Sur la fiche d’une œuvre, l’année et la période sont indiquées
+  un drapeau emoji uniquement ; le nom du pays reste disponible dans l’infobulle et le texte
+  d’accessibilité. Sur la fiche d’une œuvre, l’année et la période sont indiquées
   (**XXe siècle** jusqu’en 2000, **XXIe siècle** à partir de 2001, ou **date inconnue**) ; une
   œuvre contemporaine ne fait pas exclure son auteur et l’année de naissance ne déduit pas celle
   de l’œuvre. Le filtre de siècle utilise ces dates d’œuvres, avec la naissance seulement en repli

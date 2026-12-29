@@ -81,5 +81,39 @@ class GardienAlertTests(unittest.TestCase):
         self.assertTrue(found)
 
 
+class GardienJournalTests(unittest.TestCase):
+    def test_normalisation_identique_aux_oeuvres_du_certificateur(self):
+        self.assertEqual(gardien.norm_titre("L’Écriture poétique chinoise"), "ecriture poetique chinoise")
+        self.assertEqual(gardien.norm_titre("Les Ronces"), "ronces")
+        self.assertEqual(gardien.norm_titre("Œuvre"), "oeuvre")
+
+    def test_journal_lit_les_champs_reels_et_compte_les_preuves_normalisees(self):
+        base = {
+            "authors": [{
+                "fullName": "François Cheng",
+                "works": ["L’Écriture poétique chinoise", "Les Ronces"],
+                "workCert": {"ecriture poetique chinoise": "bnf", "ronces": "gb", "disparue": "wd"},
+                "workCertTrace": {
+                    "ecriture poetique chinoise": {"sourceCode": "bnf", "verdict": "poetic", "proofType": "genre"}
+                },
+                "authorCert": {"status": "certifie"},
+            }]
+        }
+        removals = {
+            "ecartes": [{"nom": "Auteur écarté"}],
+            "oeuvres": [{"auteur": "Auteur écarté", "oeuvre": "Recueil retiré"}],
+        }
+        commits = [{"commit": {"committer": {"date": "2026-12-29T12:00:00Z"}}}]
+        result = gardien.journal_from_data(base, removals, commits)
+        self.assertEqual(result["stats"]["works_certified"], 2)
+        self.assertIn("1 auteur(s), 1 œuvre(s) retirée(s)", result["markdown"])
+        self.assertIn("auteur écarté : Auteur écarté", result["markdown"])
+        self.assertIn("œuvre retirée : Auteur écarté — Recueil retiré", result["markdown"])
+
+    def test_certification_bnf_sans_trace_n_est_pas_comptee(self):
+        author = {"works": ["Recueil"], "workCert": {"recueil": "bnf"}}
+        self.assertEqual(gardien.certified_work_count(author), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -52,6 +52,7 @@ def install_stubs():
 
 install_stubs()
 from worker.workflows import correction
+from worker.workflows import jardinier
 
 
 class FakeResponse:
@@ -355,6 +356,37 @@ class CorrectionTests(unittest.TestCase):
             result = await correction.JardinierCorrectionPR().run(event)
             self.assertIn("ignored", result)
         asyncio.run(scenario())
+
+
+class JardinierBaseTests(unittest.TestCase):
+    def test_normalisation_et_preuves_bnf(self):
+        self.assertEqual(jardinier.norm_titre("L’Écriture poétique chinoise"), "ecriture poetique chinoise")
+        author = {
+            "works": ["L’Écriture poétique chinoise", "Les Ronces"],
+            "workCert": {"ecriture poetique chinoise": "bnf", "ronces": "gb"},
+            "workCertTrace": {
+                "ecriture poetique chinoise": {"sourceCode": "bnf", "verdict": "poetic", "proofType": "genre"}
+            },
+        }
+        self.assertEqual(jardinier.certified_work_count(author), 2)
+
+    def test_verifier_base_reconnait_les_cles_normalisees(self):
+        base = {"authors": [{
+            "fullName": "François Cheng",
+            "works": ["L’Écriture poétique chinoise", "Les Ronces"],
+            "workCert": {"ecriture poetique chinoise": "bnf", "ronces": "gb", "disparue": "wd"},
+            "workCertTrace": {
+                "ecriture poetique chinoise": {"sourceCode": "bnf", "verdict": "poetic", "proofType": "genre"}
+            },
+            "authorCert": {"status": "certifie"},
+            "owned": ["Les Ronces"],
+        }]}
+        findings = jardinier.verifier_base(base)
+        orphans = [item for item in findings if item["type"].startswith("verdicts workCert")]
+        self.assertEqual(len(orphans), 1)
+        self.assertIn("disparue", orphans[0]["exemple"])
+        self.assertFalse(any(item["type"].startswith("auteur certifie") for item in findings))
+        self.assertFalse(any(item["type"].startswith("oeuvres possedees") for item in findings))
 
 
 if __name__ == "__main__":

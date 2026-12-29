@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -259,6 +260,77 @@ async def valider_pr_impl(pr_number: int) -> dict:
     return checks
 
 
+def norm_titre(value: str) -> str:
+    text = str(value or "").lower().replace("œ", "oe").replace("Œ", "OE")
+    text = unicodedata.normalize("NFD", text)
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+    return re.sub(r"^(le|la|les|l|un|une|du|de la|des|d) ", "", text)
+
+
+def certified_work_count(author: dict) -> int:
+    certifications = {norm_titre(key): value for key, value in (author.get("workCert") or {}).items()}
+    traces = {norm_titre(key): value for key, value in (author.get("workCertTrace") or {}).items()}
+    seen = set()
+    total = 0
+    for work in author.get("works") or []:
+        key = norm_titre(work)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        value = certifications.get(key)
+        if not value:
+            continue
+        if value in {"fiable", "admin", "wd", "ol", "gb"}:
+            total += 1
+            continue
+        if value != "bnf":
+            continue
+        trace = traces.get(key) or {}
+        if trace.get("sourceCode") == "bnf" and trace.get("verdict") == "poetic" and trace.get("proofType") in {"subject", "genre"}:
+            total += 1
+    return total
+
+
+def journal_from_data(base: dict, removals: dict, commits: list) -> dict:
+    authors = base.get("authors", [])
+    statuses = {}
+    works_total = 0
+    works_cert = 0
+    for author in authors:
+        status = (author.get("authorCert") or {}).get("status") or "sans statut"
+        statuses[status] = statuses.get(status, 0) + 1
+        works_total += len(author.get("works") or [])
+        works_cert += certified_work_count(author)
+    last = (commits or [{}])[0]
+    commit_date = ((last.get("commit") or {}).get("committer") or {}).get("date", "?")
+    removed_authors = removals.get("ecartes", []) or []
+    removed_works = removals.get("oeuvres", []) or []
+
+    lines = [
+        "🤖 **Journal du certificateur — " + datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC") + "**",
+        "",
+        f"- Base publiée le : **{commit_date}**",
+        f"- Auteurs : **{len(authors)}** — " + ", ".join(f"{key}: {value}" for key, value in sorted(statuses.items())),
+        f"- Œuvres recensées : **{works_total}** — certifiées : **{works_cert}**",
+        f"- Journal des écartés : {len(removed_authors)} auteur(s), {len(removed_works)} œuvre(s) retirée(s) au total",
+    ]
+    for entry in removed_authors[-5:]:
+        if isinstance(entry, dict):
+            name = entry.get("nom") or entry.get("auteur") or entry.get("name") or "?"
+        else:
+            name = str(entry)
+        lines.append(f"  - auteur écarté : {name}")
+    for entry in removed_works[-5:]:
+        if isinstance(entry, dict):
+            author = entry.get("auteur") or entry.get("author") or "?"
+            work = entry.get("oeuvre") or entry.get("work") or "?"
+            lines.append(f"  - œuvre retirée : {author} — {work}")
+        else:
+            lines.append(f"  - œuvre retirée : {entry}")
+    return {"markdown": "\n".join(lines), "stats": {"authors": len(authors), "statuses": statuses, "works": works_total, "works_certified": works_cert}}
+
+
 async def build_journal() -> dict:
     import httpx
 
@@ -271,41 +343,7 @@ async def build_journal() -> dict:
         removals = removals_res.json() if removals_res.status_code == 200 else {}
         commits = await gh_json(client, token, f"/repos/{REPO}/commits?path=poesie-xxe/data/base.json&per_page=1")
 
-    authors = base.get("authors", [])
-    statuses = {}
-    works_total = 0
-    works_cert = 0
-    for a in authors:
-        st = (a.get("authorCert") or {}).get("status") or "sans statut"
-        statuses[st] = statuses.get(st, 0) + 1
-        works = a.get("works") or []
-        works_total += len(works)
-        wc = a.get("workCert") or {}
-        for w in works:
-            if wc.get(w) or wc.get(w.lower()):
-                works_cert += 1
-    last = (commits or [{}])[0]
-    commit_date = ((last.get("commit") or {}).get("committer") or {}).get("date", "?")
-    removed_authors = removals.get("authors", []) or []
-    removed_works = removals.get("works", []) or []
-
-    lines = [
-        "🤖 **Journal du certificateur — " + datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC") + "**",
-        "",
-        f"- Base publiée le : **{commit_date}**",
-        f"- Auteurs : **{len(authors)}** — " + ", ".join(f"{k} : {v}" for k, v in sorted(statuses.items())),
-        f"- Œuvres recensées : **{works_total}** — certifiées : **{works_cert}**",
-        f"- Journal des écartés : {len(removed_authors)} auteur(s), {len(removed_works)} œuvre(s) retirée(s) au total",
-    ]
-    for entry in removed_authors[-5:]:
-        name = entry.get("name") if isinstance(entry, dict) else str(entry)
-        lines.append(f"  - auteur écarté : {name}")
-    for entry in removed_works[-5:]:
-        if isinstance(entry, dict):
-            lines.append(f"  - œuvre retirée : {entry.get('author', '?')} — {entry.get('work', '?')}")
-        else:
-            lines.append(f"  - œuvre retirée : {entry}")
-    return {"markdown": "\n".join(lines), "stats": {"authors": len(authors), "statuses": statuses, "works": works_total, "works_certified": works_cert}}
+    return journal_from_data(base, removals, commits)
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=10), retry_policy_max_attempts=3)

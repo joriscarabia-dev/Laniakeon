@@ -1,3 +1,11 @@
+## V104 — 2026-12-29 12:27 UTC
+- Le Gardien lit les vraies clés `ecartes` et `oeuvres` de `removals.json`, affiche leurs noms et compte les certifications avec la normalisation du certificateur et les traces fiables.
+- Le Jardinier utilise la même normalisation pour les doublons, les verdicts orphelins et les statistiques ; les certifications BnF sans trace ne sont pas comptées.
+- Les compteurs JavaScript et la PWA retrouvent les certifications par titre normalisé, excluent les entrées orphelines et conservent les périodes des œuvres manuelles ou possédées.
+- La PWA affiche Google Books et les références fiables avec leur libellé, et passe en **v89** (`APP_VERSION`, cache, `app-version.json` et `maj/v89.json`).
+- Sécurité : aucun PAT n’est injecté dans l’APK, le lanceur utilise `git pull --ff-only` sans tuer tous les processus Node, et les invalidations ne publient plus la fiche complète de l’auteur.
+- Ajoute les tests de normalisation, de confidentialité, de versions et de non-régression de sécurité.
+
 ## V103 — 2026-12-29 11:21 UTC
 - Le certificateur lit le genre BnF dans les notices : champ HTML `Genre : …`, sous-titre MARC `245 $e` et champ `655`, avec les sujets `676` en complément.
 - Quand le SRU ne précise pas le genre, une notice BnF HTML est consultée avec un maximum de deux notices par auteur et un cache par ARK ; les anciens verdicts en cache sont invalidés une fois.

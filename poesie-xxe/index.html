@@ -539,8 +539,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v88';
-window.__ADMIN_CFG__=null;
+const APP_VERSION = 'v89';
 const BUILD_DATE = '29/12/2026';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -1116,15 +1115,16 @@ function workPeriodOfYear(value) {
 function workPeriodOf(a, title) {
   return workPeriodOfYear(workYearOf(a, title));
 }
-const CERT_SRC_LABEL = { bnf: 'BnF', wd: 'Wikidata', ol: 'OpenLibrary', llm: 'IA', gnd: 'GND', idref: 'IdRef', admin: 'Admin' };
+const CERT_SRC_LABEL = { bnf: 'BnF', wd: 'Wikidata', ol: 'OpenLibrary', gb: 'Google Books', fiable: 'Référence fiable', llm: 'IA historique', gnd: 'GND', idref: 'IdRef', admin: 'Admin' };
 function workCertOf(a, w) {
   const wc = a && a.workCert;
   if (!wc) return null;
-  const k = normWorkKey(w);
-  if (wc[k]) return wc[k];
+  const key = normWorkKey(w);
   const raw = String(w || '').toLowerCase().trim();
-  if (wc[raw]) return wc[raw];
-  return null;
+  const entries = Object.entries(wc);
+  const match = entries.find(([stored]) => stored === w || stored === key || stored === raw)
+    || entries.find(([stored]) => (key && normWorkKey(stored) === key) || String(stored).toLowerCase().trim() === raw);
+  return match ? match[1] : null;
 }
 function authorCertified(a) {
   return !!(a && a.authorCert && a.authorCert.status === 'certifie');
@@ -1915,7 +1915,7 @@ function ghCfg() {
   return {
     repo: (localStorage.getItem('poesie_xxe_gh_repo') || 'joriscarabia-dev/Laniakeon').trim(),
     path: (localStorage.getItem('poesie_xxe_gh_path') || 'poesie-xxe/data/base.json').trim(),
-    token: (ghTokenMem || localStorage.getItem('poesie_xxe_gh_token') || (window.__ADMIN_CFG__ && window.__ADMIN_CFG__.token) || '').trim()
+    token: (ghTokenMem || localStorage.getItem('poesie_xxe_gh_token') || '').trim()
   };
 }
 
@@ -1955,15 +1955,6 @@ function ghLock() {
 
 async function ghUnlock() {
   const stored = localStorage.getItem('poesie_xxe_gh_pin');
-  if (!stored && window.__ADMIN_CFG__ && window.__ADMIN_CFG__.token && !localStorage.getItem('poesie_xxe_gh_tok_enc')) {
-    ghTokenMem = window.__ADMIN_CFG__.token;
-    $('gh-card').style.display = '';
-    $('btn-gh-unlock').classList.add('hidden');
-    $('in-gh-token').placeholder = 'jeton int\u00e9gr\u00e9 \u00e0 l\u2019application \u2014 rien \u00e0 saisir';
-    ghInitInputs();
-    ghStatus('Sauvegarde pr\u00eate \u2014 configuration int\u00e9gr\u00e9e \u00e0 l\u2019application, aucun code \u00e0 saisir.');
-    return;
-  }
   const pin = prompt(stored
     ? 'Code de sauvegarde de l\u2019administrateur :'
     : 'Premi\u00e8re utilisation \u2014 choisissez un code de sauvegarde (4 caract\u00e8res minimum). Il prot\u00e9gera l\u2019acc\u00e8s \u00e0 l\u2019\u00e9criture sur GitHub :');
