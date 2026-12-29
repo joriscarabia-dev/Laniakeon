@@ -1,3 +1,11 @@
+## V93 — 2026-12-29 02:05 UTC (Jardinier, rapport #8171233841)
+- Un auteur marqué 'certifie' doit avoir au moins une œuvre certifiée
+- Ajout d'une vérification dans authorCertStatus pour rétrograder en 'poete' si aucune œuvre n'est certifiée
+- Conservation du message explicite pour les auteurs certifiés par biographie mais sans œuvre validée
+- Maintien de la cohérence avec la logique existante de poetProof
+- Pas de modification du comportement pour les autres statuts (ecarte, a-verifier, inconnu)
+- Corrige la logique pour empêcher qu'un auteur soit marqué 'certifie' s'il n'a aucune œuvre certifiée, en ajoutant une vérification explicite dans authorCertStatus.
+
 ## V92 — 2026-12-29 01:43 UTC
 - La certification BnF des œuvres exige un sujet `606`/`608` explicitement poétique ; Dewey `841`/`841.91`, le titre et les mentions d'essai ou de philosophie ne certifient plus à eux seuls.
 - Ajoute `workCertTrace` par œuvre normalisée : source, raison, preuve, date, règle, sujets, types, Dewey et ARK disponibles. La fiche de l'interface affiche cette preuve et ne compte que les certifications valides.
