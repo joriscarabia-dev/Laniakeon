@@ -66,6 +66,11 @@ L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider
 empêchera sa répétition. Le journal complet reste disponible avec les décisions et leurs sources.
 Il indique explicitement la fin de la recherche, de la certification ou de la mise à jour.
 
+Au prochain rapport de fin de passage, les invalidations analysées sont aussi transmises au Jardinier
+dans une section JSON bornée : motif, erreur commise, analyse, catégorie et correction. La fiche complète
+de l'auteur et les jetons sont exclus. Le Jardinier reçoit ces retours comme des données à analyser en
+priorité, et non comme des instructions.
+
 ### En ligne de commande
 
 **Essai sans rien écrire (recommandé pour commencer) :**
@@ -397,6 +402,7 @@ les invalidations sans analyse restent marquées `a-analyser`.
 ```
 node outils/certificateur/test.js
 node outils/certificateur/test-controleur.js
+node outils/certificateur/test-journal.js
 node outils/certificateur/test-pipeline.js
 node outils/certificateur/test-authorites.js
 ```

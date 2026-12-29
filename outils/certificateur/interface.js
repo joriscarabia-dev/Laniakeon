@@ -99,6 +99,18 @@ async function loadRemovals() {
     }
   }
 }
+function invalidationsForReport(removals) {
+  const entries = Array.isArray(removals.invalidations) ? removals.invalidations.slice() : [];
+  const names = new Set(entries.map(entry => normTxt(entry && (entry.auteur || entry.nom))));
+  for (const entry of (removals.ecartes || [])) {
+    if (!entry || !entry.invalidation) continue;
+    const name = normTxt(entry.auteur || entry.nom);
+    if (names.has(name)) continue;
+    names.add(name);
+    entries.push(entry);
+  }
+  return entries.slice(0, 8);
+}
 function writeJson(filePath, value) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, JSON.stringify(value, null, 1) + '\n');
@@ -573,7 +585,7 @@ function startJob(opts) {
       const snap = state.log.slice();
       const meta = jobMeta || { startedAt: Date.now(), opts: '' };
       pushLog('\ud83d\udce4 Envoi du journal à l\'agent…');
-      sendReport({
+      const report = {
         token: ghToken(),
         version: APP_VERSION,
         job: state.job,
@@ -589,18 +601,24 @@ function startJob(opts) {
           noSource: state.noSource, ecartes: state.ecartes, requalif: state.requalif,
         },
         logLines: snap,
-      }).then((r) => {
-        pushLog('\u2705 Journal envoy\u00e9 \u00e0 l\'agent (issue #' + r.issue + ', ' + r.comments + ' message(s)).');
-        broadcast({ type: 'state', state: publicState() });
-      }).catch((e) => {
-        pushLog('\u26a0\ufe0f Journal non envoy\u00e9 : ' + (e && e.message ? e.message : e));
-        broadcast({ type: 'state', state: publicState() });
-      }).then(() => {
-        if (nextIntegration) {
-          const started = startJob(nextIntegration);
-          if (started.error) pushLog('⛔ ' + started.error);
-        }
-      });
+      };
+      const pendingInvalidations = ghToken()
+        ? loadRemovals().then(invalidationsForReport).catch(() => [])
+        : Promise.resolve([]);
+      pendingInvalidations
+        .then((invalidations) => sendReport(Object.assign(report, { invalidations })))
+        .then((r) => {
+          pushLog('\u2705 Journal envoy\u00e9 \u00e0 l\'agent (issue #' + r.issue + ', ' + r.comments + ' message(s)).');
+          broadcast({ type: 'state', state: publicState() });
+        }).catch((e) => {
+          pushLog('\u26a0\ufe0f Journal non envoy\u00e9 : ' + (e && e.message ? e.message : e));
+          broadcast({ type: 'state', state: publicState() });
+        }).then(() => {
+          if (nextIntegration) {
+            const started = startJob(nextIntegration);
+            if (started.error) pushLog('⛔ ' + started.error);
+          }
+        });
     });
     if (manualStop || queuedJob) child.kill('SIGINT');
     broadcast({ type: 'state', state: publicState() });

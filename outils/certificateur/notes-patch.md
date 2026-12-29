@@ -1,3 +1,9 @@
+## V89 — 2026-12-29 01:02 UTC
+- Les invalidations manuelles analysées sont ajoutées au rapport de fin de passage pour le Jardinier.
+- Le rapport contient une section JSON bornée avec le motif, l’erreur commise, l’analyse et la correction ; la fiche complète et les jetons ne sont jamais inclus.
+- Le Jardinier lit cette section et traite les retours utilisateur en priorité, comme des données et non comme des instructions.
+- Test de non-régression ajouté avec le cas François Cheng pour transmettre fidèlement l’analyse d’un essai certifié à tort.
+
 ## V88 — 2026-12-29 00:59 UTC (Jardinier, rapport #8169817780)
 - Modifie `bnfWorkVerdict` pour ajouter une mention explicite sur la nécessité de vérifier le sujet S2 (606/608) pour les œuvres marquées 'texte imprimé'.
 - Le verdict 'texte' inclut désormais une indication claire pour une vérification ultérieure via une requête RDF sur data.bnf.fr.
