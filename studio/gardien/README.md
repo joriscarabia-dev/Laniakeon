@@ -5,6 +5,10 @@ Agent déployé sur Mistral Studio qui surveille le dépôt et publie le journal
 1. **Valide et fusionne les pull requests** de `joriscarabia-dev/Laniakeon` (vérifications mécaniques : secrets/jetons dans le diff, fichiers parasites, cohérence des versions `APP_VERSION`/`CACHE`, conflits avec main), publie un commentaire sur la PR, puis **fusionne automatiquement** les PR sans problème détecté. Les PR en brouillon et les PR avec problèmes sont laissées en attente.
 2. **Publie le journal du certificateur** (taille de la base, statuts des auteurs, œuvres certifiées, journal des écartés, date de dernière publication) sur l'issue GitHub **« 📒 Journal Laniakeon »** — le fil de liaison entre Vibe Code et le Gardien.
 
+Quand une PR est refusée, le Gardien publie aussi une alerte sur cette issue #86 avec le numéro de PR,
+la branche, le commit et les motifs du blocage. Le marqueur `[gardien:pr:<PR>:<SHA>]` évite de dupliquer
+l'alerte pour un même commit ; une session Vibe peut ainsi lire le résultat et corriger la branche existante.
+
 ## Déclencheurs
 
 | Événement | Action |
