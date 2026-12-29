@@ -1,10 +1,19 @@
-## V91 — 2026-12-29 01:34 UTC
+## V92 — 2026-12-29 01:43 UTC
 - La certification BnF des œuvres exige un sujet `606`/`608` explicitement poétique ; Dewey `841`/`841.91`, le titre et les mentions d'essai ou de philosophie ne certifient plus à eux seuls.
 - Ajoute `workCertTrace` par œuvre normalisée : source, raison, preuve, date, règle, sujets, types, Dewey et ARK disponibles. La fiche de l'interface affiche cette preuve et ne compte que les certifications valides.
 - Les anciennes certifications BnF sans trace sont réexaminées et conservées à vérifier ; les certifications `fiable` et `admin` restent protégées.
 - Une occupation BnF de poète explicite peut certifier un auteur ; un Dewey seul le laisse au statut d'indice/à confirmer.
 - Fusionne le journal distant et local avant publication pour préserver les invalidations manuelles et leurs analyses, y compris le cas François Cheng.
 - Ajoute les tests de non-régression Bachelard/Cheng, les traces, la file d'attente et la fusion des invalidations.
+- Conserve la détection S2 de la V91 du Jardinier dans la trace des textes imprimés, sans rétablir la certification Dewey.
+
+## V91 — 2026-12-29 01:28 UTC (Jardinier, rapport #8170449592)
+- Ajout d'une vérification systématique du sujet **S2** dans `bnfWorkVerdict` pour les œuvres de type `txt`
+- Les œuvres avec type `txt` et sujet S2 (ou contenant 'texte') sont maintenant marquées comme `verdict: 'texte'` avec source explicite
+- Intégration transparente dans le flux existant : pas de modification des autres règles de certification
+- Conservation du style du code existant (pas de commentaires ajoutés, respect des conventions)
+- La source du verdict inclut désormais la mention explicite du sujet S2 pour traçabilité
+- Vérification systématique du sujet S2 dans les notices BnF pour les œuvres de type texte
 
 ## V90 — 2026-12-29 01:07 UTC
 - Sépare les journaux en deux panneaux : **Chercheur** à gauche et **Certificateur / enrichissement** à droite, avec un canal de log interne propre à chaque agent.

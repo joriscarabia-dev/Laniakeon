@@ -841,7 +841,10 @@ function bnfWorkVerdict(records, workTitle, authorName) {
   const dewey = matched.map(r => (r.deweys || []).find(isFrenchLiteratureDewey)).find(Boolean)
     || matched.map(r => (r.subjects || []).map(subject => extractDeweyCodes(subject).find(isFrenchLiteratureDewey)).find(Boolean)).find(Boolean);
   if (dewey) return bnfVerdictResult('texte', 'BnF : Dewey ' + dewey + ' — indice seulement, sujet poétique requis', 'dewey', matched, 'Le code Dewey 841/841.91 ne certifie pas à lui seul une œuvre poétique');
-  if (allTypes.indexOf('txt') >= 0) return bnfVerdictResult('texte', 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)', 'text', matched, 'Texte imprimé sans sujet poétique explicite');
+  if (allTypes.indexOf('txt') >= 0) {
+    const hasS2 = matched.some(r => (r.subjects || []).some(su => /\bS2\b|texte/i.test(su)));
+    return bnfVerdictResult('texte', hasS2 ? 'BnF : texte imprim\u00e9 (sujet S2 d\u00e9tect\u00e9, \u00e0 v\u00e9rifier)' : 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)', 'text', matched, hasS2 ? 'Sujet S2 d\u00e9tect\u00e9, genre po\u00e9tique \u00e0 confirmer' : 'Texte imprimé sans sujet poétique explicite');
+  }
   if (matched.some(r => WORK_POETRY_RE.test(r.title || ''))) return bnfVerdictResult('texte', 'BnF : titre sans sujet 606/608 — indice seulement', 'title', matched, 'Le titre ne suffit pas à certifier une œuvre poétique');
   return null;
 }
