@@ -158,11 +158,20 @@ async function runParallelResearch(base, opts, handlers) {
     const name = nameKeyOf(author);
     if ((key && knownKeys.has(key)) || (dedupeName && name && knownNames.has(name))) return false;
     const item = Object.assign({}, author, { state: 'attente', addedAt: author.addedAt || new Date().toISOString() });
+    const alreadyCertified = certificationState(item) === 'certifie';
+    if (alreadyCertified) item.state = 'certifie';
     entries.push(item);
-    priorityQueue.push(item);
     if (key) knownKeys.add(key);
     if (name) knownNames.add(name);
     save();
+    if (alreadyCertified) {
+      try {
+        if (handlers.onCertified) await handlers.onCertified(item, save);
+        if (handlers.onProcessed) await handlers.onProcessed(item, save);
+      } catch (error) { item.lastError = 'Traitement différé : ' + error.message; }
+    } else {
+      priorityQueue.push(item);
+    }
     changed();
     return true;
   };

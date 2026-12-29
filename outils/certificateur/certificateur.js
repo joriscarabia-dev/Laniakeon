@@ -2261,7 +2261,7 @@ async function decouvrirAuteurs(base, opts) {
   for (const key of opts.knownNames || []) seenN.add(key);
   const bulkWorksFn = opts.wikidataAuthorsWorksBulk || wikidataAuthorsWorksBulk;
   const authorWorksFn = opts.wikidataAuthorWorks || wikidataAuthorWorks;
-  let added = 0, skipped = 0;
+  let added = 0, skipped = 0, unproven = 0;
   const discoveryPistes = opts.discoveryPistes || DECOUVRIR_PISTES;
   for (const originalPiste of discoveryPistes) {
     const piste = Object.assign({}, originalPiste, { unique: originalPiste.unique && !yearMode });
@@ -2284,7 +2284,7 @@ async function decouvrirAuteurs(base, opts) {
           continue;
         }
         if (decAborted(opts)) break;
-        process.stderr.write('Découverte : ' + rows.length + ' candidat(s), certification des œuvres en flux par lots…\n');
+        process.stderr.write('Découverte : ' + rows.length + ' résultat(s) Wikidata, vérification des œuvres en flux par lots…\n');
         const batchQ = new Set();
         const pendingN = new Set();
         const eligibleRow = row => row && row.qid && row.label && !/^[Qq]\d+$/.test(row.label) && isTwentiethCentury(row) && !seenQ.has(row.qid) && !existingQ.has(row.qid) && !seenN.has(normNameKey(row.label)) && !pendingN.has(normNameKey(row.label)) && !(opts.knownKeys && opts.knownKeys.has(discoveryKey(row)));
@@ -2315,9 +2315,12 @@ async function decouvrirAuteurs(base, opts) {
                 rawWorks = bulkWorks.has(bulkQid) ? bulkWorks.get(bulkQid) : await authorWorksFn(row.qid, opts);
                 rawWorks = rawWorks || [];
                 const candidate = { fullName: row.label, wikidataId: row.qid, description: row.description || '', occupations: row.occupations || [], poetProfile: true };
+                const hasPoeticEvidence = rawWorks.some(work => work && work.verdict === 'poetic');
                 const decision = integrationDecision(candidate, rawWorks);
                 if (!decision.integrate) {
-                  seenQ.add(row.qid); seenN.add(nameKey); skipped++; return;
+                  seenQ.add(row.qid); seenN.add(nameKey);
+                  if (hasPoeticEvidence) skipped++; else unproven++;
+                  return;
                 }
                 works = dedupeWorksList(rawWorks);
               } catch (e) {
@@ -2325,7 +2328,7 @@ async function decouvrirAuteurs(base, opts) {
                 process.stderr.write('  Découverte : œuvres de ' + row.label + ' indisponibles (' + e.message + ') — fiche ignorée, à reprendre au prochain tour\n');
                 return;
               }
-              if (!works.length) { seenQ.add(row.qid); seenN.add(nameKey); return; }
+              if (!works.length) { unproven++; seenQ.add(row.qid); seenN.add(nameKey); return; }
               if (decAborted(opts) || seenN.has(nameKey)) return;
               const parts = String(row.label).trim().split(/\s+/);
               const entry = {
@@ -2345,6 +2348,17 @@ async function decouvrirAuteurs(base, opts) {
                 entry.researchEvidence = rawWorks.map(w => ({ title: w.title, verdict: w.verdict, src: 'Wikidata', lang: w.lang || null, year: w.year || null }));
                 entry.researchAuthorLabel = rawWorks.autLabel || null;
               }
+              const preliminary = applyCertification(entry, rawWorks, null, {});
+              entry.works = preliminary.works;
+              entry.workCert = preliminary.cert;
+              entry.workCertTrace = preliminary.certTrace;
+              const preliminaryDecision = quickAuthorDecision(entry);
+              if (!hasReliableWorkCert(entry, preliminary.cert) || !preliminaryDecision || preliminaryDecision.status !== 'certifie') {
+                unproven++;
+                seenQ.add(row.qid); seenN.add(nameKey); return;
+              }
+              stampAuthorCert(entry, preliminaryDecision);
+              if (opts.onCandidate) entry.state = 'certifie';
               if (row.natQid) entry.natQid = row.natQid;
               const queued = opts.onCandidate ? await opts.onCandidate(entry) : (base.authors.push(entry), true);
               seenQ.add(row.qid); seenN.add(nameKey);
@@ -2355,7 +2369,7 @@ async function decouvrirAuteurs(base, opts) {
               pendingN.delete(nameKey);
             }
           });
-          if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + (opts.onCandidate ? ' candidat(s) sauvegardé(s) dans la file locale' : ' nouveau(x) auteur(s) avec œuvres') + '\n');
+          if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + (opts.onCandidate ? ' candidat(s) avec preuve sauvegardé(s) dans la file locale' : ' nouveau(x) auteur(s) avec preuve') + '\n');
         });
       }
       if (!piste.unique && !decAborted(opts) && !failed) {
@@ -2373,7 +2387,7 @@ async function decouvrirAuteurs(base, opts) {
   }
   decSavePointeur(pointeur, pointerFile);
   if (decAborted(opts)) process.stderr.write('Découverte : arrêt demandé — pointeur conservé pour la reprise.\n');
-  process.stderr.write('  Découverte : bilan ' + added + ' ajout(s), ' + skipped + ' déjà connu(s) par le nom — pointeurs enregistrés\n');
+  process.stderr.write('  Découverte : bilan ' + added + ' ajout(s) avec preuve, ' + skipped + ' déjà connu(s), ' + unproven + ' sans preuve poétique — pointeurs enregistrés\n');
   return added;
 }
 
