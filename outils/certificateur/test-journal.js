@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { header, formatInvalidations, publicInvalidation } = require('./journal');
+const { header, formatInvalidations, publicInvalidation, updateReportStats } = require('./journal');
 
 const cheng = {
   nom: 'François Cheng',
@@ -47,5 +47,29 @@ const bounded = formatInvalidations(Array.from({ length: 20 }, (_, index) => Obj
   analyse: 'x'.repeat(5000)
 })));
 assert.ok(bounded.length <= 18000, 'la section doit rester bornée');
+
+const runStats = { certified: 0, integrated: 0, agentCertified: 0, agentRemoved: 0 };
+updateReportStats(runStats, '  ✅ Louis Parrot : 1 œuvre(s) certifiée(s) — candidat certifié');
+updateReportStats(runStats, 'Second agent : 1 auteur(s) intégré(s), base publiée.');
+updateReportStats(runStats, 'Second agent : lot — 2 auteur(s) intégré(s), 3 œuvre(s) certifiée(s), 1 œuvre(s) retirée(s), 0 enrichment(s).');
+assert.strictEqual(runStats.certified, 1);
+assert.strictEqual(runStats.integrated, 3);
+assert.strictEqual(runStats.agentCertified, 3);
+assert.strictEqual(runStats.agentRemoved, 1);
+updateReportStats(runStats, 'Second agent : bilan — 4 auteur(s) intégré(s), 5 œuvre(s) certifiée(s), 2 œuvre(s) retirée(s), 1 enrichment(s).');
+assert.strictEqual(runStats.integrated, 4);
+assert.strictEqual(runStats.agentCertified, 5);
+assert.strictEqual(runStats.agentRemoved, 2);
+const agentReport = header({ version: 95, code: 0, stats: runStats });
+assert.ok(agentReport.includes('œuvres certifiées (chercheur) 1'));
+assert.ok(agentReport.includes('œuvres certifiées (second agent) 5'));
+assert.ok(agentReport.includes('auteurs intégrés 4'));
+assert.ok(agentReport.includes('retirées par le second agent 2'));
+
+const cycleStats = { certified: 0, integrated: 0, agentCertified: 0, agentRemoved: 0 };
+updateReportStats(cycleStats, 'Second agent : 0 invalidation(s) manuelle(s), 0 auteur(s) écarté(s), 2 auteur(s) intégré(s), 1 enrichment(s), 3 œuvre(s) certifiée(s), 1 œuvre(s) retirée(s).');
+assert.strictEqual(cycleStats.integrated, 2);
+assert.strictEqual(cycleStats.agentCertified, 3);
+assert.strictEqual(cycleStats.agentRemoved, 1);
 
 console.log('Tests du rapport et des invalidations : OK');

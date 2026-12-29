@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
 const { quickAuthorDecision, normKey } = require('./controleur');
-const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, runSecondAgent, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth } = require('./certificateur');
+const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, runSecondAgent, runAgentCycle, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth } = require('./certificateur');
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-pipeline-'));
@@ -493,6 +493,34 @@ async function main() {
     fs.rmSync(agentExclusionDir, { recursive: true, force: true });
   }
 
+  const agentInvalidatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-invalidated-'));
+  try {
+    const baseFile = path.join(agentInvalidatedDir, 'base.json');
+    const queueFile = path.join(agentInvalidatedDir, 'attente.json');
+    const invalidated = {
+      id: 'invalidated', fullName: 'Auteur Invalidé', wikidataId: 'Qinvalidated', status: 'library',
+      works: ['Poèmes'], workCert: {}, authorCert: { status: 'ecarte', src: 'invalidation manuelle' }
+    };
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [invalidated] }));
+    saveQueue(queueFile, [Object.assign({}, invalidated, { state: 'ecarte' })]);
+    const base = JSON.parse(fs.readFileSync(baseFile, 'utf8'));
+    const entries = JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors;
+    let certificationCalls = 0;
+    await runAgentCycle({
+      attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] },
+      agentEnrich: false,
+      certifyAgent: async author => {
+        certificationCalls++;
+        return { works: author.works, cert: author.workCert || {}, authorDecision: { status: 'certifie' } };
+      }
+    }, base, { ecartes: [], invalidations: [] }, { entries });
+    assert.strictEqual(certificationCalls, 0, 'une entrée invalidée ne doit pas être recertifiée par un lot');
+    assert.strictEqual(base.authors.length, 1);
+  } finally {
+    fs.rmSync(agentInvalidatedDir, { recursive: true, force: true });
+  }
+
   const agentContinuousDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-continuous-'));
   try {
     const baseFile = path.join(agentContinuousDir, 'base.json');
@@ -573,6 +601,77 @@ async function main() {
     assert.strictEqual(JSON.parse(fs.readFileSync(outputFile, 'utf8')).authors.length, 1, 'la passe finale ne doit pas dupliquer le candidat');
   } finally {
     fs.rmSync(streamAgentDir, { recursive: true, force: true });
+  }
+
+  const secondPassDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-second-pass-'));
+  try {
+    const baseFile = path.join(secondPassDir, 'base.json');
+    const outputFile = path.join(secondPassDir, 'base-out.json');
+    const queueFile = path.join(secondPassDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    const controller = new AbortController();
+    let releaseDiscovery;
+    const discoveryGate = new Promise(resolve => { releaseDiscovery = resolve; });
+    const candidate = {
+      id: 'second-pass', fullName: 'Candidat Second Passage', wikidataId: 'Qsecondpass',
+      status: 'library', works: ['Poèmes'], researchEvidence: []
+    };
+    let agentCalls = 0;
+    const running = runRecherche({
+      in: baseFile,
+      out: outputFile,
+      attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] },
+      signal: controller.signal,
+      decouvrir: true,
+      workers: 1,
+      agentEnrich: false,
+      discoverAuthors: async (base, opts) => {
+        await opts.onCandidate(candidate);
+        await discoveryGate;
+      },
+      certifyResearch: async author => ({
+        works: author.works,
+        cert: {},
+        certTrace: {},
+        authorDecision: { status: 'poete', src: 'première passe' }
+      }),
+      certifyAgent: async author => {
+        agentCalls++;
+        const cert = { [normKey(author.works[0])]: 'wd' };
+        return {
+          works: author.works,
+          cert,
+          certTrace: {},
+          authorDecision: { status: 'certifie', src: 'second passe' },
+          certified: 1,
+          removed: 0,
+          flagged: 0
+        };
+      }
+    });
+    const waitFor = async predicate => {
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        if (predicate()) return;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      throw new Error('délai de test du second passage dépassé');
+    };
+    try {
+      await waitFor(() => fs.existsSync(outputFile) && JSON.parse(fs.readFileSync(outputFile, 'utf8')).authors.length === 1);
+      assert.strictEqual(agentCalls, 1, 'le second agent doit recevoir le candidat resté en attente');
+      assert.strictEqual(JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors[0].state, 'integre');
+    } finally {
+      releaseDiscovery();
+      controller.abort();
+    }
+    const result = await running;
+    assert.strictEqual(result.certified, 1, 'le candidat certifié par le second agent doit être compté');
+    assert.strictEqual(result.agent.certified, 1);
+    assert.strictEqual(JSON.parse(fs.readFileSync(outputFile, 'utf8')).authors.length, 1);
+  } finally {
+    fs.rmSync(secondPassDir, { recursive: true, force: true });
   }
 
   assert.strictEqual(isTwentiethCentury({ birth: '1880', death: '1950' }), true);

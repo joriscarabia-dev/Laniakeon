@@ -118,6 +118,40 @@ function formatInvalidations(entries) {
   return '';
 }
 
+function updateReportStats(stats, line) {
+  const target = stats || {};
+  const value = String(line || '');
+  const add = (key, amount) => { target[key] = (Number(target[key]) || 0) + amount; };
+  const candidate = value.match(/✅.*?:\s*(\d+)\s+œuvre\(s\)\s+certifiée\(s\)/);
+  if (candidate) add('certified', Number(candidate[1]));
+  const integrated = value.match(/Second agent : (\d+) auteur\(s\) intégré\(s\), base /);
+  if (integrated) add('integrated', Number(integrated[1]));
+  const cycle = value.match(/Second agent : .*?(\d+) invalidation\(s\).*?(\d+) auteur\(s\) intégré\(s\).*?(\d+) enrichment\(s\).*?(\d+) œuvre\(s\) certifiée\(s\).*?(\d+) œuvre\(s\) retirée\(s\)/);
+  if (cycle) {
+    add('integrated', Number(cycle[2]));
+    add('agentCertified', Number(cycle[4]));
+    add('agentRemoved', Number(cycle[5]));
+  }
+  const summary = value.match(/Second agent : (première passe|lot|bilan) — (\d+) auteur\(s\) intégré\(s\), (\d+) œuvre\(s\) certifiée\(s\), (\d+) œuvre\(s\) retirée\(s\), (\d+) enrichment\(s\)/);
+  if (summary) {
+    const values = {
+      integrated: Number(summary[2]),
+      agentCertified: Number(summary[3]),
+      agentRemoved: Number(summary[4])
+    };
+    if (summary[1] === 'bilan') {
+      target.integrated = values.integrated;
+      target.agentCertified = values.agentCertified;
+      target.agentRemoved = values.agentRemoved;
+    } else {
+      add('integrated', values.integrated);
+      add('agentCertified', values.agentCertified);
+      add('agentRemoved', values.agentRemoved);
+    }
+  }
+  return target;
+}
+
 function header(rep) {
   const fin = rep.signal
     ? (rep.reason === 'manuel' ? '🛑 arrêt manuel (bouton Arrêter)' : '🛑 arrêté (fermeture ou signal ' + rep.signal + ')')
@@ -130,8 +164,11 @@ function header(rep) {
   const st = rep.stats || {};
   const kv = [];
   if (st.total) kv.push('auteurs ' + (st.done || 0) + '/' + st.total + (st.total ? ' (' + Math.round(((st.done || 0) / st.total) * 100) + ' %)' : ''));
-  if (st.certified != null) kv.push('œuvres certifiées ' + st.certified);
+  if (st.certified != null) kv.push('œuvres certifiées (chercheur) ' + st.certified);
+  if (st.agentCertified != null && (Number(st.agentCertified) > 0 || rep.job === 'recherche' || rep.job === 'integration')) kv.push('œuvres certifiées (second agent) ' + st.agentCertified);
+  if (st.integrated != null) kv.push('auteurs intégrés ' + st.integrated);
   if (st.removed != null) kv.push('retirées ' + st.removed);
+  if (Number(st.agentRemoved) > 0) kv.push('retirées par le second agent ' + st.agentRemoved);
   if (st.unverified != null) kv.push('à vérifier ' + st.unverified);
   if (st.authors != null) kv.push('validés ' + st.authors);
   if (st.suspects != null) kv.push('suspects ' + st.suspects);
@@ -177,4 +214,4 @@ async function sendReport(rep) {
   return { ok: true, issue: num, comments: posted };
 }
 
-module.exports = { sendReport, header, chunk, ghReq, ISSUE_TITLE, REPO, formatInvalidations, publicInvalidation };
+module.exports = { sendReport, header, chunk, ghReq, ISSUE_TITLE, REPO, formatInvalidations, publicInvalidation, updateReportStats };

@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
 const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, hasReliableWorkCert, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
-const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats, mergeRemovalsData } = require('./pipeline');
+const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats, mergeRemovalsData, certificationState, isCertifiedQueueEntry } = require('./pipeline');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 const { runWithLogChannel, installLogProtocol } = require('./log-channel');
 installLogProtocol();
@@ -453,14 +453,17 @@ async function wikidataAuthorWorks(qid, opts) {
   const normalized = normalizeWikidataQid(qid);
   if (!normalized) { const out = []; out.autLabel = null; return out; }
   const ck = 'wd|' + normalized;
-  const hit = verdictsCache[ck];
+  const useCache = !(opts && opts.apiJSON);
+  const hit = useCache && verdictsCache[ck];
   if (hit && typeof hit === 'object' && Array.isArray(hit.w) && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) { hit.w.autLabel = hit.al || null; return hit.w; }
   const works = await fetchWikidataWorks([normalized], opts);
   const out = works.get(normalized) || [];
   out.autLabel = out.autLabel || null;
-  verdictsCache[ck] = { t: Date.now(), w: out, al: out.autLabel };
-  verdictsNew++;
-  if (verdictsNew % 20 === 0) saveVerdictsCache();
+  if (useCache) {
+    verdictsCache[ck] = { t: Date.now(), w: out, al: out.autLabel };
+    verdictsNew++;
+    if (verdictsNew % 20 === 0) saveVerdictsCache();
+  }
   return out;
 }
 
@@ -1011,12 +1014,20 @@ function applyCertification(a, wdWorks, llmMap, opts) {
       note(key, 'conservée — ancienne certification BnF sans preuve explicite, à revérifier', 'réconciliation V' + APP_VER);
     }
   }
-  const existingWorks = new Set((a.works || []).map(w => normWorkKey(w) || String(w).toLowerCase()));
+  const workKey = w => normWorkKey(w) || String(w).toLowerCase();
+  const existingWorks = new Set((a.works || []).map(workKey));
+  const protectedWorks = new Set([...(a.manualWorks || []), ...(a.owned || [])].map(workKey));
+  for (const key of Object.keys(cert)) {
+    if (existingWorks.has(key) || protectedWorks.has(key)) continue;
+    delete cert[key];
+    delete certTrace[key];
+    if (a.workCert) delete a.workCert[key];
+    removed++;
+    note(key, 'nettoy\u00e9e \u2014 certification orpheline (absente de la liste)', 'validation pr\u00e9alable');
+  }
   for (const w of (a.works || [])) {
     if (manual.has(w) || owned.indexOf(w) >= 0) { note(w, 'poss\u00e9d\u00e9e ou manuelle \u2014 prot\u00e9g\u00e9e'); works.push(w); continue; }
-    const wk = normWorkKey(w) || String(w).toLowerCase();
-    if (!existingWorks.has(wk)) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; delete cert[wk]; delete certTrace[wk]; if (a.workCert) delete a.workCert[wk]; continue; }
-    if (cert[wk] && !existingWorks.has(wk)) { delete cert[wk]; delete certTrace[wk]; if (a.workCert) delete a.workCert[wk]; }
+    const wk = workKey(w);
     if (cert[wk] === 'fiable' || cert[wk] === 'admin') {
       if (!certTrace[wk]) certTrace[wk] = makeTrace(wk, cert[wk], { src: 'utilisateur', reason: 'certification manuelle de l\'utilisateur', proofType: 'user' });
       note(w, 'conserv\u00e9e \u2014 liste fiable de l\'utilisateur', cert[wk]);
@@ -2549,15 +2560,39 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     }
   });
   if (entries && entries.length) {
+    const existingAuthors = new Set(base.authors);
+    const previouslyCertified = new Set(entries.filter(entry => isCertifiedQueueEntry(entry)));
+    const actionableEntries = entries.filter(entry => entry.state !== 'ecarte' && entry.state !== 'integre');
+    const pendingEntries = actionableEntries.filter(entry => !previouslyCertified.has(entry));
+    if (pendingEntries.length && options.agentCertify !== false && !agentAborted(options)) {
+      const certification = await certifyAgentAuthors(pendingEntries, certificationOptions);
+      accumulate(certification);
+      for (const entry of pendingEntries) {
+        entry.state = certificationState(entry);
+        if (entry.state === 'certifie') {
+          entry.certifiedAt = new Date().toISOString();
+          delete entry.lastError;
+        } else {
+          delete entry.certifiedAt;
+        }
+      }
+      if (certification.changed || certification.excludedAuthors.length) dirty = true;
+    }
     stats.integrated = integrateCertified(base, options.attenteFile, false, journal, entries);
     pruneExcluded();
     dirty = dirty || stats.invalidated > 0 || stats.integrated > 0 || stats.excluded > 0 || stats.pruned > 0;
     await checkpoint();
-    const priorityAuthors = agentTargets(base, null, options.enrichLimit || options.bioCap || 300, entries);
-    for (const author of priorityAuthors) { delete author.enrichTried; delete author.workTried; }
-    if (options.agentCertify !== false && !agentAborted(options)) {
+    const priorityAuthors = agentTargets(base, null, options.enrichLimit || options.bioCap || 300, entries)
+      .filter(author => actionableEntries.some(entry => agentMatchesEntry(author, entry)));
+    const certificationAuthors = priorityAuthors.filter(author =>
+      !pendingEntries.some(entry => agentMatchesEntry(author, entry)) &&
+      (existingAuthors.has(author) || actionableEntries.some(entry => previouslyCertified.has(entry) && agentMatchesEntry(author, entry)))
+    );
+    for (const author of priorityAuthors) delete author.enrichTried;
+    for (const author of certificationAuthors) delete author.workTried;
+    if (options.agentCertify !== false && certificationAuthors.length && !agentAborted(options)) {
       const restoredEvidence = [];
-      for (const author of priorityAuthors) {
+      for (const author of certificationAuthors) {
         const entry = entries.find(candidate => agentMatchesEntry(author, candidate));
         if (entry && Array.isArray(entry.researchEvidence) && !author.researchEvidence) {
           author.researchEvidence = entry.researchEvidence;
@@ -2567,7 +2602,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
       }
       let certification;
       try {
-        certification = await certifyAgentAuthors(priorityAuthors, certificationOptions);
+        certification = await certifyAgentAuthors(certificationAuthors, certificationOptions);
         accumulate(certification);
       } finally {
         for (const author of restoredEvidence) {
@@ -2640,11 +2675,25 @@ async function runRecherche(opts) {
   let initialProcessed = new Set();
   const certifiedEntries = new Set();
   let certifiedTotal = autoIntegrate ? initialQueue.certifiesAttente : 0;
+  const agentTotals = { invalidated: 0, excluded: 0, pruned: 0, integrated: 0, enriched: 0, certified: 0, removed: 0 };
+  const accumulateAgentTotals = stats => {
+    for (const key of Object.keys(agentTotals)) agentTotals[key] += Number(stats && stats[key]) || 0;
+  };
+  const writeAgentSummary = (label, stats) => {
+    runWithLogChannel('agent', () => process.stderr.write(
+      'Second agent : ' + label + ' — ' + (stats.integrated || 0) + ' auteur(s) intégré(s), ' +
+      (stats.certified || 0) + ' œuvre(s) certifiée(s), ' +
+      (stats.removed || 0) + ' œuvre(s) retirée(s), ' +
+      (stats.enriched || 0) + ' enrichment(s).\n'
+    ));
+  };
   if (autoIntegrate) {
     runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration, enrichissement puis certification…\n'));
     try {
       const initialStats = await runAgentCycle(opts, base, removals, {});
       initialProcessed = new Set(initialStats.processed || []);
+      accumulateAgentTotals(initialStats);
+      writeAgentSummary('première passe', initialStats);
     } catch (error) {
       controllerFailure = error;
       runWithLogChannel('agent', () => process.stderr.write('Second agent : première passe interrompue (' + error.message + ') — la recherche continue avec la file conservée.\n'));
@@ -2653,6 +2702,13 @@ async function runRecherche(opts) {
   const controllerQueue = [];
   let controllerTimer = null;
   let controllerRunning = false;
+  const countCertifiedEntry = entry => {
+    const countable = isCertifiedQueueEntry(entry) || (entry && entry.state === 'integre' && certificationState(entry) === 'certifie');
+    if (countable && !certifiedEntries.has(entry)) {
+      certifiedEntries.add(entry);
+      certifiedTotal++;
+    }
+  };
   const persistBatch = batch => {
     for (const item of batch) {
       try {
@@ -2671,12 +2727,16 @@ async function runRecherche(opts) {
         entries: batch.map(item => item.entry),
         persist: () => persistBatch(batch)
       });
+      accumulateAgentTotals(stats);
+      for (const item of batch) countCertifiedEntry(item.entry);
       if (stats.published || stats.written) runWithLogChannel('agent', () => process.stderr.write('Second agent : ' + stats.integrated + ' auteur(s) intégré(s), base ' + (stats.published ? 'publiée' : 'écrite localement') + '.\n'));
+      else writeAgentSummary('lot', stats);
     } catch (error) {
       controllerFailure = controllerFailure || error;
-      runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration différée (' + error.message + ') — les candidats restent certifiés dans la file.\n'));
+      runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration différée (' + error.message + ') — les candidats restent dans la file.\n'));
     } finally {
       controllerRunning = false;
+      for (const item of batch) countCertifiedEntry(item.entry);
       persistBatch(batch);
       if (controllerQueue.length && !controllerTimer) {
         controllerTimer = setTimeout(() => { controllerTimer = null; flushController(); }, 100);
@@ -2684,10 +2744,7 @@ async function runRecherche(opts) {
     }
   };
   const scheduleController = (entry, persist) => {
-    if (!certifiedEntries.has(entry)) {
-      certifiedEntries.add(entry);
-      certifiedTotal++;
-    }
+    countCertifiedEntry(entry);
     controllerQueue.push({ entry, persist });
     if (!controllerRunning && !controllerTimer) {
       controllerTimer = setTimeout(() => { controllerTimer = null; flushController(); }, 150);
@@ -2727,7 +2784,7 @@ async function runRecherche(opts) {
         if (decision.status === 'certifie') process.stderr.write('  ✅ ' + authorName(author) + ' : ' + certifiedWorkCount(author, certification.cert) + ' œuvre(s) certifiée(s) — candidat certifié\n');
         return author;
       }),
-      onCertified: autoIntegrate ? scheduleController : undefined
+      onProcessed: autoIntegrate ? scheduleController : undefined
     });
   } catch (error) {
     researchError = error;
@@ -2736,13 +2793,17 @@ async function runRecherche(opts) {
     try { await drainController(); }
     catch (error) { controllerFailure = controllerFailure || error; }
     try {
-      await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentCertify: false }), base, removals, {});
+      const finalStats = await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentCertify: false }), base, removals, {});
+      accumulateAgentTotals(finalStats);
     } catch (error) { controllerFailure = controllerFailure || error; }
+    writeAgentSummary('bilan', agentTotals);
   }
   if (researchError) throw researchError;
   if (controllerFailure) throw controllerFailure;
   if (!autoIntegrate) certifiedTotal = result.certified.length;
-  console.log('Recherche terminée : ' + certifiedTotal + ' auteur(s) certifié(s) détecté(s), ' + result.pending + ' en attente — file : ' + result.file);
+  const finalPending = queueStats(queueFile).enAttente;
+  console.log('Recherche terminée : ' + certifiedTotal + ' auteur(s) certifié(s) détecté(s), ' + finalPending + ' en attente — file : ' + queueFile);
+  return { certified: certifiedTotal, pending: finalPending, agent: agentTotals };
 }
 
 async function runIntegration(opts) {

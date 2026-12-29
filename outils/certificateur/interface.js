@@ -13,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { URL } = require('url');
-const { sendReport, ghReq, REPO } = require('./journal');
+const { sendReport, ghReq, REPO, updateReportStats } = require('./journal');
 const { analyzeInvalidation, authorName, hasReliableWorkCert } = require('./controleur');
 const { queueStats, DEFAULT_QUEUE_FILE, mergeRemovalsData } = require('./pipeline');
 const { createLogStreamDecoder } = require('./log-channel');
@@ -254,6 +254,9 @@ const state = {
   running: false,
   done: 0,  total: 0,
   certified: 0,
+  integrated: 0,
+  agentCertified: 0,
+  agentRemoved: 0,
   removed: 0,
   unverified: 0,
   authors: null,
@@ -346,6 +349,7 @@ function pushLog(line, channel) {
   targetLog.push(line);
   if (state.log.length > 20000) state.log.splice(0, state.log.length - 20000);
   if (targetLog.length > 20000) targetLog.splice(0, targetLog.length - 20000);
+  updateReportStats(state, line);
   const m = line.match(/(\d+)\s*\/\s*(\d+)\s+auteurs/);
   if (m) { state.done = +m[1]; state.total = +m[2]; }
   const p = line.match(/^\[(\d+)\/(\d+)\]/);
@@ -560,7 +564,7 @@ function startJob(opts) {
     args.push('--push');
   }
   Object.assign(state, {
-    running: true, done: 0, total: 0, certified: 0, removed: 0, unverified: 0,
+    running: true, done: 0, total: 0, certified: 0, integrated: 0, agentCertified: 0, agentRemoved: 0, removed: 0, unverified: 0,
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
     log: [], researchLog: [], agentLog: [], job: opts.reprise ? 'reprise' : opts.recherche ? 'recherche' : opts.integrerAttente ? 'integration' : 'passage'
   });
@@ -630,7 +634,8 @@ function startJob(opts) {
         endedAt: Date.now(),
         opts: meta.opts,
         stats: {
-          done: state.done, total: state.total, certified: state.certified, removed: state.removed,
+          done: state.done, total: state.total, certified: state.certified, integrated: state.integrated,
+          agentCertified: state.agentCertified, agentRemoved: state.agentRemoved, removed: state.removed,
           unverified: state.unverified, authors: state.authors, suspects: state.suspects,
           noSource: state.noSource, ecartes: state.ecartes, requalif: state.requalif,
         },
