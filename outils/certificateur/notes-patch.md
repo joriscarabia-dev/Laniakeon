@@ -1,3 +1,10 @@
+## V103 — 2026-12-29 11:21 UTC
+- Le certificateur lit le genre BnF dans les notices : champ HTML `Genre : …`, sous-titre MARC `245 $e` et champ `655`, avec les sujets `676` en complément.
+- Quand le SRU ne précise pas le genre, une notice BnF HTML est consultée avec un maximum de deux notices par auteur et un cache par ARK ; les anciens verdicts en cache sont invalidés une fois.
+- *La fiction Fidel* et les genres contradictoires sont couverts par des tests : prose explicite, conflit sans certification devinée, preuve poétique de genre conservée par le second contrôle.
+- Ollama est retiré de l'interface et de la transmission aux processus ; la certification utilise les notices institutionnelles, sans avis du LLM.
+- Les traces BnF acceptent désormais `proofType = genre` et conservent les genres avec la raison, la source et l'ARK.
+
 ## V102 — 2026-12-29 11:00 UTC
 - La découverte ne sauvegarde plus un auteur sur la seule base de `poetProfile` : une première certification doit établir une œuvre poétique avec preuve et la conserver dans la fiche.
 - Les fiches sans preuve poétique sont ignorées et comptées séparément ; les fiches avec preuve entrent déjà en file avec `state = certifie`, leurs certifications et leurs traces.

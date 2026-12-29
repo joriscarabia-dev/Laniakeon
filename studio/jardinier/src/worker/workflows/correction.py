@@ -280,7 +280,7 @@ async def proposer_patch_impl(analyse: dict) -> dict:
         "Pour un conflit, fusionne les changements de head et de main en conservant les deux intentions. "
         "N'utilise que les fichiers fournis, n'ajoute aucun commentaire, ne touche jamais poesie-xxe/data/, "
         "ne modifie jamais les tests et n'introduis aucun secret. "
-        "Rappels du projet : Dewey 841/841.91 et le titre ne certifient pas une œuvre ; exiger un sujet BnF 606/608 explicite ; "
+        "Rappels du projet : Dewey 841/841.91 et le titre ne certifient pas une œuvre ; exiger une preuve BnF explicite de genre (Genre, 245 $e ou 655) ou de sujet 606/608 ; "
         "conserver les invalidations manuelles et les certifications fiable/admin."
     )
     erreur = ""

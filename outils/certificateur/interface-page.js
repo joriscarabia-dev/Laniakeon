@@ -149,18 +149,6 @@ module.exports = `<!doctype html>
 
   <div id="tab-params" style="display:none">
     <div class="card">
-      <h2>Options</h2>
-      <div class="checks">
-        <label><input type="checkbox" id="ollama"> Utiliser Ollama comme indice de classification</label>
-      </div>
-      <div class="row" id="ollamaRow" style="display:none">
-        <div><label>Adresse Ollama</label><input type="text" id="ollamaUrl" value="http://localhost:11434"></div>
-        <div><label>Modèle</label><input type="text" id="model" value="mistral-small"></div>
-      </div>
-      <p class="muted" style="margin-bottom:0">Ollama ne certifie jamais seul : le second contrôle exige une source fiable.</p>
-    </div>
-
-    <div class="card">
       <h2>Jeton et état</h2>
       <div>Jeton GitHub (GH_TOKEN) : <span id="token" class="badge"></span></div>
       <div id="tokenRow" style="display:none;margin-top:10px">
@@ -269,13 +257,13 @@ async function loadParams() {
     $('notes-body').innerHTML = '<p class="muted">Notes indisponibles : ' + escHtml(String(e)) + '</p>';
   }
   const v = (cur && cur.version) ? cur.version : '?';
-  $('credits-body').innerHTML = '<p><b>Certificateur de la base poétique</b></p><p>Version V' + escHtml(v) + ' — recherche, second contrôle et invalidation analysée.</p><p>Sources : BnF, Wikidata, OpenLibrary et Google Books. Ollama est seulement un indice. Serveur local, rien n’est exposé sur le réseau.</p>';
+  $('credits-body').innerHTML = '<p><b>Certificateur de la base poétique</b></p><p>Version V' + escHtml(v) + ' — recherche, second contrôle et invalidation analysée.</p><p>Sources : notices institutionnelles BnF, Wikidata, OpenLibrary et Google Books. Serveur local, rien n’est exposé sur le réseau.</p>';
 }
 const BSTAT = {
   certifie: ['✅ Certifié', 'ok'], poete: ['✒️ Poète', 'ok'], inconnu: ['❔ Inconnu', ''],
   'a-verifier': ['⚠️ À vérifier', 'warn'], 'sans-info': ['— Sans information', ''], ecarte: ['🚫 Écarté', 'warn']
 };
-const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', gb: '✅ Google Books', llm: 'Indice Ollama', admin: '✅ Admin', fiable: '✅ Référence fiable' };
+const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', gb: '✅ Google Books', llm: 'Indice historique', admin: '✅ Admin', fiable: '✅ Référence fiable' };
 function workProofHtml(work) {
   if (!work.trace) return '';
   const trace = work.trace;
@@ -466,34 +454,10 @@ function fallbackCopy(txt) {
   try { document.execCommand('copy'); } catch (e) {}
   document.body.removeChild(ta);
 }
-const OPTKEY = 'certificateur_options';
-function optionValues() {
-  return { ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value.trim() || 'http://localhost:11434', model: $('model').value.trim() || 'mistral-small' };
-}
-function saveOpts() {
-  const opts = optionValues();
-  try { localStorage.setItem(OPTKEY, JSON.stringify(opts)); } catch (e) {}
-  fetch('/options', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts) }).catch(() => {});
-}
-function loadOpts() {
-  try {
-    const o = JSON.parse(localStorage.getItem(OPTKEY) || 'null');
-    if (o) {
-      $('ollama').checked = !!o.ollama;
-      $('ollamaUrl').value = o.ollamaUrl || 'http://localhost:11434';
-      $('model').value = o.model || 'mistral-small';
-    }
-  } catch (e) {}
-  $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
-}
-loadOpts();
-saveOpts();
-['ollama', 'ollamaUrl', 'model'].forEach(id => $(id).addEventListener('change', saveOpts));
-$('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
 $('go').addEventListener('click', () => {
-  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({
+  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     recherche: true, decouvrir: true, push: true, autoIntegrate: true
-  }, optionValues()))}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
+  })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
 $('toksave').addEventListener('click', async () => {

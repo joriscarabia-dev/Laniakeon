@@ -568,10 +568,6 @@ function startJob(opts) {
   if (opts.bioCap) args.push('--bio-cap', String(+opts.bioCap || 300));
   if (opts.agentLimit) args.push('--agent-limit', String(+opts.agentLimit || 200));
   if (opts.enrichLimit) args.push('--enrich-limit', String(+opts.enrichLimit || 300));
-  if (opts.ollama) {
-    args.push('--ollama', opts.ollamaUrl || 'http://localhost:11434');
-    if (opts.model) args.push('--model', String(opts.model));
-  }
   if (opts.pruneAuthors) args.push('--prune-authors');
   if (opts.reset) args.push('--reset');
   if (opts.decouvrir && !opts.recherche) args.push('--decouvrir');
@@ -594,7 +590,6 @@ function startJob(opts) {
   if (opts.workers) optBits.push('parallèle ' + opts.workers);
   if (opts.sourceWorkers) optBits.push('sources/' + opts.sourceWorkers);
   if (opts.bulkSize) optBits.push('lots Wikidata ' + opts.bulkSize);
-  if (opts.ollama) optBits.push('LLM local ' + (opts.model || ''));
   if (opts.pruneAuthors) optBits.push('auteurs suspects');
   if (opts.reset) optBits.push('re-audit complet');
   if (opts.decouvrir) optBits.push('découverte');
@@ -702,12 +697,7 @@ let automaticAgentPaused = false;
 let automaticAgentOptions = {};
 let automaticAgentTimer = null;
 function normalizeAutomaticAgentOptions(opts) {
-  const value = opts || {};
-  return {
-    ollama: value.ollama === true,
-    ollamaUrl: String(value.ollamaUrl || 'http://localhost:11434').trim() || 'http://localhost:11434',
-    model: String(value.model || 'mistral-small').trim() || 'mistral-small'
-  };
+  return { ollama: false, ollamaUrl: '', model: '' };
 }
 function automaticAgentJobOptions(opts) {
   const push = Boolean(ghToken());

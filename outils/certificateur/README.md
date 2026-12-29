@@ -6,8 +6,8 @@ de certification et de tri des œuvres que l'Auto-pilote du téléphone fait en 
 - **Sans dépendance** : Node.js 18 ou plus récent, rien à installer d'autre.
 - **Mêmes règles que l'APK** : certification BnF + Wikidata, double signal avant toute
   suppression, œuvres possédées et manuelles toujours protégées.
-- **LLM local en option** (Ollama, votre GPU) : fournit un indice sur les titres ambigus.
-  Le second contrôle exige ensuite une source fiable ; Ollama ne certifie jamais seul.
+- **Genres institutionnels** : les notices BnF lisent le champ `Genre`, le sous-titre MARC `245 $e`
+  et le champ `655`. Le LLM local n'est plus utilisé pour classer les œuvres.
 
 ## Installation
 
@@ -46,7 +46,7 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
 
 1. appliquer les invalidations analysées et intégrer les auteurs certifiés ;
 2. compléter les nationalités, photos et biographies ;
-3. certifier les œuvres avec une preuve explicite, notamment un sujet BnF `606`/`608` poétique,
+3. certifier les œuvres avec une preuve explicite, notamment un genre ou un sujet BnF poétique,
    et invalider les romans ou autres documents non poétiques. Dewey `841`/`841.91` et le titre sont seulement des indices ;
    sans preuve, l’œuvre reste conservée à vérifier.
 
@@ -80,8 +80,7 @@ GitHub ; les compteurs et la liste sont aussi actualisés automatiquement toutes
 Si GitHub est indisponible, l’interface utilise la copie locale. Une base distante vide ne remplace
 jamais une copie locale contenant des auteurs.
 
-Ollama, le jeton et l'état sont regroupés dans **Paramètres**. Les options Ollama sont transmises au
-second agent automatique au lancement et après une recherche. Les compteurs indiquent le nombre
+Le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
 d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale. Les œuvres sont
 aussi réparties entre **XXe siècle** (jusqu'en 2000), **XXIe siècle** (à partir de 2001) et
 **date inconnue** ; un filtre permet de retrouver les auteurs correspondants. Une œuvre du XXIe
@@ -145,18 +144,6 @@ node outils/certificateur/certificateur.js --download --agent --push
 `--integrer-attente` reste disponible pour une intégration seule de la file ; `--agent` ajoute
 l’enrichissement et la certification/invalidation des œuvres dans l’ordre du second agent.
 
-**Avec le LLM local (si Ollama est installé et un modèle téléchargé) :**
-
-```
-ollama pull mistral-small
-node outils/certificateur/certificateur.js --download --push --ollama http://localhost:11434 --model mistral-small
-```
-
-
-Le LLM fournit seulement un **indice** : une certification `llm` est ensuite revue par le
-contrôleur. Sans confirmation BnF, Wikidata, OpenLibrary ou Google Books, elle est retirée
-et l'œuvre reste conservée **à vérifier**. Le LLM ne supprime jamais une œuvre.
-
 **Travailler sur un fichier local :**
 
 ```
@@ -187,8 +174,6 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--source-workers N` | œuvres traitées en parallèle pour un auteur (défaut 3, maximum 4) |
 | `--bulk-size N` | QID par requête Wikidata groupée (défaut 10, maximum 20) |
 | `--limit N` | traiter les **N prochains auteurs pas encore traités** (les déjà traités sont sautés — mettez toujours le même chiffre, par ex. 10, la base avance à chaque passage) |
-| `--ollama URL` | active le LLM local (défaut http://localhost:11434) |
-| `--model M` | modèle Ollama à utiliser |
 | `--bio-cap N` | biographies complétées par passage (défaut 300) |
 | `--prune-authors` | compatible avec l'ancien CLI ; la recherche avec `--decouvrir` filtre déjà ces fiches automatiquement |
 | `--sans-controle` | désactive le second contrôle pour un diagnostic ; déconseillé pour publier |
@@ -259,15 +244,13 @@ base ») pour chercher dans la dernière version.
 
 | BnF / Wikidata | Titre | Décision |
 |---|---|---|
-| sujet BnF `606`/`608` explicitement poétique | peu importe | **certifiée** (tampon `bnf`, avec trace de la preuve) |
+| genre BnF explicite (`Genre`, `245 $e`, `655`) ou sujet `606`/`608` poétique | peu importe | **certifiée** (tampon `bnf`, avec trace de la preuve) |
 | type = poésie Wikidata | peu importe | **certifiée** (tampon `wd`) |
 | Dewey `841`/`841.91` seul ou titre poétique seul | — | **à vérifier** : aucun tampon de certification |
 | sujet BnF essai/philosophie/critique | — | **à vérifier**, jamais certifiée sur le mot « poétique » du titre |
 | type = prose | hors poésie | **retirée** (double signal) |
 | type = prose | titre neutre | conservée (le doute profite à la poésie) |
-| LLM dit « poesie » | source fiable absente | **à vérifier** : le second contrôle retire le tampon `llm` sans supprimer l'œuvre |
-| LLM dit « poesie » | BnF, Wikidata, OpenLibrary ou Google Books confirme | **certifiée** avec la source fiable |
-| LLM dit « prose » | — | **aucun effet** : l'œuvre reste |
+| genres BnF contradictoires | — | **à vérifier**, aucune certification devinée |
 | aucun verdict | — | **conservée**, comptée « à vérifier » |
 | lien Gallica, sonate, revue, manuel… | — | retirée (filtres de titres) |
 
@@ -302,16 +285,14 @@ Claude Delarue;Le Mal du pays
 ## Garanties
 
 - **Une œuvre absente d'Internet n'est jamais supprimée.** Sans verdict BnF ni Wikidata,
-  elle est conservée et simplement comptée « à vérifier ». Le LLM ne peut pas la retirer,
-  même s'il ne la connaît pas : il ne répond « inconnu » et passe à la suivante.
-- **Le LLM ne supprime rien et ne certifie rien seul.** Son indice `llm` est revu par le
-  second contrôle ; seule une source fiable peut le confirmer. La suppression ne peut venir
-  que du double signal existant (par exemple Wikidata « type = prose » + titre hors poésie).
+  elle est conservée et simplement comptée « à vérifier ».
+- **Les genres sont lus dans les notices institutionnelles.** Une mention BnF explicite de genre
+  est conservée dans la trace ; un LLM ne sert pas à deviner ou à certifier une œuvre.
 - **Vos données sont intouchables** : œuvres possédées et ajoutées manuellement, jamais modifiées.
 
 ## Consultation d'Internet : BnF, OpenLibrary et Google Books, œuvre par œuvre
 
-Pour chaque œuvre **encore indécise** après Wikidata et le LLM, l'outil interroge
+Pour chaque œuvre **encore indécise** après Wikidata, l'outil interroge
 trois catalogues en ligne (requêtes espacées, pas de saturation des services) :
 
 - **Catalogue BnF (API SRU)** — si une notice correspond à l'auteur et au titre :
@@ -320,6 +301,8 @@ trois catalogues en ligne (requêtes espacées, pas de saturation des services) 
   - Dewey `841`/`841.91` ou titre poétique sans sujet explicite → **indice seulement**, jamais une certification ;
   - document **musical** (partition, musique enregistrée), image, carte, vidéo… →
     l'œuvre est **retirée** (preuve matérielle d'un type hors poésie) ;
+  - **genre explicite** (`Genre : …` dans la notice HTML, `245 $e` ou `655` dans le SRU) →
+    poésie, prose ou théâtre est retenu avec la mention exacte dans la trace ;
   - **texte imprimé** sans genre précisé → l'œuvre est **conservée** (le journal
     l'indique : « BnF connaît … imprimé, genre non précisé ») ;
 - **OpenLibrary** — les sujets d'une édition au titre correspondant tranchent :
@@ -344,7 +327,7 @@ correspond à l'auteur de la fiche (au moins un token commun du nom). Si
 l'élément pointé porte un autre nom (ex. une fiche « Lilach Lachman » qui
 récupérait les œuvres de *John Keats* par erreur d'identifiant), les œuvres
 sont **ignorées** et le journal affiche un avertissement — les autres sources
-(BnF, OpenLibrary, Google Books, LLM) continuent normalement. Aucune donnée
+(BnF, OpenLibrary, Google Books) continuent normalement. Aucune donnée
 n'est perdue : la fiche est simplement jugée sur des sources fiables.
 
 ## Statuts des auteurs (ce qui fait avancer les passages)
@@ -374,8 +357,8 @@ traités, et la base avance toute seule.
 
 - Les notices BnF lues aux champs MARC `080`, `082`, `606` et `608` exposent leurs codes Dewey et leurs sujets.
   `841.91` et le préfixe large `841` sont reconnus comme **indices** de poésie française, jamais comme certification seule.
-  Une œuvre n'obtient le tampon `bnf` que si un sujet `606`/`608` est explicitement poétique et sans contradiction essayiste/philosophique ;
-  sa trace conserve la raison, la date, la règle, les sujets, les types, les Dewey et l'ARK disponibles.
+  Une œuvre n'obtient le tampon `bnf` que si un genre ou un sujet `606`/`608` est explicitement poétique et sans contradiction essayiste/philosophique ;
+  sa trace conserve la raison, la date, la règle, les genres, les sujets, les types, les Dewey et l'ARK disponibles.
   Les exclusions de supports musicaux, sonores ou iconographiques restent prioritaires.
   Pendant **Rechercher**, le catalogue BnF de l'auteur peut être consulté pour ce second contrôle, mais Dewey seul ne certifie ni l'œuvre ni l'auteur.
 - Les mentions VIAF `Occupation` et le champ MARC `300` sont lus, y compris les accents décomposés.
@@ -404,8 +387,8 @@ Résultat affiché en fin de passage, trois catégories :
 | **sans source officielle** | aucune ancre en ligne — **listés, jamais supprimés** |
 
 Chaque décision (certifiée / retirée / conservée à vérifier / possédée protégée)
-est affichée dans le journal de l'interface, avec sa source (BnF, Wikidata, LLM
-local, filtre de titre…). La recherche avec `--decouvrir` exclut les fiches **suspectes**
+est affichée dans le journal de l'interface, avec sa source (BnF, Wikidata,
+filtre de titre…). La recherche avec `--decouvrir` exclut les fiches **suspectes**
 avant intégration ; les œuvres possédées, manuelles, les ajouts admin et utilisateurs
 restent protégés. Les invalidations manuelles sont conservées avec leur analyse.
 
@@ -502,14 +485,12 @@ Le bouton **Rechercher** (ou `--recherche` en CLI) lance deux mécanismes en par
 Les candidats sont stockés dans `~/.laniakeon/attente.json` avec les états `attente`,
 `certification`, `certifie`, `ecarte` ou `integre`. Avec publication automatique, le second agent
 intègre par lots pendant la recherche chaque candidat certifié par une source fiable d’œuvre (`wd`, `ol`, `gb`, `fiable`
-ou `admin`, ou `bnf` avec trace de sujet poétique) ou par une preuve d’auteur VIAF/LoC ou BnF avec occupation explicite,
+ou `admin`, ou `bnf` avec trace de genre ou de sujet poétique) ou par une preuve d’auteur VIAF/LoC ou BnF avec occupation explicite,
 puis effectue son second contrôle.
-Il préserve les œuvres possédées, manuelles et les certifications `fiable`/`admin`. Un verdict LLM
-seul ne suffit pas. Les invalidations manuelles bloquent aussi la réintégration depuis la file.
+Il préserve les œuvres possédées, manuelles et les certifications `fiable`/`admin`. Les invalidations manuelles bloquent aussi la réintégration depuis la file.
 Sans `--push` ni `--out`, le CLI conserve le comportement d’aperçu : la file est remplie sans publication.
 
-La certification rapide utilise les indices déjà récupérés sans relancer les recherches web ou
-Ollama pour chaque candidat. Une œuvre poétique sourcée suffit à certifier son auteur. Un profil
+La certification rapide utilise les indices déjà récupérés sans relancer les recherches web pour chaque candidat. Une œuvre poétique sourcée suffit à certifier son auteur. Un profil
 de poète confirmé par une ancre officielle peut être marqué `poete`, mais reste en attente tant
 qu’aucune œuvre n’est prouvée ; il ne certifie pas automatiquement toutes ses œuvres. Chaque
 œuvre doit avoir sa propre preuve ; un auteur poète peut donc avoir aussi des œuvres non

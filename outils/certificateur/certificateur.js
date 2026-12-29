@@ -2,12 +2,11 @@
 /*
  * Certificateur de bureau — « Poètes du XXe siècle »
  * Compagnon de l'APK : certification et tri massifs des œuvres, sur un vrai ordinateur.
- * Sans dépendance : Node.js 18+ uniquement. LLM local optionnel (Ollama).
+ * Sans dépendance : Node.js 18+ uniquement. Les genres sont lus dans les notices institutionnelles.
  *
  * Usage :
  *   GH_TOKEN=ghp_xxxx node certificateur.js --push
  *   node certificateur.js --download --out base-certifie.json --limit 200
- *   node certificateur.js --push --ollama http://localhost:11434 --model mistral-small
  * Voir README.md pour le détail.
  */
 'use strict';
@@ -759,6 +758,7 @@ async function httpText(url, which) {
 
 const VERDICTS_CACHE_FILE = path.join(__dirname, 'cache-verdicts.json');
 const VERDICTS_TTL = 30 * 24 * 3600 * 1000;
+const VERDICTS_CACHE_VERSION = 2;
 let warnLlmOff = false;
 const VERDICTS_MAX = 60000;
 let verdictsCache = {};
@@ -797,11 +797,15 @@ function parseBnfTypes(xml) {
     const rec = m[1];
     const f245 = /tag="245"[^>]*>([\s\S]*?)<\/mxc:datafield>/.exec(rec);
     let title = '';
+    const genres = [];
     if (f245) {
       const parts = [];
       const subRe = /code="([abeg])">([^<]*)</g;
       let s;
-      while ((s = subRe.exec(f245[1]))) parts.push(s[2]);
+      while ((s = subRe.exec(f245[1]))) {
+        parts.push(s[2]);
+        if (s[1] === 'e' && s[2].trim()) genres.push(s[2].trim());
+      }
       title = parts.join(' ').trim();
     }
     const types = [];
@@ -812,10 +816,19 @@ function parseBnfTypes(xml) {
       if (c) types.push(c[1]);
     }
     const subjects = [];
-    const subjRe = /tag="(?:606|608)"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
+    const subjRe = /tag="(?:606|608|676)"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
     while ((f = subjRe.exec(rec))) {
       const c = /code="a">([^<]*)</.exec(f[1]);
       if (c) subjects.push(c[1]);
+    }
+    const genreRe = /tag="655"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
+    while ((f = genreRe.exec(rec))) {
+      const values = /code="([a-z0-9])">([^<]*)</gi;
+      let value;
+      while ((value = values.exec(f[1]))) {
+        const text = value[2].trim();
+        if (text && !/^\d+$/.test(text) && !genres.includes(text)) genres.push(text);
+      }
     }
     const authors = [];
     const autRe = /tag="(?:100|700)"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
@@ -824,7 +837,7 @@ function parseBnfTypes(xml) {
       if (c) authors.push(c[1]);
     }
     const ark = /ark:\/12148\/[A-Za-z0-9]+/.exec(rec);
-    if (title) out.push({ title, types, subjects, authors, deweys: extractDeweyCodes(rec), ark: ark ? ark[0] : '' });
+    if (title) out.push({ title, types, subjects, authors, genres, deweys: extractDeweyCodes(rec), ark: ark ? ark[0] : '' });
   }
   return out;
 }
@@ -835,6 +848,10 @@ function parseBnfTypes(xml) {
 const BNF_POETRY_SUBJECT_RE = /(po[e\u00e9\u00e8]sie|po[e\u00e9\u00e8]mes?|poetry)/i;
 const BNF_TITLE_POETRY_RE = /(po[e\u00e9\u00e8]sie|po[e\u00e9\u00e8]tique|po[e\u00e9\u00e8]mes?|poetry|sonnet|[ée]l[ée]gie|alexandrin)/i;
 const BNF_PROSE_SUBJECT_RE = /(essai|philosophi|critique|th[ée]orie|psychanalyse|roman|nouvelle|biograph|m[ée]moire|correspondance|esth[ée]tique|linguistique|s[ée]miologie)/i;
+const BNF_PROSE_GENRE_RE = /(non[ -]?fiction|essai|romanc[ée]|roman|nouvelle|biograph|histoire|m[ée]moires?|correspondance|lettres|discours|critique|th[ée]orie|philosophi|r[ée]cit)/i;
+const BNF_POETRY_GENRE_RE = /(po[e\u00e9\u00e8]sie|po[e\u00e9\u00e8]mes?|poetry|recueil de po[eè]mes?|vers)/i;
+const BNF_THEATRE_GENRE_RE = /(th[ée][âa]tre|drame|com[ée]die|trag[ée]die|pi[èe]ce)/i;
+const BNF_TITLE_PROSE_RE = /(essai romanc[ée]|non[ -]?fiction|\bessai\b|\broman\b|\bnouvelle\b|\bbiographie\b|\bm[ée]moires?\b|\bcorrespondance\b|\bdiscours\b)/i;
 /* Une notice ne compte que si l'un de ses auteurs (100/700) partage un token avec
  * l'auteur visé — évite de juger une œuvre d'après un homonyme. */
 function nameTokens(s) {
@@ -860,32 +877,49 @@ function bnfVerdictResult(verdict, src, proofType, matched, reason) {
   const types = [];
   const deweys = [];
   const arks = [];
+  const genres = [];
   for (const record of matched || []) {
     for (const subject of record.subjects || []) if (!subjects.includes(subject)) subjects.push(subject);
     for (const type of record.types || []) if (!types.includes(type)) types.push(type);
     for (const dewey of record.deweys || []) if (!deweys.includes(dewey)) deweys.push(dewey);
+    for (const genre of record.genres || []) if (!genres.includes(genre)) genres.push(genre);
     const ark = record.ark || record.recordIdentifier || record.id;
     if (ark && !arks.includes(ark)) arks.push(ark);
   }
-  return { verdict, src, proofType, reason: reason || src, subjects, types, deweys, arks };
+  return { verdict, src, proofType, reason: reason || src, subjects, types, deweys, arks, genres };
+}
+
+function bnfRecordTitles(record) {
+  return [record && record.title, record && record.noticeTitle].filter(Boolean);
 }
 
 function bnfWorkVerdict(records, workTitle, authorName) {
-  const matched = (records || []).filter(r => titleMatches(r.title, workTitle) && authorCompatible(r.authors, authorName));
+  const matched = (records || []).filter(r => bnfRecordTitles(r).some(title => titleMatches(title, workTitle)) && authorCompatible(r.authors, authorName));
   if (!matched.length) return null;
   const allTypes = [];
   const allSubjects = [];
+  const allGenres = [];
   for (const r of matched) {
     for (const t of (r.types || [])) if (allTypes.indexOf(t) < 0) allTypes.push(t);
     for (const s of (r.subjects || [])) if (allSubjects.indexOf(s) < 0) allSubjects.push(s);
+    for (const genre of (r.genres || [])) if (!allGenres.includes(genre)) allGenres.push(genre);
   }
+  const proseGenres = allGenres.filter(genre => BNF_PROSE_GENRE_RE.test(genre));
+  const poeticGenres = allGenres.filter(genre => BNF_POETRY_GENRE_RE.test(genre));
+  const theatreGenres = allGenres.filter(genre => BNF_THEATRE_GENRE_RE.test(genre));
+  if (proseGenres.length && poeticGenres.length) return bnfVerdictResult('texte', 'BnF : genres contradictoires (' + proseGenres[0] + ' / ' + poeticGenres[0] + ') — à vérifier', 'genre-conflict', matched, 'Les mentions de genre BnF sont contradictoires');
+  if (proseGenres.length) return bnfVerdictResult('prose', 'BnF : genre ' + proseGenres[0] + ' — hors poésie', 'genre', matched, 'Genre BnF explicite non poétique');
+  if (theatreGenres.length) return bnfVerdictResult('theatre', 'BnF : genre ' + theatreGenres[0] + ' — théâtre', 'genre', matched, 'Genre BnF théâtral');
+  if (poeticGenres.length) return bnfVerdictResult('poetic', 'BnF : genre ' + poeticGenres[0] + ' — poésie', 'genre', matched, 'Genre BnF explicitement poétique');
+  const titleProse = matched.find(record => bnfRecordTitles(record).some(title => BNF_TITLE_PROSE_RE.test(title)));
+  if (titleProse) return bnfVerdictResult('prose', 'BnF : mention de genre dans le titre — ' + titleProse.title, 'title', matched, 'Le titre BnF indique un genre non poétique');
   const poeticSubjects = allSubjects.filter(subject => BNF_POETRY_SUBJECT_RE.test(subject));
   const proseSubjects = allSubjects.filter(subject => BNF_PROSE_SUBJECT_RE.test(subject));
   if (proseSubjects.length) {
     return bnfVerdictResult('texte', 'BnF : sujet ' + proseSubjects[0] + ' — essai, philosophie ou critique, à vérifier', 'subject-review', matched, 'Le sujet BnF ne certifie pas une œuvre poétique originale');
   }
   if (poeticSubjects.length) return bnfVerdictResult('poetic', 'BnF : sujet (606/608) poésie — ' + poeticSubjects[0], 'subject', matched, 'Sujet BnF 606/608 explicitement poétique');
-  if (matched.some(r => BNF_TITLE_POETRY_RE.test(r.title || ''))) return bnfVerdictResult('texte', 'BnF : titre poétique sans sujet 606/608 — indice seulement', 'title', matched, 'Le titre ne suffit pas à certifier une œuvre poétique');
+  if (matched.some(r => bnfRecordTitles(r).some(title => BNF_TITLE_POETRY_RE.test(title)))) return bnfVerdictResult('texte', 'BnF : titre poétique sans sujet 606/608 — indice seulement', 'title', matched, 'Le titre ne suffit pas à certifier une œuvre poétique');
   const media = allTypes.filter(t => BNF_MEDIA[t]);
   if (media.length && allTypes.indexOf('txt') < 0) return bnfVerdictResult('prose', 'BnF : ' + BNF_MEDIA[media[0]], 'media', matched, 'Type de document BnF non poétique');
   const dewey = matched.map(r => (r.deweys || []).find(isFrenchLiteratureDewey)).find(Boolean)
@@ -895,8 +929,113 @@ function bnfWorkVerdict(records, workTitle, authorName) {
     const hasS2 = matched.some(r => (r.subjects || []).some(su => /\bS2\b|texte/i.test(su)));
     return bnfVerdictResult('texte', hasS2 ? 'BnF : texte imprim\u00e9 (sujet S2 d\u00e9tect\u00e9, \u00e0 v\u00e9rifier)' : 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)', 'text', matched, hasS2 ? 'Sujet S2 d\u00e9tect\u00e9, genre po\u00e9tique \u00e0 confirmer' : 'Texte imprimé sans sujet poétique explicite');
   }
-  if (matched.some(r => WORK_POETRY_RE.test(r.title || ''))) return bnfVerdictResult('texte', 'BnF : titre sans sujet 606/608 — indice seulement', 'title', matched, 'Le titre ne suffit pas à certifier une œuvre poétique');
+  if (matched.some(r => bnfRecordTitles(r).some(title => WORK_POETRY_RE.test(title)))) return bnfVerdictResult('texte', 'BnF : titre sans sujet 606/608 — indice seulement', 'title', matched, 'Le titre ne suffit pas à certifier une œuvre poétique');
   return null;
+}
+
+const BNF_REAL_ARK_RE = /^ark:\/12148\/cb\d+[a-z0-9]?$/;
+const BNF_HTML_ENTITIES = {
+  nbsp: ' ', amp: '&', quot: '"', apos: "'", lt: '<', gt: '>',
+  eacute: 'é', egrave: 'è', ecirc: 'ê', agrave: 'à', ccedil: 'ç',
+  ocirc: 'ô', ugrave: 'ù', ucirc: 'û', iuml: 'ï', oelig: 'œ', OElig: 'Œ'
+};
+
+function bnfHtmlText(value) {
+  return String(value || '')
+    .replace(/<span[^>]*class=["'][^"']*hors-viewport[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
+      if (entity[0] === '#') {
+        const hex = entity[1].toLowerCase() === 'x';
+        const code = parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10);
+        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+      }
+      const key = entity === 'OElig' ? entity : entity.toLowerCase();
+      return Object.prototype.hasOwnProperty.call(BNF_HTML_ENTITIES, key) ? BNF_HTML_ENTITIES[key] : match;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseBnfNoticeHtml(html) {
+  const out = { title: '', genres: [], subjects: [], authors: [], deweys: [] };
+  const blocks = String(html || '').match(/<p\b[^>]*class=["'][^"']*\bnotice\b[^"']*["'][^>]*>[\s\S]*?<\/p>/gi) || [];
+  for (const block of blocks) {
+    const labelMatch = /<span[^>]*class=["'][^"']*notice-label[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(block);
+    if (!labelMatch) continue;
+    const label = bnfHtmlText(labelMatch[1]).replace(/\s*:\s*$/, '').toLowerCase();
+    if (/^identifiant de la notice/.test(label) || /^notice n/.test(label) || (/^titre/.test(label) && out.title)) break;
+    const value = bnfHtmlText(block.slice(labelMatch.index + labelMatch[0].length));
+    if (!value) continue;
+    if (/^genre/.test(label)) out.genres.push(value);
+    else if (/^titre/.test(label)) out.title = value;
+    else if (/^sujet/.test(label)) out.subjects.push(value);
+    else if (/^auteur/.test(label) || /^autre.*auteur/.test(label)) out.authors.push(value);
+    else if (/dewey/.test(label)) out.deweys.push(...extractDeweyCodes(value));
+  }
+  out.genres = Array.from(new Set(out.genres));
+  out.subjects = Array.from(new Set(out.subjects));
+  out.authors = Array.from(new Set(out.authors));
+  out.deweys = Array.from(new Set(out.deweys));
+  return out.title || out.genres.length || out.subjects.length || out.authors.length || out.deweys.length ? out : null;
+}
+
+function bnfNoticeUrl(ark) {
+  return 'https://catalogue.bnf.fr/' + String(ark || '');
+}
+
+async function bnfWorkVerdictWithNotice(records, workTitle, authorName, opts) {
+  const initial = bnfWorkVerdict(records, workTitle, authorName);
+  if (!initial || initial.verdict !== 'texte') return initial;
+  const ark = (initial.arks || []).find(value => BNF_REAL_ARK_RE.test(value));
+  if (!ark) return initial;
+  const options = opts || {};
+  const cache = options.bnfNoticeCache;
+  let html;
+  if (cache && cache.has(ark)) {
+    html = cache.get(ark);
+  } else {
+    const loader = options.bnfNoticeLoader || (options.sources && options.sources.bnfNotice) || (value => httpText(bnfNoticeUrl(value), 'bnf'));
+    try { html = await loader(ark); } catch (e) { return initial; }
+    if (cache) cache.set(ark, html || null);
+  }
+  if (!html) return initial;
+  const notice = parseBnfNoticeHtml(html);
+  if (!notice) return initial;
+  const matched = (records || []).filter(r => bnfRecordTitles(r).some(title => titleMatches(title, workTitle)) && authorCompatible(r.authors, authorName));
+  const targets = matched.filter(r => (r.ark || r.recordIdentifier || r.id) === ark);
+  const merged = (targets.length ? targets : matched).map(record => Object.assign({}, record, {
+    noticeTitle: notice.title || record.noticeTitle || '',
+    genres: Array.from(new Set((record.genres || []).concat(notice.genres || []))),
+    subjects: Array.from(new Set((record.subjects || []).concat(notice.subjects || []))),
+    authors: Array.from(new Set((record.authors || []).concat(notice.authors || []))),
+    deweys: Array.from(new Set((record.deweys || []).concat(notice.deweys || [])))
+  }));
+  const result = bnfWorkVerdict(merged.length ? merged : records, workTitle, authorName);
+  if (result) result.noticeChecked = true;
+  return result;
+}
+
+async function bnfQuickEvidenceAsync(records, works, author, opts) {
+  const quick = bnfQuickEvidence(records, works, author);
+  for (const item of quick.evidence) {
+    if (item.verdict !== 'texte') continue;
+    const matched = (records || []).filter(r => bnfRecordTitles(r).some(title => titleMatches(title, item.title)) && authorCompatible(r.authors, author));
+    const verdict = await bnfWorkVerdictWithNotice(matched, item.title, author, opts);
+    if (!verdict) continue;
+    Object.assign(item, {
+      verdict: verdict.verdict,
+      src: verdict.src,
+      proofType: verdict.proofType,
+      reason: verdict.reason,
+      subjects: verdict.subjects,
+      types: verdict.types,
+      deweys: verdict.deweys,
+      arks: verdict.arks,
+      genres: verdict.genres
+    });
+  }
+  return quick;
 }
 
 function bnfQuickEvidence(records, works, author) {
@@ -917,7 +1056,8 @@ function bnfQuickEvidence(records, works, author) {
       subjects: verdict.subjects,
       types: verdict.types,
       deweys: verdict.deweys,
-      arks: verdict.arks
+      arks: verdict.arks,
+      genres: verdict.genres
     });
   }
   return { evidence, deweys: Array.from(deweys) };
@@ -1027,6 +1167,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
       types: it.types,
       deweys: it.deweys,
       arks: it.arks,
+      genres: it.genres,
       year: it.year
     };
   }
@@ -1039,7 +1180,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
   let certified = 0, removed = 0, flagged = 0;
   const validBnFTrace = key => {
     const trace = certTrace[key];
-    return !!trace && trace.proofType === 'subject' && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
+    return !!trace && (trace.proofType === 'subject' || trace.proofType === 'genre') && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
   };
   const makeTrace = (key, sourceCode, entry) => ({
     source: entry && entry.src || sourceCode,
@@ -1053,6 +1194,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     types: entry && Array.isArray(entry.types) ? entry.types : [],
     deweys: entry && Array.isArray(entry.deweys) ? entry.deweys : [],
     arks: entry && Array.isArray(entry.arks) ? entry.arks : [],
+    genres: entry && Array.isArray(entry.genres) ? entry.genres : [],
     year: entry && entry.year || null
   });
   for (const [key, source] of Object.entries(cert)) {
@@ -1093,7 +1235,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     if (v === 'poetic') {
       const sourceCode = vsrc === 'Wikidata' ? 'wd' : (vsrc.indexOf('BnF') >= 0 ? 'bnf' : (vsrc.indexOf('Google Books') >= 0 ? 'gb' : 'ol'));
       if (sourceCode === 'bnf' && !entry.proofType) {
-        note(w, 'conserv\u00e9e \u2014 certification BnF sans sujet explicite, à revérifier', vsrc);
+        note(w, 'conserv\u00e9e \u2014 certification BnF sans preuve de genre ou de sujet explicite, à revérifier', vsrc);
         flagged++;
         works.push(w);
         continue;
@@ -1144,7 +1286,19 @@ async function certifyAuthor(a, opts) {
   const bnfLookup = sources.bnf || bnfWorkLookup;
   const olLookup = sources.ol || olWorkLookup;
   const gbLookup = sources.gb || googleBooksLookup;
-  /* Catalogue BnF lancé immédiatement, en parallèle de Wikidata et du LLM ;
+  const noticeCache = new Map();
+  const suppliedNoticeLoader = opts.bnfNoticeLoader || sources.bnfNotice;
+  let noticeRequests = 0;
+  const noticeOpts = Object.assign({}, opts, {
+    bnfNoticeCache: noticeCache,
+    bnfNoticeLoader: async ark => {
+      if (noticeRequests >= 2) return null;
+      noticeRequests++;
+      if (suppliedNoticeLoader) return suppliedNoticeLoader(ark);
+      return httpText(bnfNoticeUrl(ark), 'bnf');
+    }
+  });
+  /* Catalogue BnF lancé immédiatement, en parallèle de Wikidata ;
    * il n'est attendu (et réclamé) que si des œuvres restent indécises. */
   let catP = null;
   const ensureCat = () => (catP || (catP = bnfCatalog(authorName(a)).catch(() => null)));
@@ -1170,7 +1324,7 @@ async function certifyAuthor(a, opts) {
   if (opts.quickOnly && !identityConflict && (!quickDecision || (quickDecision.status !== 'certifie' && quickDecision.status !== 'ecarte'))) {
     const cat = await ensureCat();
     if (cat && cat.length) {
-      const quickBnF = bnfQuickEvidence(cat, a.works || [], authorName(a));
+      const quickBnF = await bnfQuickEvidenceAsync(cat, a.works || [], authorName(a), noticeOpts);
       if (quickBnF.deweys.length) {
         const previousEvidence = a.bnfEvidence && typeof a.bnfEvidence === 'object' && !Array.isArray(a.bnfEvidence) ? a.bnfEvidence : {};
         const previousDeweys = Array.isArray(previousEvidence.deweys) ? previousEvidence.deweys : extractDeweyCodes(a.bnfEvidence);
@@ -1220,43 +1374,9 @@ async function certifyAuthor(a, opts) {
     if (key && !wdByKey.has(key)) wdByKey.set(key, work);
   }
   let llmMap = null;
-  const ambigu = (a.works || []).filter(w => {
-    if ((a.manualWorks || []).indexOf(w) >= 0 || (a.owned || []).indexOf(w) >= 0) return false;
-    const k = normWorkKey(w);
-    const v = wdByKey.get(k);
-    return !v || v.verdict === 'neutral';
-  });
-  if (!opts.ollama && ambigu.length && !warnLlmOff) {
+  if (opts.ollama && !warnLlmOff) {
     warnLlmOff = true;
-    process.stderr.write('\u26a0 LLM local (Ollama) d\u00e9sactiv\u00e9 : des \u0153uvres resteront \u00ab \u00e0 v\u00e9rifier \u00bb faute de verdict. Cochez \u00ab Utiliser le LLM local (Ollama) \u00bb dans les r\u00e9glages de l\u2019interface pour certifier bien plus d\u2019\u0153uvres par passage.\n');
-  }
-  if (opts.ollama && opts.model && ambigu.length) {
-    llmMap = {};
-    const pending = [];
-    for (const w of ambigu.slice(0, 240)) {
-      const lk = 'llm2|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
-      const hit = verdictsCache[lk];
-      if (hit && typeof hit === 'object' && (Date.now() - (hit.t || 0)) < VERDICTS_TTL && hit.v) llmMap[w] = hit.v;
-      else pending.push(w);
-    }
-    const batch = pending;
-    process.stderr.write('  ' + authorName(a) + ' : ' + batch.length + ' titre(s) ambigu(s) soumis au LLM local (' + opts.model + ')' + (Object.keys(llmMap).length ? ' — ' + Object.keys(llmMap).length + ' déjà connus du cache' : '') + '\n');
-    try {
-      for (let i = 0; i < batch.length; i += 80) {
-        const part = await ollamaClassify(opts.ollama, opts.model, authorName(a), batch.slice(i, i + 80));
-        Object.assign(llmMap, part);
-        for (const w of batch.slice(i, i + 80)) {
-          const v = part[w];
-          if (!v) continue;
-          verdictsCache['llm2|' + normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase())] = { t: Date.now(), v };
-          verdictsNew++;
-          if (verdictsNew % 100 === 0) saveVerdictsCache();
-        }
-      }
-    } catch (e) {
-      process.stderr.write('Ollama indisponible (' + e.message + ') — poursuite sans LLM\n');
-      opts.ollama = null;
-    }
+    process.stderr.write('ℹ️ LLM local ignoré : les genres sont lus dans les notices institutionnelles.\n');
   }
   const webCap = opts.webCap || 30;
   const extraByIndex = [];
@@ -1265,7 +1385,6 @@ async function certifyAuthor(a, opts) {
     const k = normWorkKey(w);
     const wd = wdByKey.get(k);
     if (wd && (wd.verdict === 'poetic' || wd.verdict === 'prose' || wd.verdict === 'theatre')) return false;
-    if (llmMap && (llmMap[w] || llmMap[k]) === 'poesie') return false;
     if (!isPoetryWork(w)) return false;
     return true;
   }).slice(0, webCap);
@@ -1280,15 +1399,16 @@ async function certifyAuthor(a, opts) {
     const theatre = THEATRE_RE.test(w);
     let bv = null, ov = null, gv = null, fromCache = false;
     const hit = verdictsCache[ckey];
-    if (hit && typeof hit === 'object' && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) {
+    const retryNotice = hit && hit.bv && hit.bv.verdict === 'texte' && !hit.bv.noticeChecked && (Array.isArray(hit.bv.arks) ? hit.bv.arks : []).some(value => BNF_REAL_ARK_RE.test(value));
+    if (hit && typeof hit === 'object' && hit.v === VERDICTS_CACHE_VERSION && !retryNotice && (Date.now() - (hit.t || 0)) < VERDICTS_TTL) {
       bv = hit.bv || null; ov = hit.ov || null; gv = hit.gv || null; fromCache = true;
     } else {
       try {
         if (cat) {
-          bv = bnfWorkVerdict(cat, w, authorName(a));
+          bv = await bnfWorkVerdictWithNotice(cat, w, authorName(a), noticeOpts);
         } else {
           const recs = await bnfLookup(w, authorName(a));
-          bv = bnfWorkVerdict(recs, w, authorName(a));
+          bv = await bnfWorkVerdictWithNotice(recs, w, authorName(a), noticeOpts);
         }
         if (!(bv && (bv.verdict === 'poetic' || bv.verdict === 'prose'))) {
           const docs = await olLookup(w, authorName(a));
@@ -1298,7 +1418,7 @@ async function certifyAuthor(a, opts) {
           const items = await gbLookup(w, authorName(a));
           gv = googleBooksVerdict(items, w, authorName(a));
         }
-        verdictsCache[ckey] = { t: Date.now(), bv, ov, gv };
+        verdictsCache[ckey] = { t: Date.now(), v: VERDICTS_CACHE_VERSION, bv, ov, gv };
         verdictsNew++;
         if (verdictsNew % 100 === 0) saveVerdictsCache();
       } catch (e) { /* réseau indisponible : l'œuvre reste conservée */ }
@@ -1313,14 +1433,20 @@ async function certifyAuthor(a, opts) {
         subjects: bv.subjects,
         types: bv.types,
         deweys: bv.deweys,
-        arks: bv.arks
+        arks: bv.arks,
+        genres: bv.genres
       };
-      process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = sujet po\u00e9sie \u2014 certifi\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
+      process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = ' + bv.src.replace('BnF : ', '') + ' \u2014 certifi\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       return;
     }
     if (bv && bv.verdict === 'prose') {
-      extraByIndex[workIndex] = { title: w, verdict: 'prose', src: bv.src };
-      process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = ' + bv.src.replace('BnF : ', '') + ' \u2014 hors po\u00e9sie' + (fromCache ? ' [cache]' : '') + '\n');
+      extraByIndex[workIndex] = { title: w, verdict: 'prose', src: bv.src, proofType: bv.proofType, reason: bv.reason, subjects: bv.subjects, types: bv.types, deweys: bv.deweys, arks: bv.arks, genres: bv.genres };
+      process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = ' + bv.src.replace('BnF : ', '') + (fromCache ? ' [cache]' : '') + '\n');
+      return;
+    }
+    if (bv && bv.verdict === 'theatre') {
+      extraByIndex[workIndex] = { title: w, verdict: 'theatre', src: bv.src, proofType: bv.proofType, reason: bv.reason, subjects: bv.subjects, types: bv.types, deweys: bv.deweys, arks: bv.arks, genres: bv.genres };
+      process.stderr.write('  ' + authorName(a) + ' : BnF \\u2192 \\u00ab ' + w + ' \\u00bb = th\\u00e9\\u00e2tre \\u2014 conserv\\u00e9e' + (fromCache ? ' [cache]' : '') + '\\n');
       return;
     }
     if (ov) {
@@ -1347,13 +1473,6 @@ async function certifyAuthor(a, opts) {
         } else {
           extraByIndex[workIndex] = { title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 hors po\u00e9sie (sujet non litt\u00e9raire)' };
           process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb imprim\u00e9 + sujet non litt\u00e9raire \u2014 hors po\u00e9sie' + (fromCache ? ' [cache]' : '') + '\n');
-        }
-      } else if (llmMap && (llmMap[w] || llmMap[normWorkKey(w)]) === 'prose') {
-        if (theatre) {
-          process.stderr.write('  ' + authorName(a) + ' : \u00ab ' + w + ' \u00bb pi\u00e8ce de th\u00e9\u00e2tre \u2014 conserv\u00e9e (r\u00e8gle du projet)' + (fromCache ? ' [cache]' : '') + '\n');
-        } else {
-          extraByIndex[workIndex] = { title: w, verdict: 'prose', src: 'BnF : imprim\u00e9 + LLM : titre non po\u00e9tique' };
-          process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9) + LLM : hors po\u00e9sie \u2014 retir\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
         }
       } else {
         process.stderr.write('  ' + authorName(a) + ' : BnF conna\u00eet \u00ab ' + w + ' \u00bb (imprim\u00e9, genre non pr\u00e9cis\u00e9) \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
@@ -2421,7 +2540,7 @@ function hasLegacyBnFCertification(a) {
   return Object.entries(a && a.workCert || {}).some(([key, value]) => {
     if (value !== 'bnf') return false;
     const trace = a.workCertTrace && a.workCertTrace[key];
-    return !trace || trace.proofType !== 'subject' || trace.sourceCode !== 'bnf' || trace.verdict !== 'poetic';
+    return !trace || (trace.proofType !== 'subject' && trace.proofType !== 'genre') || trace.sourceCode !== 'bnf' || trace.verdict !== 'poetic';
   });
 }
 
@@ -3336,4 +3455,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
