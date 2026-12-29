@@ -1,3 +1,10 @@
+## V102 — 2026-12-29 11:00 UTC
+- La découverte ne sauvegarde plus un auteur sur la seule base de `poetProfile` : une première certification doit établir une œuvre poétique avec preuve et la conserver dans la fiche.
+- Les fiches sans preuve poétique sont ignorées et comptées séparément ; les fiches avec preuve entrent déjà en file avec `state = certifie`, leurs certifications et leurs traces.
+- La file préserve cet état certifié au lieu de redevenir systématiquement « attente », et les fiches déjà certifiées partent directement au second agent sans double certification par le chercheur.
+- Les journaux distinguent les résultats Wikidata bruts des candidats réellement certifiés et sauvegardés.
+- Ajoute les tests de non-régression « sans preuve = zéro entrée » et « avec preuve = entrée certifiée ».
+
 ## V101 — 2026-12-29 10:31 UTC
 - La recherche intègre d’abord seulement les candidats déjà certifiés, puis lance immédiatement la découverte Wikidata ; l’enrichissement et le repli web long ne bloquent plus son démarrage.
 - Les lots du second agent pendant la recherche utilisent la certification rapide sans enrichissement ni repli web complet ; ces traitements longs restent au second agent autonome.

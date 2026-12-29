@@ -58,6 +58,11 @@ ne trouve aucune preuve fiable, une consultation bornée de BnF, OpenLibrary et 
 pour au maximum 8 œuvres indécises par auteur. Les candidats sans progrès ne sont pas retentés à chaque
 passe pour une même version.
 
+Un candidat n’est sauvegardé qu’après une première certification reliant une œuvre poétique à une preuve ;
+les profils Wikidata sans preuve poétique ne remplissent pas la file. Les fiches certifiées conservent leurs
+certifications et leurs traces pour le second contrôle. Elles sont transmises directement à ce second
+contrôle, sans être recertifiées une première fois par le chercheur.
+
 L'écran principal ne propose que **Rechercher** et **Arrêter**. **Rechercher** explore en continu
 les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Chaque candidat
 passe d'abord par le chercheur, puis est transmis au second agent, même s'il reste en attente après

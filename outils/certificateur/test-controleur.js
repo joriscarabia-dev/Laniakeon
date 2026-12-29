@@ -11,7 +11,7 @@ const page = require('./interface-page');
 assert.strictEqual(integrationDecision({ fullName: 'Poète Test' }, [{ title: 'Recueil', verdict: 'poetic' }]).integrate, true);
 assert.strictEqual(integrationDecision({ fullName: 'Sans Œuvre' }, [{ title: 'Roman', verdict: 'prose' }]).integrate, false);
 assert.strictEqual(integrationDecision({ fullName: 'Musicien', description: 'compositeur' }, []).integrate, false);
-assert.strictEqual(integrationDecision({ fullName: 'Poète Wikidata', poetProfile: true }, []).integrate, true);
+assert.strictEqual(integrationDecision({ fullName: 'Poète Wikidata', poetProfile: true }, []).integrate, false);
 assert.strictEqual(integrationDecision({ fullName: 'Musicien', description: 'compositeur', poetProfile: true }, []).integrate, false);
 assert.strictEqual(quickAuthorDecision({ wikidataId: 'Q1', researchEvidence: [{ title: 'Poème', verdict: 'poetic', src: 'Wikidata' }] }).status, 'certifie');
 assert.strictEqual(quickAuthorDecision({ poetProfile: true }), null);

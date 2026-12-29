@@ -40,12 +40,11 @@ function integrationDecision(a, works) {
   const poetic = list.filter(w => w && w.verdict === 'poetic');
   const text = authorText(a);
   const textualPoet = POET_RE.test(text);
-  const claimedPoet = textualPoet || (a && a.poetProfile === true);
   const nonPoet = NON_PERSON_RE.test((a && a.description) || '') || (NON_POET_RE.test(text) && !textualPoet);
   if (nonPoet && !poetic.length) {
     return { integrate: false, reason: 'profil non poétique sans œuvre poétique fiable' };
   }
-  if (!poetic.length && !claimedPoet) {
+  if (!poetic.length) {
     return { integrate: false, reason: 'aucune œuvre poétique fiable dans les sources consultées' };
   }
   return { integrate: true, reason: poetic.length ? poetic.length + ' œuvre(s) poétique(s) source(s)' : 'poète confirmé par Wikidata' };

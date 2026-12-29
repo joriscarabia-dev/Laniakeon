@@ -112,6 +112,37 @@ async function main() {
     assert.strictEqual(await decouvrirAuteurs(invalidatedBase, invalidatedOptions), 1);
     assert.deepStrictEqual(invalidatedBase.authors.map(author => author.wikidataId), ['Q1002'], 'une invalidation bloque aussi le QID sous un autre libellé');
 
+    const savedWithoutProof = [];
+    const withoutProofOptions = Object.assign({}, options, {
+      decouvrirAnnees: 1,
+      pointerFile: path.join(discoveryDir, 'pointeur-sans-preuve.json'),
+      discoveryPistes: [{
+        key: 'withoutProof', unique: true,
+        sources: [{ fn: async () => [{ qid: 'Q9001', label: 'Sans Preuve', birth: '1840', death: '1950' }], source: () => 'Test sans preuve' }]
+      }],
+      wikidataAuthorsWorksBulk: async () => new Map([['Q9001', [{ title: 'Recueil neutre', verdict: 'neutral' }]]]),
+      onCandidate: async entry => { savedWithoutProof.push(entry); return true; }
+    });
+    assert.strictEqual(await decouvrirAuteurs({ authors: [] }, withoutProofOptions), 0);
+    assert.strictEqual(savedWithoutProof.length, 0, 'un profil sans œuvre poétique prouvée ne doit pas être sauvegardé');
+
+    const savedWithProof = [];
+    const withProofOptions = Object.assign({}, options, {
+      decouvrirAnnees: 1,
+      pointerFile: path.join(discoveryDir, 'pointeur-avec-preuve.json'),
+      discoveryPistes: [{
+        key: 'withProof', unique: true,
+        sources: [{ fn: async () => [{ qid: 'Q9002', label: 'Avec Preuve', birth: '1840', death: '1950' }], source: () => 'Test avec preuve' }]
+      }],
+      wikidataAuthorsWorksBulk: async () => new Map([['Q9002', [{ title: 'Poèmes prouvés', verdict: 'poetic' }]]]),
+      onCandidate: async entry => { savedWithProof.push(entry); return true; }
+    });
+    assert.strictEqual(await decouvrirAuteurs({ authors: [] }, withProofOptions), 1);
+    assert.strictEqual(savedWithProof.length, 1);
+    assert.strictEqual(savedWithProof[0].state, 'certifie');
+    assert.ok(Object.values(savedWithProof[0].workCert).includes('wd'));
+    assert.strictEqual(savedWithProof[0].authorCert.status, 'certifie');
+
     const streamRows = [
       { qid: 'Q3001', label: 'Premier Flux', birth: '1840', death: '1950' },
       { qid: 'Q3002', label: 'Second Flux', birth: '1841', death: '1951' },
@@ -125,6 +156,7 @@ async function main() {
     let markFirstCertification;
     const firstCertification = new Promise(resolve => { markFirstCertification = resolve; });
     const streamed = [];
+    let recertified = 0;
     const streamRun = runParallelResearch({ authors: [] }, Object.assign({}, options, {
       attenteFile: path.join(discoveryDir, 'attente-stream.json'),
       decouvrirAnnees: 1,
@@ -147,11 +179,14 @@ async function main() {
     }), {
       discover: (base, opts) => decouvrirAuteurs(base, opts),
       certify: async author => {
-        streamed.push(author.wikidataId);
+        recertified++;
         author.authorCert = { status: 'certifie' };
         author.workCert = { [normKey(author.works[0])]: 'wd' };
-        if (author.wikidataId === 'Q3001') markFirstCertification();
         return author;
+      },
+      onProcessed: async item => {
+        streamed.push(item.wikidataId);
+        if (item.wikidataId === 'Q3001') markFirstCertification();
       }
     });
     const fallbackTimer = setTimeout(() => releaseSlowBatch(), 250);
@@ -162,6 +197,7 @@ async function main() {
     const streamResult = await streamRun;
     assert.strictEqual(streamResult.certified.length, 3);
     assert.deepStrictEqual(streamed.slice().sort(), ['Q3001', 'Q3002', 'Q3003']);
+    assert.strictEqual(recertified, 0, 'une fiche déjà certifiée ne doit pas être recertifiée par le chercheur');
 
     const controller = new AbortController();
     let continuousCalls = 0;
