@@ -811,7 +811,7 @@ function bnfWorkVerdict(records, workTitle, authorName) {
   const dewey = matched.map(r => (r.deweys || []).find(isFrenchLiteratureDewey)).find(Boolean)
     || matched.map(r => (r.subjects || []).map(subject => extractDeweyCodes(subject).find(isFrenchLiteratureDewey)).find(Boolean)).find(Boolean);
   if (dewey) return { verdict: 'poetic', src: 'BnF : Dewey ' + dewey };
-  if (allTypes.indexOf('txt') >= 0) return { verdict: 'texte', src: 'BnF : texte imprim\u00e9' };
+  if (allTypes.indexOf('txt') >= 0) return { verdict: 'texte', src: 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)' };
   return null;
 }
 
