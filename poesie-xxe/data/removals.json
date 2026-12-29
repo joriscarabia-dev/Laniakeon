@@ -1,1 +1,82 @@
-{"ecartes":[],"oeuvres":[],"reprisesAuteurs":[],"reprisesOeuvres":[],"invalidations":[],"maj":"2026-12-29T00:55:51.632Z"}
+{
+ "maj": "2026-12-29T00:45:07.982Z",
+ "ecartes": [
+  {
+   "nom": "François Cheng",
+   "raison": "Il a été certifiée via une oeuvre \" L'Écriture poétique chinoise (✅ BnF) \" qui n'est pas un recueil de poésie original 841 ou 841.91. Il s'agit d'un essai. Erreur commise : Le certificateur a pris comme oeuvre poétique un essai sur la poésie contenant le mot \"poétique\".",
+   "date": "2026-12-29T00:55:57.335Z",
+   "invalidation": true,
+   "analyse": "Ne pas considérer les titres comme des garants pour la certification.",
+   "categorie": "source",
+   "correction": "Exiger une source fiable et indépendante ; ne pas transformer un indice en certification."
+  }
+ ],
+ "oeuvres": [],
+ "reprisesAuteurs": [],
+ "reprisesOeuvres": [],
+ "invalidations": [
+  {
+   "nom": "François Cheng",
+   "raison": "Il a été certifiée via une oeuvre \" L'Écriture poétique chinoise (✅ BnF) \" qui n'est pas un recueil de poésie original 841 ou 841.91. Il s'agit d'un essai.",
+   "erreur": "Le certificateur a pris comme oeuvre poétique un essai sur la poésie contenant le mot \"poétique\".",
+   "analyse": "Ne pas considérer les titres comme des garants pour la certification.",
+   "date": "2026-12-29T00:55:57.335Z",
+   "erreurCommise": "Le certificateur a pris comme oeuvre poétique un essai sur la poésie contenant le mot \"poétique\".",
+   "categorie": "source",
+   "correction": "Exiger une source fiable et indépendante ; ne pas transformer un indice en certification.",
+   "statut": "analyse",
+   "id": "amy7quusnvgn87",
+   "auteur": "François Cheng",
+   "source": "retrait demandé par l’utilisateur",
+   "fiche": {
+    "id": "amy7quusnvgn87",
+    "first": "François",
+    "last": "Cheng",
+    "fullName": "François Cheng",
+    "status": "library",
+    "wikidataId": "Q469459",
+    "poetProfile": true,
+    "source": "Wikidata — poésie française du XXe siècle",
+    "addedBy": "certificateur",
+    "addedAt": 1798490582375,
+    "works": [
+     "Le Dit de Tianyi",
+     "Cinq méditations sur la mort autrement dit sur la vie",
+     "Une longue route pour m'unir au chant français",
+     "L'Écriture poétique chinoise",
+     "Quand reviennent les âmes errantes"
+    ],
+    "natQid": "Q142",
+    "authorCert": {
+     "status": "certifie",
+     "src": "1 œuvre(s) certifiée(s)",
+     "date": "2026-12-29T00:41:04.637Z",
+     "proof": {
+      "type": "author",
+      "source": "bnf"
+     }
+    },
+    "workCert": {
+     "ecriture poetique chinoise": "bnf"
+    },
+    "bnfEvidence": {
+     "deweys": [
+      "841.914",
+      "841"
+     ]
+    },
+    "authorProof": {
+     "type": "author",
+     "source": "bnf"
+    },
+    "workTried": "86",
+    "imageUrl": "https://commons.wikimedia.org/wiki/Special:FilePath/Fran%C3%A7ois%20Cheng-FIG%202004.jpg?width=500",
+    "description": "écrivain français",
+    "bio": "François Cheng (nom d'auteur ; nom chinois : 程抱一 ; pinyin : Chéng Bàoyī ; litt. « qui embrasse l'unité »), né le 30 août 1929 à Nanchang (province du Jiangxi, Chine), est un écrivain, poète et calligraphe français d’origine chinoise. Il est naturalisé français en 1971 et ne détient depuis que cette nationalité. Il est membre de l'Académie française depuis 2002. […]",
+    "wikiTitle": "François Cheng",
+    "wikiUrl": "https://fr.wikipedia.org/wiki/Fran%C3%A7ois_Cheng",
+    "enrichTried": "86"
+   }
+  }
+ ]
+}
