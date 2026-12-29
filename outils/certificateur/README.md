@@ -50,24 +50,20 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
    et invalider les romans ou autres documents non poétiques. Dewey `841`/`841.91` et le titre sont seulement des indices ;
    sans preuve, l’œuvre reste conservée à vérifier.
 
-Le second agent autonome charge également la file `attente.json`, certifie les candidats en attente,
-l'intègre et sauvegarde leur état. Le nombre affiché est celui des candidats sauvegardés à traiter,
-pas celui des requêtes actuellement actives. Les nouveautés sont prioritaires ; au maximum 20 anciens candidats
-sont repris par passage de recherche et 20 candidats par passe avec repli complet. Si la passe rapide
-ne trouve aucune preuve fiable, une consultation bornée de BnF, OpenLibrary et Google Books est faite
-pour au maximum 8 œuvres indécises par auteur. Les candidats sans progrès ne sont pas retentés à chaque
-passe pour une même version.
+Le second agent autonome charge également la file `attente.json`, intègre les auteurs certifiés et poursuit
+leur enrichissement et leur second contrôle. Les nouveautés sont certifiées immédiatement par le chercheur :
+la preuve Wikidata directe est utilisée si elle est fiable, sinon une certification complète bornée consulte
+BnF, OpenLibrary et Google Books pour au maximum 8 œuvres indécises. Seules les fiches avec une preuve
+fiable sont transmises à l’intégration ; les cas sans preuve ne sont pas ajoutés comme candidats.
 
-Un candidat n’est sauvegardé qu’après une première certification reliant une œuvre poétique à une preuve ;
-les profils Wikidata sans preuve poétique ne remplissent pas la file. Les fiches certifiées conservent leurs
-certifications et leurs traces pour le second contrôle. Elles sont transmises directement à ce second
-contrôle, sans être recertifiées une première fois par le chercheur.
+Les anciennes entrées de la file sont reprises par lots bornés avec la certification complète. Les fiches
+certifiées conservent leurs certifications et leurs traces pour le second contrôle, sans double certification
+par le chercheur.
 
 L'écran principal ne propose que **Rechercher** et **Arrêter**. **Rechercher** explore en continu
-les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Chaque candidat
-passe d'abord par le chercheur, puis est transmis au second agent, même s'il reste en attente après
-cette première passe. Les candidats certifiés sont intégrés et publiés automatiquement par lots
-pendant que la découverte continue, puis revérifiés par le second agent ; l’intégration est publiée
+les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Chaque auteur découvert
+est certifié par le chercheur avant d'être transmis à l’intégration. Les auteurs certifiés sont intégrés et
+publiés automatiquement par lots pendant que la découverte continue, puis revérifiés par le second agent ; l’intégration est publiée
 avant les enrichissements longs, puis les certifications modifiées font l’objet d’une seconde
 publication. Il n'y a plus de bouton **Mettre à jour**. **Arrêter** interrompt la découverte,
 sauvegarde la file et termine la passe de publication en cours.
@@ -164,7 +160,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--auto-integrate` | active l’intégration/publication par lots pendant la recherche |
 | `--agent` | lance le second agent complet : invalidations/intégration, enrichissement, certification des œuvres |
 | `--agent-limit N` | nombre maximal d’auteurs certifiés par passe du second agent (défaut 200) |
-| `--research-queue-limit N` | nombre maximal d’anciens candidats repris par passage de recherche (défaut 20 ; les nouveautés sont prioritaires) |
+| `--research-queue-limit N` | nombre maximal d’anciennes entrées de file reprises par passage de recherche avec certification complète (défaut 20 ; les nouveautés sont prioritaires) |
 | `--enrich-limit N` | nombre maximal de fiches enrichies par passe (défaut 300) |
 | `--agent-full` | avec `--agent`, autorise les recherches web complètes au lieu de la passe rapide bornée |
 | `--agent-continuous` | avec `--agent`, répète les passes jusqu’à l’arrêt ; l’interface l’active au lancement |
@@ -469,7 +465,7 @@ avant de lancer le traitement, puis télécharge `base.json` avec un délai de
 10 secondes pour les en-têtes **et** la lecture du corps. Si GitHub est lent ou injoignable,
 **Rechercher** utilise alors `poesie-xxe/data/base.json` en local et affiche le motif du repli.
 Le second agent utilise aussi ce repli lorsqu’une copie locale de sortie est demandée. Une publication
-`--push` ne bascule jamais silencieusement sur une copie locale : en cas d’échec, les candidats restent
+`--push` ne bascule jamais silencieusement sur une copie locale : en cas d’échec, les entrées restent
 dans la file pour une nouvelle tentative. Sans jeton dans l’interface, la copie est hors dépôt dans
 `~/.laniakeon/base-agent.json`. Le journal des invalidations utilise également sa copie locale en cas
 d’indisponibilité distante, pour ne pas perdre les blocages de réintégration.

@@ -2403,7 +2403,7 @@ async function decouvrirAuteurs(base, opts) {
           continue;
         }
         if (decAborted(opts)) break;
-        process.stderr.write('Découverte : ' + rows.length + ' résultat(s) Wikidata, vérification des œuvres en flux par lots…\n');
+        process.stderr.write('Découverte : ' + rows.length + ' résultat(s) Wikidata, certification des œuvres en flux par lots…\n');
         const batchQ = new Set();
         const pendingN = new Set();
         const eligibleRow = row => row && row.qid && row.label && !/^[Qq]\d+$/.test(row.label) && isTwentiethCentury(row) && !seenQ.has(row.qid) && !existingQ.has(row.qid) && !seenN.has(normNameKey(row.label)) && !pendingN.has(normNameKey(row.label)) && !(opts.knownKeys && opts.knownKeys.has(discoveryKey(row)));
@@ -2436,7 +2436,7 @@ async function decouvrirAuteurs(base, opts) {
                 const candidate = { fullName: row.label, wikidataId: row.qid, description: row.description || '', occupations: row.occupations || [], poetProfile: true };
                 const hasPoeticEvidence = rawWorks.some(work => work && work.verdict === 'poetic');
                 const decision = integrationDecision(candidate, rawWorks);
-                if (!decision.integrate) {
+                if (!decision.integrate && rawWorks.some(work => work && work.verdict === 'prose')) {
                   seenQ.add(row.qid); seenN.add(nameKey);
                   if (hasPoeticEvidence) skipped++; else unproven++;
                   return;
@@ -2471,12 +2471,31 @@ async function decouvrirAuteurs(base, opts) {
               entry.works = preliminary.works;
               entry.workCert = preliminary.cert;
               entry.workCertTrace = preliminary.certTrace;
-              const preliminaryDecision = quickAuthorDecision(entry);
-              if (!hasReliableWorkCert(entry, preliminary.cert) || !preliminaryDecision || preliminaryDecision.status !== 'certifie') {
+              let decision = quickAuthorDecision(entry);
+              if (!hasReliableWorkCert(entry, entry.workCert) || !decision || decision.status !== 'certifie') {
+                try {
+                  const certifyDiscovery = opts.certifyDiscovery || opts.certifyResearch || certifyAuthor;
+                  const certification = await certifyDiscovery(entry, Object.assign({}, opts, {
+                    quickOnly: false,
+                    webCap: Math.min(opts.webCap || 30, 8),
+                    onQuickDecision: undefined
+                  })) || {};
+                  entry.works = certification.works || entry.works;
+                  entry.workCert = certification.cert || {};
+                  entry.workCertTrace = certification.certTrace || entry.workCertTrace || {};
+                  decision = certification.authorDecision || authorCertStatus(entry, entry.workCert);
+                } catch (e) {
+                  failed = true;
+                  process.stderr.write('  Découverte : certification de ' + row.label + ' impossible (' + e.message + ') — fiche ignorée, à reprendre au prochain tour\n');
+                  return;
+                }
+              }
+              if (!hasReliableWorkCert(entry, entry.workCert) || !decision || decision.status !== 'certifie') {
                 unproven++;
                 seenQ.add(row.qid); seenN.add(nameKey); return;
               }
-              stampAuthorCert(entry, preliminaryDecision);
+              stampAuthorCert(entry, decision);
+              process.stderr.write('  ✅ ' + authorName(entry) + ' : ' + certifiedWorkCount(entry, entry.workCert) + ' œuvre(s) certifiée(s) — certification immédiate\n');
               if (opts.onCandidate) entry.state = 'certifie';
               if (row.natQid) entry.natQid = row.natQid;
               const queued = opts.onCandidate ? await opts.onCandidate(entry) : (base.authors.push(entry), true);
@@ -2488,7 +2507,7 @@ async function decouvrirAuteurs(base, opts) {
               pendingN.delete(nameKey);
             }
           });
-          if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + (opts.onCandidate ? ' candidat(s) avec preuve sauvegardé(s) dans la file locale' : ' nouveau(x) auteur(s) avec preuve') + '\n');
+          if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + (opts.onCandidate ? ' auteur(s) certifié(s) transmis(s) à l’intégration' : ' nouveau(x) auteur(s) avec preuve') + '\n');
         });
       }
       if (!piste.unique && !decAborted(opts) && !failed) {
@@ -2915,7 +2934,7 @@ async function runRecherche(opts) {
   const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
   const autoIntegrate = opts.autoIntegrate === true || opts.push === true || !!opts.out;
   const initialQueue = queueStats(queueFile);
-  process.stderr.write('File locale : ' + queueFile + ' — ' + initialQueue.enAttente + ' candidat(s) sauvegardé(s), ' + initialQueue.certifiesAttente + ' certifié(s) à intégrer.\n');
+  process.stderr.write('File locale : ' + queueFile + ' — ' + initialQueue.enAttente + ' entrée(s) en attente, ' + initialQueue.certifiesAttente + ' certifié(s) à intégrer.\n');
   const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : (opts.push || opts.download || autoIntegrate ? await ghDownloadRemovals(opts.repo) : null));
   let controllerFailure = null;
   let initialProcessed = new Set();
@@ -2934,7 +2953,7 @@ async function runRecherche(opts) {
     ));
   };
   if (autoIntegrate) {
-    runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration initiale, puis certification des candidats…\n'));
+    runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration initiale, puis certification et enrichissement…\n'));
     try {
       const initialStats = await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentCertify: false }), base, removals, {});
       initialProcessed = new Set(initialStats.processed || []);
@@ -3013,9 +3032,10 @@ async function runRecherche(opts) {
     result = await runParallelResearch(base, researchOpts, {
       initial: (base.authors || []).filter(author => (autoIntegrate ? agentNeedsCertification(author) : needsCertification(author)) && !initialProcessed.has(author)),
       discover: opts.decouvrir === false ? null : (baseToSearch, options) => runWithLogChannel('research', () => (opts.discoverAuthors || decouvrirAuteurs)(baseToSearch, options)),
-      certify: (author, progress) => runWithLogChannel('research', async () => {
+      certify: (author, progress, meta) => runWithLogChannel('research', async () => {
         const localOpts = Object.assign({}, opts, {
-          quickOnly: true,
+          quickOnly: !(meta && meta.backlog),
+          webCap: meta && meta.backlog ? Math.min(opts.webCap || 30, 8) : opts.webCap,
           onQuickDecision: (current, decision) => {
             stampAuthorCert(current, decision);
             progress();
