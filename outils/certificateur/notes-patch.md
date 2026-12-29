@@ -5,6 +5,7 @@
 - Les nouveautés sont prioritaires ; au maximum 20 anciens candidats sont repris par passage de recherche et 20 candidats par passe avec repli complet.
 - Ajoute un repli BnF/OpenLibrary/Google Books borné à 8 œuvres indécises par auteur lorsque la passe rapide ne trouve aucune preuve fiable.
 - Évite de retenter chaque passe les candidats déjà marqués sans progrès pour la version en cours.
+- Aligne l’application `poesie-xxe` sur sa prochaine version **v87** (`APP_VERSION`, cache et fichier de mise à jour), distincte du versionneur du certificateur V98.
 - Ajoute les tests de priorité, de file autonome, de repli borné, de non-régression des siècles et des périodes.
 
 ## V97 — 2026-12-29 03:32 UTC
