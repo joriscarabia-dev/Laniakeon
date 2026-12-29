@@ -73,7 +73,7 @@ function reliableWorkCert(author, key, value) {
   if (!RELIABLE_CERTS.has(value)) return false;
   if (value !== 'bnf') return true;
   const trace = author && author.workCertTrace && author.workCertTrace[key];
-  return !!trace && trace.proofType === 'subject' && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
+  return !!trace && (trace.proofType === 'subject' || trace.proofType === 'genre') && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
 }
 
 function hasReliableWorkCert(author, cert) {
@@ -83,7 +83,7 @@ function hasReliableWorkCert(author, cert) {
 function reliablePoeticEvidence(item) {
   if (!item || item.verdict !== 'poetic') return false;
   const source = evidenceSource(item.src);
-  return source === 'bnf' ? item.proofType === 'subject' : !!source;
+  return source === 'bnf' ? item.proofType === 'subject' || item.proofType === 'genre' : !!source;
 }
 
 function quickAuthorDecision(a) {
@@ -119,7 +119,7 @@ function secondWork(title, source, evidence) {
   const poetic = matches.find(reliablePoeticEvidence);
   const prose = matches.find(item => item.verdict === 'prose' && evidenceSource(item.src));
   if (poetic) {
-    return { cert: source === 'llm' ? evidenceSource(poetic.src) : source, source: poetic.src || source };
+    return { cert: source === 'llm' ? evidenceSource(poetic.src) : source, source: poetic.src || source, proofType: poetic.proofType };
   }
   if (prose) return { cert: null, reason: 'une source fiable contredit la certification : ' + (prose.src || 'source fiable') };
   if (source === 'llm') return { cert: null, reason: 'Ollama seul ne suffit pas : une source fiable est requise' };
@@ -162,11 +162,11 @@ function secondControl(author, result, evidence) {
     const source = cert[key];
     if (!source) continue;
     const trace = certTrace[key];
-    if (source === 'bnf' && (!trace || trace.proofType !== 'subject' || trace.sourceCode !== 'bnf' || trace.verdict !== 'poetic')) {
+    if (source === 'bnf' && (!trace || (trace.proofType !== 'subject' && trace.proofType !== 'genre') || trace.sourceCode !== 'bnf' || trace.verdict !== 'poetic')) {
       delete cert[key];
       delete certTrace[key];
       withdrawn++;
-      notes.push({ oeuvre: work, action: 'conservée — à vérifier : ancienne certification BnF sans sujet explicite', source: 'réconciliation des preuves' });
+      notes.push({ oeuvre: work, action: 'conservée — à vérifier : ancienne certification BnF sans preuve de genre ou de sujet explicite', source: 'réconciliation des preuves' });
       continue;
     }
     const decision = secondWork(work, source, evidence);
@@ -188,7 +188,7 @@ function secondControl(author, result, evidence) {
             sourceCode: decision.cert,
             verdict: 'poetic',
             reason: 'certification confirmée par le second contrôle',
-            proofType: decision.cert === 'bnf' ? 'subject' : 'source',
+            proofType: decision.cert === 'bnf' ? (decision.proofType === 'genre' ? 'genre' : 'subject') : 'source',
             date: new Date().toISOString(),
             rule: 'second-controle',
             year

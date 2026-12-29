@@ -15,7 +15,7 @@ function hasReliableCertification(author) {
     if (!RELIABLE_CERTS.has(value)) return false;
     if (value !== 'bnf') return true;
     const trace = author.workCertTrace && author.workCertTrace[key];
-    return !!trace && trace.proofType === 'subject' && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
+    return !!trace && (trace.proofType === 'subject' || trace.proofType === 'genre') && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
   });
 }
 
