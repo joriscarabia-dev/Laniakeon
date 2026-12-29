@@ -1,3 +1,21 @@
+## V98 — 2026-12-29 03:42 UTC
+- Utilise les dates des œuvres pour classer et filtrer les auteurs par siècle ; la naissance ne sert qu’en repli lorsqu’aucune œuvre n’est datée.
+- Affiche tous les siècles couverts par les œuvres et conserve les dates inconnues sans exclure l’auteur.
+- Le second agent autonome charge, certifie, intègre et sauvegarde désormais la file d’attente au lieu de ne traiter que les candidats déjà certifiés.
+- Les nouveautés sont prioritaires ; au maximum 20 anciens candidats sont repris par passage de recherche et 20 candidats par passe avec repli complet.
+- Ajoute un repli BnF/OpenLibrary/Google Books borné à 8 œuvres indécises par auteur lorsque la passe rapide ne trouve aucune preuve fiable.
+- Évite de retenter chaque passe les candidats déjà marqués sans progrès pour la version en cours.
+- Aligne l’application `poesie-xxe` sur sa prochaine version **v87** (`APP_VERSION`, cache et fichier de mise à jour), distincte du versionneur du certificateur V98.
+- Ajoute les tests de priorité, de file autonome, de repli borné, de non-régression des siècles et des périodes.
+
+## V97 — 2026-12-29 03:32 UTC
+- Sépare les périodes des œuvres : `xxe` jusqu’en 2000, `xxi` à partir de 2001 et `inconnu` sans année fiable.
+- Conserve les auteurs poètes même lorsque leurs œuvres certifiées sont du XXIe siècle ; les périodes sont affichées et filtrables sans déduire l’époque de la naissance.
+- Ajoute les compteurs XXe/XXIe/dates inconnues et les années dans les fiches de l’interface et de l’application `poesie-xxe`.
+- Affiche tous les pays de nationalité avec leur drapeau et leur nom, sans limite à trois, dans les deux interfaces.
+- Préserve `workYears` lors des intégrations, des fusions de doublons et du second contrôle ; corrige la fusion des doublons lorsque la nouvelle fiche est la plus riche.
+- Ajoute `test-periods.js` pour Cécile Coulon, les bornes 2000/2001, les dates inconnues et la conservation des métadonnées.
+
 ## V96 — 2026-12-29 03:19 UTC (Jardinier, rapport #8172803909)
 - Ajoute un filtre `subject` optionnel à `bnfAuthorCatalog` pour interroger en une seule requête les œuvres d'un auteur avec un sujet spécifique (ex: poésie)
 - Permet d'éviter les requêtes individuelles inutiles pour les œuvres poétiques déjà identifiées par leur sujet BnF

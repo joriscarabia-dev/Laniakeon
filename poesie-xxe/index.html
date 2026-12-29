@@ -538,9 +538,9 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v86';
+const APP_VERSION = 'v87';
 window.__ADMIN_CFG__=null;
-const BUILD_DATE = '21/12/2026';
+const BUILD_DATE = '29/12/2026';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
@@ -921,10 +921,15 @@ function natInfo(a) {
     if (NAT_MAP[q] && qids.indexOf(q) < 0) qids.push(q);
   }
   if (!qids.length) return null;
-  return qids.slice(0, 3).map(q => {
+  qids.sort((x, y) => {
+    if (x === 'Q142' && y !== 'Q142') return -1;
+    if (y === 'Q142' && x !== 'Q142') return 1;
+    return NAT_MAP[x][1].localeCompare(NAT_MAP[y][1], 'fr');
+  });
+  return qids.map(q => {
     const e = NAT_MAP[q];
     const flag = String.fromCodePoint(...e[0].split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
-    return { flag: flag, name: e[1] };
+    return { q: q, code: e[0], flag: flag, name: e[1] };
   });
 }
 
@@ -1079,6 +1084,37 @@ function normWorkKey(s) {
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
 }
+const WORK_PERIOD_LABEL = { xxe: 'XXe', xxi: 'XXIe', inconnu: 'date inconnue' };
+function workYearOf(a, title) {
+  const years = (a && a.workYears) || {};
+  const raw = String(title || '').toLowerCase().trim();
+  const key = normWorkKey(title);
+  const workTitle = ((a && a.works) || []).find(work => normWorkKey(work) === key) || title;
+  const candidates = [workTitle, title, raw, key];
+  for (const candidate of candidates) {
+    if (candidate && years[candidate] != null) return years[candidate];
+  }
+  for (const [storedTitle, value] of Object.entries(years)) {
+    if (value != null && ((key && normWorkKey(storedTitle) === key) || String(storedTitle).toLowerCase().trim() === raw)) return value;
+  }
+  const traces = (a && a.workCertTrace) || {};
+  for (const candidate of candidates) {
+    const trace = candidate && traces[candidate];
+    if (trace && trace.year != null) return trace.year;
+  }
+  for (const [storedTitle, trace] of Object.entries(traces)) {
+    if (trace && trace.year != null && ((key && normWorkKey(storedTitle) === key) || String(storedTitle).toLowerCase().trim() === raw)) return trace.year;
+  }
+  return null;
+}
+function workPeriodOfYear(value) {
+  const match = String(value == null ? '' : value).match(/(\d{4})/);
+  if (!match) return 'inconnu';
+  return Number(match[1]) <= 2000 ? 'xxe' : 'xxi';
+}
+function workPeriodOf(a, title) {
+  return workPeriodOfYear(workYearOf(a, title));
+}
 const CERT_SRC_LABEL = { bnf: 'BnF', wd: 'Wikidata', ol: 'OpenLibrary', llm: 'IA', gnd: 'GND', idref: 'IdRef', admin: 'Admin' };
 function workCertOf(a, w) {
   const wc = a && a.workCert;
@@ -1102,10 +1138,32 @@ function isBadWikiPage(urlOrTitle) {
   return /^(liste|list[ :]|list of|portail|portal|projet|project|cat[ée]gorie|category|mod[èe]le|template|wikip[ée]dia|wikipedia[ :]|sp[ée]cial|special|aide|help|discussion|talk)[ _:]|^(liste|list of|portail|portal|cat[ée]gorie|category|wikip[ée]dia|sp[ée]cial)\b/i.test(t);
 }
 
+function centuryOfYear(value) {
+  const match = String(value == null ? '' : value).match(/(\d{4})/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  return year ? Math.floor((year - 1) / 100) + 1 : null;
+}
+function authorWorkCenturiesOf(a) {
+  const centuries = new Set();
+  for (const work of (a && a.works) || []) {
+    const century = centuryOfYear(workYearOf(a, work));
+    if (century) centuries.add(century);
+  }
+  return Array.from(centuries).sort((x, y) => x - y);
+}
+function authorCenturiesOf(a) {
+  const workCenturies = authorWorkCenturiesOf(a);
+  if (workCenturies.length) return workCenturies;
+  const birthCentury = centuryOfYear(a && a.birth);
+  return birthCentury ? [birthCentury] : [];
+}
 function authorCenturyOf(a) {
-  const b = parseInt(a.birth, 10);
-  if (!b || b < 1) return null;
-  return Math.floor((b - 1) / 100) + 1;
+  const centuries = authorCenturiesOf(a);
+  return centuries.length ? centuries[0] : null;
+}
+function authorHasCenturyOf(a, century) {
+  return authorCenturiesOf(a).includes(Number(century));
 }
 function romanCentury(n) {
   const map = { 1: 'I', 5: 'V', 10: 'X', 50: 'L', 100: 'C' };
@@ -1148,7 +1206,7 @@ function fillFilterOptions(lib) {
   const popP = $('msp-pays'), popS = $('msp-siecle');
   if (popP) {
     const names = {};
-    for (const a of lib) { const n = natInfo(a); if (n && n[0]) names[n[0].name] = true; }
+    for (const a of lib) { const n = natInfo(a); if (n) for (const country of n) names[country.name] = true; }
     const list = Object.keys(names).sort((x, y) => x.localeCompare(y, 'fr'));
     const sig = list.join('|');
     if (popP._sig !== sig) {
@@ -1159,7 +1217,7 @@ function fillFilterOptions(lib) {
   }
   if (popS) {
     const cents = {};
-    for (const a of lib) { const c = authorCenturyOf(a); if (c) cents[c] = true; }
+    for (const a of lib) { for (const c of authorCenturiesOf(a)) cents[c] = true; }
     const list = Object.keys(cents).map(Number).sort((x, y) => x - y);
     const sig = list.join('|');
     if (popS._sig !== sig) {
@@ -1192,8 +1250,7 @@ function renderLibrary() {
     })
     .filter(a => {
       if (!mselState.siecle.size) return true;
-      const c = authorCenturyOf(a);
-      return !!c && mselState.siecle.has(String(c));
+      return Array.from(mselState.siecle).some(c => authorHasCenturyOf(a, c));
     })
     .sort((a, b) => {
       if (sortMode === 'date') {
@@ -1238,7 +1295,7 @@ function renderLibrary() {
         '<div class="meta">' +
           '<div class="name">' + esc(displayName(a)) + '</div>' +
           '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
-          ((nat && nat.length) ? nat.map(n => '<span class="tag gold" title="Nationalit\u00e9 : ' + esc(n.name) + '">' + n.flag + '</span>').join('') : '') +
+          ((nat && nat.length) ? nat.map(n => '<span class="tag gold" title="Nationalit\u00e9 : ' + esc(n.name) + '">' + n.flag + ' ' + esc(n.name) + '</span>').join('') : '') +
           (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (authorCertified(a) ? '<span class="tag cert" title="Certifié par le certificateur — ' + esc((a.authorCert || {}).src || '') + '">\u2713 Certifié</span>' : '') +
@@ -3103,8 +3160,12 @@ async function recomputeWorks(a, opts) {
     return !isRemovedWork(authorName(a), x.title);
   });
   a.works = kept.map(x => x.title);
+  const previousYears = a.workYears || {};
   const yrs = {};
-  kept.forEach(x => { if (x.year) yrs[x.title] = x.year; });
+  kept.forEach(x => {
+    const year = x.year != null ? x.year : workYearOf(Object.assign({}, a, { workYears: previousYears }), x.title);
+    if (year != null) yrs[x.title] = year;
+  });
   a.workYears = yrs;
 }
 
@@ -3427,7 +3488,7 @@ function renderDetail(id) {
   const a = db.authors.find(x => x.id === id);
   if (!a) return;
   const body = $('detail-body');
-  const years = a.workYears || {};
+  const nat = natInfo(a);
   const sortMode = localStorage.getItem('poesie_xxe_works_sort') || 'year';
   const works = (a.works || []).slice().sort((x, y) => {
     if (sortMode === 'owned') {
@@ -3436,7 +3497,7 @@ function renderDetail(id) {
       if (ox !== oy) return ox - oy;
     }
     if (sortMode === 'alpha') return x.localeCompare(y, 'fr');
-    const yx = years[x], yy = years[y];
+    const yx = workYearOf(a, x), yy = workYearOf(a, y);
     if (yx && yy && yx !== yy) return parseInt(yx, 10) - parseInt(yy, 10);
     if (yx && !yy) return -1;
     if (!yx && yy) return 1;
@@ -3454,6 +3515,7 @@ function renderDetail(id) {
       : '') +
     '<div class="dates">' + esc(datesLabel(a)) +
       (a.description ? ' — ' + esc(a.description) : '') + '</div>' +
+    (nat && nat.length ? '<div>' + nat.map(n => '<span class="tag gold" title="Nationalité : ' + esc(n.name) + '">' + n.flag + ' ' + esc(n.name) + '</span>').join('') + '</div>' : '') +
     (a.imageUrl ? '<img class="detail-photo show" src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : '') +
     '<div class="btn-col">' +
       '<button class="btn" id="btn-enrich"><span class="ic">☰</span> Rechercher bio & œuvres (Wikipédia + notices)</button>' +
@@ -3479,8 +3541,11 @@ function renderDetail(id) {
         '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic;margin-bottom:8px">Touchez une œuvre pour la marquer « possédée » 📖 (titre vert), ou ✕ pour l\'écarter définitivement. <span class="wk-cert">✅ BnF / Wikidata / IA</span> = œuvre certifiée par le certificateur — une œuvre peut être les deux à la fois.</p>' +
         '<ul class="works-list">' + works.map(w => {
           const cv = workCertOf(a, w);
+          const year = workYearOf(a, w);
+          const period = workPeriodOf(a, w);
           return '<li data-w="' + esc(w) + '"' + ((a.owned || []).indexOf(w) >= 0 ? ' class="owned"' : '') + '>' +
-            '<span class="wk-t">' + esc(w) + (years[w] ? ' <span style="color:var(--ink-dim);font-size:12px">· ' + esc(years[w]) + '</span>' : '') +
+            '<span class="wk-t">' + esc(w) + (year != null ? ' <span style="color:var(--ink-dim);font-size:12px">· ' + esc(year) + '</span>' : '') +
+            ' <span style="color:var(--ink-dim);font-size:11px">· ' + esc(WORK_PERIOD_LABEL[period]) + '</span>' +
             (cv ? '<span class="wk-cert" title="Certifiée par ' + esc(CERT_SRC_LABEL[cv] || cv) + '">✅ ' + esc(CERT_SRC_LABEL[cv] || cv) + '</span>' : '') + '</span>' +
             '<button class="wk-x" data-x="' + esc(w) + '" aria-label="Écarter">✕</button>' +
           '</li>';

@@ -12,6 +12,12 @@ données restent sur votre appareil (stockage local du navigateur).
   Autres ») permet de ne voir qu'un groupe. Un bouton
   « ☕ Enrichir toute la base » lance la recherche de bios & œuvres pour tous les auteurs,
   avec progression et arrêt au toucher.
+- **Périodes et nationalités** : chaque fiche d’auteur affiche tous les pays de nationalité avec
+  leur drapeau et leur nom. Sur la fiche d’une œuvre, l’année et la période sont indiquées
+  (**XXe siècle** jusqu’en 2000, **XXIe siècle** à partir de 2001, ou **date inconnue**) ; une
+  œuvre contemporaine ne fait pas exclure son auteur et l’année de naissance ne déduit pas celle
+  de l’œuvre. Le filtre de siècle utilise ces dates d’œuvres, avec la naissance seulement en repli
+  si aucune œuvre n’est datée ; un auteur peut ainsi apparaître dans plusieurs siècles.
 - **Œuvres possédées** : sur la fiche d'un auteur, touchez une œuvre pour la marquer
   « possédée » ✓ (re-touchez pour dé-marquer). Le marquage est conservé dans la base et
   l'export JSON.

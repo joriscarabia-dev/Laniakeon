@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { authorityProof } = require('./authorites');
+const { periodWorkKey } = require('./periods');
 
 const DEFAULT_QUEUE_FILE = path.join(os.homedir(), '.laniakeon', 'attente.json');
 const RELIABLE_CERTS = new Set(['bnf', 'wd', 'ol', 'gb', 'fiable', 'admin']);
@@ -111,7 +112,10 @@ function queueStats(filePath) {
 async function runParallelResearch(base, opts, handlers) {
   const file = opts.attenteFile || DEFAULT_QUEUE_FILE;
   const entries = loadQueue(file);
-  const queue = entries.filter(author => author.state === 'attente');
+  const backlog = entries.filter(author => author.state === 'attente' && (!opts.workTriedVersion || author.workTried !== opts.workTriedVersion));
+  const backlogLimit = Math.max(1, parseInt(opts.researchQueueLimit, 10) || 20);
+  let backlogProcessed = 0;
+  const priorityQueue = [];
   const knownKeys = new Set(entries.map(keyOf).filter(Boolean));
   const knownNames = new Set(entries.map(nameKeyOf).filter(Boolean));
   const waiters = new Set();
@@ -155,7 +159,7 @@ async function runParallelResearch(base, opts, handlers) {
     if ((key && knownKeys.has(key)) || (dedupeName && name && knownNames.has(name))) return false;
     const item = Object.assign({}, author, { state: 'attente', addedAt: author.addedAt || new Date().toISOString() });
     entries.push(item);
-    queue.push(item);
+    priorityQueue.push(item);
     if (key) knownKeys.add(key);
     if (name) knownNames.add(name);
     save();
@@ -198,18 +202,21 @@ async function runParallelResearch(base, opts, handlers) {
   const worker = async () => {
     while (true) {
       if (aborted()) return;
-      if (queue.length) {
-        const item = queue.shift();
+      let item = priorityQueue.shift();
+      if (!item && backlogProcessed < backlogLimit && backlog.length) {
+        item = backlog.shift();
+        backlogProcessed++;
+      }
+      if (item) {
         active++;
         await process(item);
         continue;
       }
-      if (done && active === 0) return;
+      if (done && active === 0 && !priorityQueue.length) return;
       await new Promise(resolve => waiters.add(resolve));
     }
   };
 
-  const workers = Array.from({ length: Math.max(1, Math.min(4, opts.workers || 3)) }, () => worker());
   let discovery = Promise.resolve();
   if (handlers.discover) {
     discovery = Promise.resolve()
@@ -219,6 +226,8 @@ async function runParallelResearch(base, opts, handlers) {
     done = true;
     changed();
   }
+  await Promise.resolve();
+  const workers = Array.from({ length: Math.max(1, Math.min(4, opts.workers || 3)) }, () => worker());
   try {
     await Promise.all([discovery].concat(workers));
   } finally {
@@ -288,6 +297,8 @@ function integrateCertified(base, filePath, markIntegrated, removals, suppliedEn
       merged.workCert = Object.assign({}, candidate.workCert || {}, protectedCert);
       const protectedTrace = Object.fromEntries(Object.entries(existing.workCertTrace || {}).filter(([key]) => protectedCert[key]));
       merged.workCertTrace = Object.assign({}, existing.workCertTrace || {}, candidate.workCertTrace || {}, protectedTrace);
+      const protectedYears = Object.fromEntries(Object.entries(existing.workYears || {}).filter(([title]) => protectedCert[periodWorkKey(title)]));
+      merged.workYears = Object.assign({}, existing.workYears || {}, candidate.workYears || {}, protectedYears);
       if (existing.addedBy === 'admin' || /^u\d+/.test(String(existing.addedBy || ''))) merged.authorCert = existing.authorCert || candidate.authorCert;
       Object.assign(existing, merged);
     } else {
