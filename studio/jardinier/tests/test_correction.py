@@ -349,6 +349,13 @@ class CorrectionTests(unittest.TestCase):
             self.assertEqual(result["validation"]["tests"], [])
         asyncio.run(scenario())
 
+    def test_routage_http_ignore_une_autre_issue(self):
+        async def scenario():
+            event = {"body": {"issue": {"number": 110}, "comment": {"id": 85}}}
+            result = await correction.JardinierCorrectionPR().run(event)
+            self.assertIn("ignored", result)
+        asyncio.run(scenario())
+
 
 if __name__ == "__main__":
     unittest.main()
