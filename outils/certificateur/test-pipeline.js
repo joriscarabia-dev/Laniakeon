@@ -685,6 +685,8 @@ async function main() {
     const offline = async () => { throw new Error('hors ligne'); };
     const fallback = await loadRunBase({ recherche: true, localBase, downloadBase: offline });
     assert.strictEqual(fallback.authors[0].fullName, 'Base locale');
+    const emptyRemote = await loadRunBase({ recherche: true, localBase, downloadBase: async () => ({ authors: [], baseVersion: 99 }) });
+    assert.strictEqual(emptyRemote.authors[0].fullName, 'Base locale', 'une base distante vide ne doit pas effacer la copie locale');
     await assert.rejects(loadRunBase({ localBase, downloadBase: offline }), /hors ligne/);
   } finally {
     fs.rmSync(fallbackDir, { recursive: true, force: true });

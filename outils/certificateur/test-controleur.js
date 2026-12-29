@@ -59,5 +59,11 @@ const interfaceSource = fs.readFileSync(__dirname + '/interface.js', 'utf8');
 assert.ok(interfaceSource.includes('startAutomaticAgent();'));
 assert.ok(interfaceSource.includes('opts.autoIntegrate = true'));
 assert.ok(!interfaceSource.includes('updateBase'));
+assert.ok(page.includes('id="research-log"'));
+assert.ok(page.includes('id="agent-log"'));
+assert.ok(!page.includes('id="log"'));
+assert.ok(page.includes("if (fresh) u.searchParams.set('fresh', '1')"));
+assert.ok(interfaceSource.includes('LANIAKEON_LOG_PROTOCOL'));
+assert.ok(interfaceSource.includes('createLogStreamDecoder'));
 
 console.log('Tests du contrôleur et de l’interface : OK');

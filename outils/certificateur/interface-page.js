@@ -32,6 +32,10 @@ module.exports = `<!doctype html>
   .bar i { display:block; height:100%; background:var(--acc); width:0%; transition:width .5s; }
   .pct { font-size:13px; color:var(--mut); margin-top:4px; }
   pre { background:#26241f; color:#e8e2d4; padding:14px; border-radius:8px; height:320px; overflow:auto; font:13px/1.45 Consolas, monospace; white-space:pre-wrap; }
+  .logs-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .logs-grid h3 { font-size:14px; margin:0 0 8px; color:var(--mut); }
+  .logs-grid pre { height:360px; min-width:0; }
+  @media (max-width:760px) { .logs-grid { grid-template-columns:1fr; } }
   .badge { display:inline-block; padding:2px 10px; border-radius:99px; font-size:13px; color:var(--ink); }
   .aut-card { display:flex; gap:12px; padding:10px 12px; margin:6px 0; border:1px solid #eee7d8; border-radius:10px; background:#fff; cursor:pointer; align-items:center; }
   .aut-card:hover { background:#faf7f0; box-shadow:0 1px 4px rgba(60,50,20,.08); }
@@ -89,13 +93,16 @@ module.exports = `<!doctype html>
         <div class="stat"><b id="e-auteurs">—</b><span>auteurs dans la base</span></div>
         <div class="stat"><b id="e-oeuvres">—</b><span>œuvres poétiques certifiées</span></div>
       </div>
-      <p class="muted" style="margin-bottom:0">Compteurs actualisés toutes les 30 secondes à partir de la base locale.</p>
+      <p class="muted" style="margin-bottom:0">Compteurs et liste actualisés toutes les 30 secondes depuis la base publiée ; le bouton Rafraîchir force la lecture immédiate.</p>
     </div>
 
     <div class="card">
-      <h2 style="display:flex;align-items:center;justify-content:space-between;gap:10px">Journal <button class="secondary" id="logcopy" style="flex:0 0 auto">📋 Copier</button></h2>
-      <pre id="log"></pre>
-      <p class="muted" style="margin-bottom:0">Le second contrôle et chaque décision sont consignés avec leur source.</p>
+      <h2 style="display:flex;align-items:center;justify-content:space-between;gap:10px">Journaux des deux agents <button class="secondary" id="logcopy" style="flex:0 0 auto">📋 Copier les deux</button></h2>
+      <div class="logs-grid">
+        <section><h3>Chercheur</h3><pre id="research-log"></pre></section>
+        <section><h3>Certificateur / enrichissement</h3><pre id="agent-log"></pre></section>
+      </div>
+      <p class="muted" style="margin-bottom:0">Les décisions et leurs sources restent consignées dans le journal de l’agent concerné.</p>
     </div>
   </div>
 
@@ -250,15 +257,16 @@ function showListeCachee() {
   bindCards();
   return true;
 }
-async function doBase(off) {
+async function doBase(off, fresh) {
   bOffset = off || 0;
   ficheId = null;
-  if (!$('bres').innerHTML) $('bres').innerHTML = '<p class="muted">Lecture de la base locale…</p>';
+  if (!$('bres').innerHTML) $('bres').innerHTML = '<p class="muted">Lecture de la base…</p>';
   try {
     const u = new URL('/api/search', location);
     u.searchParams.set('q', $('bq').value);
     u.searchParams.set('statut', $('bstatut').value);
     u.searchParams.set('all', '1');
+    if (fresh) u.searchParams.set('fresh', '1');
     const d = await (await fetch(u)).json();
     if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
     const sig = d.total + '|' + d.page.map(a => a.id + ':' + a.statut + ':' + a.certifiees).join(',');
@@ -329,7 +337,7 @@ async function invalidateAuthor() {
     alert(d.published ? 'Invalidation enregistrée et publiée.' : 'Invalidation enregistrée localement. Ajoutez un jeton pour la publier.');
     doBase.lastSig = null;
     doBase.lastHtml = null;
-    doBase(0);
+    doBase(0, true);
     doInvalidations();
   } catch (e) { alert('Invalidation impossible : ' + e.message); }
 }
@@ -346,11 +354,11 @@ async function doInvalidations() {
       '<div class="muted" style="margin-top:6px">Correction : ' + escHtml(x.correction || '') + ' · Catégorie : ' + escHtml(x.categorie || 'autre') + '</div></div>').join('');
   } catch (e) { $('invalidres').innerHTML = '<p style="color:#a33">Analyse impossible : ' + escHtml(e.message) + '</p>'; }
 }
-$('bbtn').addEventListener('click', () => { doBase.lastSig = null; doBase(0); });
-$('brefresh').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset); });
-$('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0); });
+$('bbtn').addEventListener('click', () => { doBase.lastSig = null; doBase(0, true); });
+$('brefresh').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset, true); });
+$('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0, true); });
 $('binvalidations').addEventListener('click', doInvalidations);
-setInterval(() => { if (baseTabActive && !ficheId) doBase(bOffset); }, 30000);
+setInterval(() => { if (baseTabActive && !ficheId) doBase(bOffset, true); }, 30000);
 async function refreshEtat() {
   try {
     const d = await (await fetch('/api/etat')).json();
@@ -392,13 +400,15 @@ function render(s) {
   $('s-cert').textContent = s.certified || '—';
   $('s-rem').textContent = s.removed || '—';
   $('s-unc').textContent = s.unverified || '—';
-  $('log').textContent = s.log.join(NEWLINE);
-  $('log').scrollTop = $('log').scrollHeight;
+  $('research-log').textContent = (s.researchLog || []).join(NEWLINE);
+  $('agent-log').textContent = (s.agentLog || []).join(NEWLINE);
+  $('research-log').scrollTop = $('research-log').scrollHeight;
+  $('agent-log').scrollTop = $('agent-log').scrollHeight;
 }
 $('logcopy').addEventListener('click', () => {
   const b = $('logcopy');
   const done = () => { b.textContent = '✅ Copié'; setTimeout(() => { b.textContent = '📋 Copier'; }, 1500); };
-  const txt = $('log').textContent;
+  const txt = '--- CHERCHEUR ---' + NEWLINE + $('research-log').textContent + NEWLINE + '--- CERTIFICATEUR / ENRICHISSEMENT ---' + NEWLINE + $('agent-log').textContent;
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done, () => { fallbackCopy(txt); done(); });
   else { fallbackCopy(txt); done(); }
 });

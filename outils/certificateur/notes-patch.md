@@ -1,3 +1,10 @@
+## V87 — 2026-12-29 00:50 UTC
+- Sépare les journaux en deux panneaux : **Chercheur** à gauche et **Certificateur / enrichissement** à droite, avec un canal de log interne propre à chaque agent.
+- Le bouton **Rafraîchir** et les actualisations automatiques lisent désormais la base publiée distante quand le jeton est disponible, avec repli local si GitHub est lent.
+- Une base distante vide ou moins complète ne remplace plus une copie locale plus riche : les auteurs locaux sont conservés pour éviter une perte de données.
+- Les arrêts avec `code null` indiquent maintenant un arrêt demandé ou le signal reçu au lieu d’un code opaque.
+- Ajoute les tests du protocole de journal, des flux partiels et de la conservation d’une base locale face à une base distante vide.
+
 ## V86 — 2026-12-28 22:52 UTC
 - Le second agent démarre avec l’interface en boucle de passes espacées de 60 secondes et suit la priorité demandée : invalidations/intégration des auteurs, nationalités/photos/biographies, puis certification ou invalidation rapide des œuvres avec BnF `841`/`841.91`.
 - **Mettre à jour** est supprimé : **Rechercher** intègre et publie automatiquement les candidats certifiés par lots pendant que la découverte continue ; l’arrêt force une dernière passe.

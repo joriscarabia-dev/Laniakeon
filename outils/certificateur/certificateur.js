@@ -18,6 +18,8 @@ const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VER
 const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
 const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats } = require('./pipeline');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
+const { runWithLogChannel, installLogProtocol } = require('./log-channel');
+installLogProtocol();
 
 /* ================= Règles de classification (portées de l'APK, identiques) ================= */
 
@@ -2198,6 +2200,13 @@ async function loadRunBase(opts) {
   try {
     const base = await download(opts.repo);
     if (!base || !Array.isArray(base.authors)) throw new Error('base.json invalide : tableau authors absent');
+    const localCount = local ? (local.authors || []).length : 0;
+    const remoteCount = base.authors.length;
+    const keepLocal = localCount > 0 && (!remoteCount || (localCount > remoteCount && (local.baseVersion || 0) >= (base.baseVersion || 0)));
+    if (keepLocal) {
+      process.stderr.write('Base distante vide ou moins complète (' + remoteCount + ' auteur(s)) — conservation de la base locale (' + localCount + ' auteur(s)) pour éviter une perte de données.\n');
+      return local;
+    }
     process.stderr.write('Base partagée chargée : ' + base.authors.length + ' auteur(s).\n');
     return base;
   } catch (error) {
@@ -2340,7 +2349,7 @@ async function certifyAgentAuthors(authors, opts) {
   return stats;
 }
 
-async function runAgentCycle(opts, base, removals, context) {
+async function runAgentCycleImpl(opts, base, removals, context) {
   const options = opts || {};
   const ctx = context || {};
   const journal = Object.assign({}, removals || {}, normalizeRemovalsData(removals));
@@ -2467,6 +2476,10 @@ async function runAgentCycle(opts, base, removals, context) {
   return stats;
 }
 
+async function runAgentCycle(opts, base, removals, context) {
+  return runWithLogChannel('agent', () => runAgentCycleImpl(opts, base, removals, context));
+}
+
 async function runSecondAgent(opts) {
   if (opts.push && !opts.dryRun && !opts.token) throw new Error('--push nécessite un jeton : --token ghp_… ou variable d\'environnement GH_TOKEN.');
   let lastStats = null;
@@ -2476,7 +2489,7 @@ async function runSecondAgent(opts) {
     const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : await ghDownloadRemovals(opts.repo));
     const stats = await runAgentCycle(opts, base, removals, {});
     lastStats = stats;
-    console.log('Second agent : ' + stats.invalidated + ' invalidation(s) manuelle(s), ' + stats.pruned + ' auteur(s) écarté(s), ' + stats.integrated + ' auteur(s) intégré(s), ' + stats.enriched + ' enrichment(s), ' + stats.certified + ' œuvre(s) certifiée(s), ' + stats.removed + ' œuvre(s) retirée(s).');
+    runWithLogChannel('agent', () => console.log('Second agent : ' + stats.invalidated + ' invalidation(s) manuelle(s), ' + stats.pruned + ' auteur(s) écarté(s), ' + stats.integrated + ' auteur(s) intégré(s), ' + stats.enriched + ' enrichment(s), ' + stats.certified + ' œuvre(s) certifiée(s), ' + stats.removed + ' œuvre(s) retirée(s).'));
     if (!opts.agentContinuous || (opts.signal && opts.signal.aborted)) break;
     await decPause(opts, opts.agentInterval == null ? 60000 : opts.agentInterval);
   } while (!opts.signal || !opts.signal.aborted);
@@ -2496,13 +2509,13 @@ async function runRecherche(opts) {
   const certifiedEntries = new Set();
   let certifiedTotal = autoIntegrate ? initialQueue.certifiesAttente : 0;
   if (autoIntegrate) {
-    process.stderr.write('Second agent : intégration, enrichissement puis certification…\n');
+    runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration, enrichissement puis certification…\n'));
     try {
       const initialStats = await runAgentCycle(opts, base, removals, {});
       initialProcessed = new Set(initialStats.processed || []);
     } catch (error) {
       controllerFailure = error;
-      process.stderr.write('Second agent : première passe interrompue (' + error.message + ') — la recherche continue avec la file conservée.\n');
+      runWithLogChannel('agent', () => process.stderr.write('Second agent : première passe interrompue (' + error.message + ') — la recherche continue avec la file conservée.\n'));
     }
   }
   const controllerQueue = [];
@@ -2526,10 +2539,10 @@ async function runRecherche(opts) {
         entries: batch.map(item => item.entry),
         persist: () => persistBatch(batch)
       });
-      if (stats.published || stats.written) process.stderr.write('Second agent : ' + stats.integrated + ' auteur(s) intégré(s), base ' + (stats.published ? 'publiée' : 'écrite localement') + '.\n');
+      if (stats.published || stats.written) runWithLogChannel('agent', () => process.stderr.write('Second agent : ' + stats.integrated + ' auteur(s) intégré(s), base ' + (stats.published ? 'publiée' : 'écrite localement') + '.\n'));
     } catch (error) {
       controllerFailure = controllerFailure || error;
-      process.stderr.write('Second agent : intégration différée (' + error.message + ') — les candidats restent certifiés dans la file.\n');
+      runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration différée (' + error.message + ') — les candidats restent certifiés dans la file.\n'));
     } finally {
       controllerRunning = false;
       persistBatch(batch);
@@ -2564,8 +2577,8 @@ async function runRecherche(opts) {
   try {
     result = await runParallelResearch(base, researchOpts, {
       initial: (base.authors || []).filter(author => (autoIntegrate ? agentNeedsCertification(author) : needsCertification(author)) && !initialProcessed.has(author)),
-      discover: opts.decouvrir === false ? null : (baseToSearch, options) => (opts.discoverAuthors || decouvrirAuteurs)(baseToSearch, options),
-      certify: async (author, progress) => {
+      discover: opts.decouvrir === false ? null : (baseToSearch, options) => runWithLogChannel('research', () => (opts.discoverAuthors || decouvrirAuteurs)(baseToSearch, options)),
+      certify: (author, progress) => runWithLogChannel('research', async () => {
         const localOpts = Object.assign({}, opts, {
           quickOnly: true,
           onQuickDecision: (current, decision) => {
@@ -2580,7 +2593,7 @@ async function runRecherche(opts) {
         stampAuthorCert(author, decision);
         if (decision.status === 'certifie') process.stderr.write('  ✅ ' + authorName(author) + ' : ' + Object.keys(certification.cert || {}).length + ' œuvre(s) certifiée(s) — candidat certifié\n');
         return author;
-      },
+      }),
       onCertified: autoIntegrate ? scheduleController : undefined
     });
   } catch (error) {

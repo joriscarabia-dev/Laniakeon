@@ -16,6 +16,7 @@ const { URL } = require('url');
 const { sendReport, ghReq, REPO } = require('./journal');
 const { analyzeInvalidation, authorName } = require('./controleur');
 const { queueStats, DEFAULT_QUEUE_FILE } = require('./pipeline');
+const { createLogStreamDecoder } = require('./log-channel');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -39,6 +40,7 @@ function ghToken() { return runToken || process.env.GH_TOKEN || ''; }
 function childEnv() {
   const e = Object.assign({}, process.env);
   if (runToken) e.GH_TOKEN = runToken;
+  e.LANIAKEON_LOG_PROTOCOL = '1';
   return e;
 }
 
@@ -114,21 +116,43 @@ async function putRemoteJson(filePath, value, message) {
   if (result.status !== 200 && result.status !== 201) throw new Error('publication de ' + filePath + ' : HTTP ' + result.status);
   return true;
 }
-async function loadBase() {
+async function fetchRemoteBase() {
+  const headers = { Accept: 'application/vnd.github.raw' };
+  if (ghToken()) headers.Authorization = 'Bearer ' + ghToken();
+  const res = await fetch('https://api.github.com/repos/' + REPO + '/contents/poesie-xxe/data/base.json?ref=main', { headers });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return JSON.parse(await res.text());
+}
+
+async function readLocalBase() {
   if (!ghToken()) {
     try { return JSON.parse(fs.readFileSync(AGENT_LOCAL_BASE, 'utf8')); }
     catch (e) { if (e.code !== 'ENOENT') throw new Error('lecture de la copie locale du second agent : ' + e.message); }
   }
-  try {
-    return JSON.parse(fs.readFileSync(LOCAL_BASE, 'utf8'));
-  } catch (e) {
-    if (e.code !== 'ENOENT') throw new Error('lecture de la base locale : ' + e.message);
-    const headers = { Accept: 'application/vnd.github.raw' };
-    if (ghToken()) headers.Authorization = 'Bearer ' + ghToken();
-    const res = await fetch('https://api.github.com/repos/joriscarabia-dev/Laniakeon/contents/poesie-xxe/data/base.json?ref=main', { headers });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return JSON.parse(await res.text());
+  try { return JSON.parse(fs.readFileSync(LOCAL_BASE, 'utf8')); }
+  catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw new Error('lecture de la base locale : ' + e.message);
   }
+}
+
+async function loadBase(fresh) {
+  const local = await readLocalBase();
+  if (fresh && ghToken()) {
+    try {
+      const remote = await fetchRemoteBase();
+      const localCount = local ? (local.authors || []).length : 0;
+      const remoteCount = (remote.authors || []).length;
+      const keepLocal = localCount > 0 && (!remoteCount || (localCount > remoteCount && (local.baseVersion || 0) >= (remote.baseVersion || 0)));
+      if (keepLocal) return local;
+      return remote;
+    } catch (error) {
+      if (local) return local;
+      throw error;
+    }
+  }
+  if (local) return local;
+  return fetchRemoteBase();
 }
 
 function normTxt(s) {
@@ -222,6 +246,8 @@ const state = {
   noSource: null,
   exitCode: null,
   log: [],
+  researchLog: [],
+  agentLog: [],
   token: Boolean(process.env.GH_TOKEN),
 };
 
@@ -296,10 +322,14 @@ function esc(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function pushLog(line) {
-  if (!line.trim()) return;
+function pushLog(line, channel) {
+  if (!line || !String(line).trim()) return;
+  const target = channel === 'agent' || channel === 'research' ? channel : (state.job === 'integration' ? 'agent' : 'research');
   state.log.push(line);
+  const targetLog = target === 'agent' ? state.agentLog : state.researchLog;
+  targetLog.push(line);
   if (state.log.length > 20000) state.log.splice(0, state.log.length - 20000);
+  if (targetLog.length > 20000) targetLog.splice(0, targetLog.length - 20000);
   const m = line.match(/(\d+)\s*\/\s*(\d+)\s+auteurs/);
   if (m) { state.done = +m[1]; state.total = +m[2]; }
   const p = line.match(/^\[(\d+)\/(\d+)\]/);
@@ -328,6 +358,8 @@ function pushLog(line) {
 function publicState() {
   return Object.assign({}, state, {
     log: state.log.slice(-400),
+    researchLog: state.researchLog.slice(-400),
+    agentLog: state.agentLog.slice(-400),
     progress: state.total ? Math.round((state.done / state.total) * 100) : 0,
     token: Boolean(ghToken()),
     tokenSource: runToken ? 'fichier' : (process.env.GH_TOKEN ? 'env' : '')
@@ -514,7 +546,7 @@ function startJob(opts) {
   Object.assign(state, {
     running: true, done: 0, total: 0, certified: 0, removed: 0, unverified: 0,
     authors: null, suspects: null, ecartes: null, requalif: null, noSource: null, exitCode: null,
-    log: [], job: opts.reprise ? 'reprise' : opts.recherche ? 'recherche' : opts.integrerAttente ? 'integration' : 'passage'
+    log: [], researchLog: [], agentLog: [], job: opts.reprise ? 'reprise' : opts.recherche ? 'recherche' : opts.integrerAttente ? 'integration' : 'passage'
   });
   manualStop = false;
   const optBits = [];
@@ -536,19 +568,16 @@ function startJob(opts) {
   gitUpdate((err) => {
     if (err) return;
     child = spawn(process.execPath, args, { cwd: DIR, env: childEnv(), windowsHide: true });
-    let buf = '';
-    const onData = (d) => {
-      buf += d.toString('utf8');
-      const parts = buf.split(/\r\n|\n|\r/);
-      buf = parts.pop();
-      for (const line of parts) pushLog(line);
+    const logDecoder = createLogStreamDecoder(() => state.job === 'integration' ? 'agent' : 'research');
+    const onData = stream => d => {
+      for (const entry of logDecoder.push(stream, d.toString('utf8'))) pushLog(entry.line, entry.channel);
     };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
+    child.stdout.on('data', onData('stdout'));
+    child.stderr.on('data', onData('stderr'));
     child.on('exit', (code, signal) => {
       const nextIntegration = queuedJob;
       queuedJob = null;
-      if (buf.trim()) pushLog(buf);
+      for (const entry of logDecoder.flush()) pushLog(entry.line, entry.channel);
       const successMessage = state.job === 'reprise'
         ? '\u2705  REPRISE TERMIN\u00c9E \u2014 les r\u00e9int\u00e9gr\u00e9s sont publi\u00e9s.'
         : state.job === 'recherche'
@@ -560,7 +589,8 @@ function startJob(opts) {
           : state.job === 'integration'
             ? '\u2705  SECOND AGENT TERMIN\u00c9 — invalidations, intégration, enrichissement et certification traités.'
             : '\u2705  PASSAGE TERMIN\u00c9 \u2014 la base est \u00e0 jour.';
-      pushLog(code === 0 ? successMessage : '\u26a0  Traitement arr\u00eat\u00e9 (code ' + code + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
+      const stopReason = manualStop || nextIntegration ? 'arrêt demandé' : (signal ? 'signal ' + signal : 'code ' + code);
+      pushLog(code === 0 ? successMessage : '\u26a0  Traitement arr\u00eat\u00e9 (' + stopReason + ') \u2014 les d\u00e9cisions d\u00e9j\u00e0 faites sont conserv\u00e9es ; relancez pour continuer.');
       state.running = false;
       state.exitCode = code;
       child = null;
@@ -706,7 +736,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
   } else if (u.pathname === '/api/search') {
-    loadBase().then((base) => {
+    loadBase(u.searchParams.get('fresh') === '1').then((base) => {
       let payload;
       try { payload = JSON.stringify(searchBase(base, u.searchParams)); }
       catch (se) { console.error('Erreur searchBase:', se.stack || se.message); payload = JSON.stringify({ error: 'Erreur interne : ' + se.message }); }
@@ -717,7 +747,7 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));
     });
   } else if (u.pathname === '/api/author') {
-    loadBase().then((base) => {
+    loadBase(true).then((base) => {
       const id = u.searchParams.get('id') || '';
       const a = (base.authors || []).find(x => x.id === id);
       if (!a) {
@@ -773,7 +803,7 @@ const server = http.createServer((req, res) => {
           res.end(JSON.stringify({ error: 'Le motif, l’erreur commise et la correction sont obligatoires.' }));
           return;
         }
-        const base = await loadBase();
+        const base = await loadBase(true);
         const index = (base.authors || []).findIndex(x => x.id === id);
         if (index < 0) {
           res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -822,7 +852,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(t);
   } else if (u.pathname === '/api/etat') {
-    loadBase().then((base) => {
+    loadBase(true).then((base) => {
       const authors = base.authors || [];
       const attente = queueStats();
       let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0, oeuvresPoetiques = 0;
