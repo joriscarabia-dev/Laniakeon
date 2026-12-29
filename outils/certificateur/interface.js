@@ -390,6 +390,8 @@ function pushLog(line, channel) {
 
 function publicState() {
   return Object.assign({}, state, {
+    queued: Boolean(queuedJob),
+    queuedJob: queuedJob ? (queuedJob.recherche ? 'recherche' : 'integration') : null,
     log: state.log.slice(-400),
     researchLog: state.researchLog.slice(-400),
     agentLog: state.agentLog.slice(-400),
@@ -532,6 +534,7 @@ function startJob(opts) {
   if (opts.agent && opts.integrerAttente && !opts.push && !opts.out) opts.out = AGENT_LOCAL_BASE;
   if (state.running) {
     if (!opts.integrerAttente && !opts.recherche) return { error: 'Un traitement est déjà en cours.' };
+    if (opts.recherche && queuedJob && queuedJob.recherche) return { ok: true, queued: true };
     if (opts.recherche && state.job === 'integration') automaticAgentPaused = true;
     queuedJob = opts;
     manualStop = true;

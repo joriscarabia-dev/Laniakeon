@@ -139,6 +139,7 @@
     font-family: sans-serif; letter-spacing: .4px; margin-top: 5px; margin-right: 4px;
   }
   .tag.gold { background: rgba(212,169,78,.18); color: var(--accent); }
+  .tag.flag { font-family: 'Noto Color Emoji','Apple Color Emoji','Segoe UI Emoji',sans-serif; }
   .tag.purple { background: rgba(143,123,216,.18); color: var(--accent2); }
   .tag.cert { background: rgba(87,199,133,.14); color: var(--ok,#57c785); font-weight: 700; }
   .wk-cert { color: var(--ok,#57c785); font-size: 11.5px; font-weight: 700; margin-left: 6px; white-space: nowrap; }
@@ -538,7 +539,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v87';
+const APP_VERSION = 'v88';
 window.__ADMIN_CFG__=null;
 const BUILD_DATE = '29/12/2026';
 try {
@@ -1295,7 +1296,7 @@ function renderLibrary() {
         '<div class="meta">' +
           '<div class="name">' + esc(displayName(a)) + '</div>' +
           '<div class="dates">' + esc(datesLabel(a)) + '</div>' +
-          ((nat && nat.length) ? nat.map(n => '<span class="tag gold" title="Nationalit\u00e9 : ' + esc(n.name) + '">' + n.flag + ' ' + esc(n.name) + '</span>').join('') : '') +
+          ((nat && nat.length) ? nat.map(n => '<span class="tag gold flag" title="Nationalit\u00e9 : ' + esc(n.name) + '">' + n.flag + '</span>').join('') : '') +
           (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
           (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
           (authorCertified(a) ? '<span class="tag cert" title="Certifié par le certificateur — ' + esc((a.authorCert || {}).src || '') + '">\u2713 Certifié</span>' : '') +
@@ -3515,7 +3516,7 @@ function renderDetail(id) {
       : '') +
     '<div class="dates">' + esc(datesLabel(a)) +
       (a.description ? ' — ' + esc(a.description) : '') + '</div>' +
-    (nat && nat.length ? '<div>' + nat.map(n => '<span class="tag gold" title="Nationalité : ' + esc(n.name) + '">' + n.flag + ' ' + esc(n.name) + '</span>').join('') + '</div>' : '') +
+    (nat && nat.length ? '<div>' + nat.map(n => '<span class="tag gold flag" title="Nationalité : ' + esc(n.name) + '">' + n.flag + '</span>').join('') + '</div>' : '') +
     (a.imageUrl ? '<img class="detail-photo show" src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : '') +
     '<div class="btn-col">' +
       '<button class="btn" id="btn-enrich"><span class="ic">☰</span> Rechercher bio & œuvres (Wikipédia + notices)</button>' +

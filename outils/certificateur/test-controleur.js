@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('assert');
 const fs = require('fs');
+const vm = require('vm');
 const {
   integrationDecision, quickAuthorDecision, secondWork, secondControl, secondAuthor, analyzeInvalidation, normKey
 } = require('./controleur');
@@ -49,7 +50,7 @@ assert.ok(!page.includes('id="updateBase"'));
 assert.ok(!page.includes('Mettre à jour arrête la recherche en cours'));
 assert.ok(page.includes('second agent démarre avec le logiciel'));
 assert.ok(page.includes('autoIntegrate: true'));
-assert.ok(page.includes("$('go').disabled = s.running && s.job === 'recherche'"));
+assert.ok(page.includes("$('go').disabled = (s.running && s.job === 'recherche') || s.queued"));
 assert.ok(page.includes('id="e-auteurs"'));
 assert.ok(page.includes('id="e-oeuvres"'));
 assert.ok(page.includes('id="ollamaUrl"'));
@@ -75,5 +76,18 @@ assert.ok(!page.includes('id="log"'));
 assert.ok(page.includes("if (fresh) u.searchParams.set('fresh', '1')"));
 assert.ok(interfaceSource.includes('LANIAKEON_LOG_PROTOCOL'));
 assert.ok(interfaceSource.includes('createLogStreamDecoder'));
+
+const flagDeclaration = page.match(/const FLAG =[^\n]+/)[0];
+const countryDeclaration = page.match(/const countryHtml =[\s\S]*?\n};/)[0];
+const flagContext = { escHtml: value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') };
+vm.createContext(flagContext);
+vm.runInContext(flagDeclaration + '\n' + countryDeclaration + '\nthis.flagHtml = countryHtml({ code: "fr", name: "France" });', flagContext);
+assert.strictEqual(flagContext.flagHtml.replace(/<[^>]*>/g, ''), '🇫🇷');
+const apk = fs.readFileSync(__dirname + '/../../poesie-xxe/index.html', 'utf8');
+assert.ok(!apk.includes("n.flag + ' ' + esc(n.name)"));
+assert.ok(apk.includes("const APP_VERSION = 'v88';"));
+assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v88"));
+assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v88"}');
+assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v88.json'));
 
 console.log('Tests du contrôleur et de l’interface : OK');

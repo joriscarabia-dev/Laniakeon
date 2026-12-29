@@ -137,6 +137,7 @@ assert.ok(!apk.includes('qids.slice(0, 3)'));
 assert.ok(apk.includes('WORK_PERIOD_LABEL'));
 assert.ok(apk.includes('authorCenturiesOf'));
 assert.ok(apk.includes('authorHasCenturyOf'));
-assert.ok(apk.includes("n.flag + ' ' + esc(n.name)"));
+assert.ok(!apk.includes("n.flag + ' ' + esc(n.name)"));
+assert.ok(apk.includes('tag gold flag'));
 
 console.log('Tests des périodes et des nationalités : OK');
