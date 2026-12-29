@@ -133,6 +133,7 @@ async def run_checks(pr_number: int) -> dict:
         "title": pr.get("title", ""),
         "draft": pr.get("draft", False),
         "head": pr.get("head", {}).get("ref", ""),
+        "head_sha": pr.get("head", {}).get("sha", ""),
         "ok": not findings,
         "findings": findings,
         "files": touched_names,
@@ -154,6 +155,74 @@ def review_body(checks: dict) -> str:
     lines.append("")
     lines.append("_Vérifications : secrets/jetons dans le diff, fichiers parasites, cohérence des versions APP_VERSION/CACHE, conflits avec main._")
     return "\n".join(lines)
+
+
+def alerte_marker(checks: dict) -> str:
+    return f"[gardien:pr:{checks['pr']}:{checks.get('head_sha') or 'sans-sha'}]"
+
+
+def alerte_body(checks: dict) -> str:
+    lines = [
+        f"🤖 **Gardien Laniakeon — correction demandée pour la PR #{checks['pr']}**",
+        alerte_marker(checks),
+        "",
+        f"- PR : [#{checks['pr']}](https://github.com/{REPO}/pull/{checks['pr']})",
+        f"- Branche : `{checks.get('head', '')}`",
+        f"- Commit : `{checks.get('head_sha', '')}`",
+        "- Problèmes détectés :",
+    ]
+    lines.extend(f"  - {finding}" for finding in checks["findings"])
+    lines.extend([
+        "",
+        "Corrigez la branche de cette PR et poussez le correctif ; le Gardien la revalidera automatiquement.",
+    ])
+    return "\n".join(lines)
+
+
+async def trouver_ou_creer_journal(client, token: str) -> dict:
+    issues = await gh_json(client, token, f"/repos/{REPO}/issues?state=open&per_page=100")
+    for issue in issues:
+        if JOURNAL_TITLE in (issue.get("title") or "") and "pull_request" not in issue:
+            return issue
+    created = await client.post(
+        f"{API}/repos/{REPO}/issues",
+        headers=gh_headers(token),
+        json={"title": "📒 " + JOURNAL_TITLE, "body": "Journal publié automatiquement par le Gardien Laniakeon."},
+    )
+    created.raise_for_status()
+    return created.json()
+
+
+async def commentaire_existant(client, token: str, issue_number: int, marker: str) -> bool:
+    for page in range(1, 11):
+        comments = await gh_json(
+            client, token, f"/repos/{REPO}/issues/{issue_number}/comments?per_page=100&page={page}"
+        )
+        if any(marker in (comment.get("body") or "") for comment in comments):
+            return True
+        if len(comments) < 100:
+            return False
+    return False
+
+
+async def publier_alerte_pr(checks: dict) -> dict:
+    if checks.get("ok") or checks.get("draft"):
+        return {"sent": False, "reason": "aucune_alerte_requise"}
+    import httpx
+
+    token = gh_token()
+    marker = alerte_marker(checks)
+    async with httpx.AsyncClient(timeout=60) as client:
+        target = await trouver_ou_creer_journal(client, token)
+        if await commentaire_existant(client, token, target["number"], marker):
+            return {"sent": False, "issue": target["number"], "reason": "alerte_deja_publiee"}
+        res = await client.post(
+            f"{API}/repos/{REPO}/issues/{target['number']}/comments",
+            headers=gh_headers(token),
+            json={"body": alerte_body(checks)},
+        )
+        res.raise_for_status()
+    return {"sent": True, "issue": target["number"], "marker": marker}
 
 
 @workflows.activity(start_to_close_timeout=timedelta(minutes=6), retry_policy_max_attempts=3)
@@ -184,6 +253,9 @@ async def valider_pr_impl(pr_number: int) -> dict:
                 merge_res.raise_for_status()
     checks["review"] = event
     checks["merge"] = merge_status
+    checks["alert"] = None
+    if not checks["ok"] and not checks["draft"]:
+        checks["alert"] = await publier_alerte_pr(checks)
     return checks
 
 
@@ -243,20 +315,7 @@ async def publier_journal_impl() -> dict:
     journal = await build_journal()
     token = gh_token()
     async with httpx.AsyncClient(timeout=60) as client:
-        issues = await gh_json(client, token, f"/repos/{REPO}/issues?state=open&per_page=100")
-        target = None
-        for issue in issues:
-            if JOURNAL_TITLE in (issue.get("title") or "") and "pull_request" not in issue:
-                target = issue
-                break
-        if not target:
-            created = await client.post(
-                f"{API}/repos/{REPO}/issues",
-                headers=gh_headers(token),
-                json={"title": "📒 " + JOURNAL_TITLE, "body": "Journal publié automatiquement par le Gardien Laniakeon."},
-            )
-            created.raise_for_status()
-            target = created.json()
+        target = await trouver_ou_creer_journal(client, token)
         res = await client.post(
             f"{API}/repos/{REPO}/issues/{target['number']}/comments",
             headers=gh_headers(token),
@@ -275,7 +334,7 @@ class GardienLaniakeon:
                 if body.pull_request.draft:
                     return {"ignored": "PR en brouillon — le Gardien validera au passage en prête."}
                 result = await valider_pr_impl(body.number)
-                return {"event": "pull_request", **{k: result.get(k) for k in ("pr", "ok", "findings", "review", "merge")}}
+                return {"event": "pull_request", **{k: result.get(k) for k in ("pr", "ok", "findings", "review", "merge", "alert")}}
             case github.Push(body=body):
                 touched = any(
                     any(p.startswith("poesie-xxe/data/") for p in list(c.modified or []) + list(c.added or []))
