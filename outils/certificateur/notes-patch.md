@@ -1,3 +1,8 @@
+## V105 — 2026-12-29 13:13 UTC
+- Corrige le lanceur Windows : CMD ne modifie plus lui-même son fichier avec `git pull`, ce qui pouvait corrompre la lecture du script pendant son exécution.
+- Le lanceur ouvre simplement l’interface ; celle-ci conserve `git pull --ff-only` avant le traitement.
+- Ajoute un test de non-régression contre toute mise à jour Git dans le `.bat`.
+
 ## V104 — 2026-12-29 12:27 UTC
 - Le Gardien lit les vraies clés `ecartes` et `oeuvres` de `removals.json`, affiche leurs noms et compte les certifications avec la normalisation du certificateur et les traces fiables.
 - Le Jardinier utilise la même normalisation pour les doublons, les verdicts orphelins et les statistiques ; les certifications BnF sans trace ne sont pas comptées.

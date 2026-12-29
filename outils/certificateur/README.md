@@ -464,7 +464,8 @@ Utilisez `--workers` avec prudence pour ne pas être bridé par l'API Wikidata.
 
 ## Diagnostic du bouton **Rechercher**
 
-Le lancement fait d’abord `git pull --ff-only`, puis télécharge `base.json` avec un délai de
+Le lanceur ne fait pas de `git pull` lui-même : il ouvre l’interface, qui fait `git pull --ff-only`
+avant de lancer le traitement, puis télécharge `base.json` avec un délai de
 10 secondes pour les en-têtes **et** la lecture du corps. Si GitHub est lent ou injoignable,
 **Rechercher** utilise alors `poesie-xxe/data/base.json` en local et affiche le motif du repli.
 Le second agent utilise aussi ce repli lorsqu’une copie locale de sortie est demandée. Une publication
