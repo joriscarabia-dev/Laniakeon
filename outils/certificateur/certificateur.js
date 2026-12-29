@@ -322,7 +322,21 @@ function sanitizeWikiLinks(base) {
 
 /* ================= Réseau : Wikidata SPARQL ================= */
 
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+let activeFetchSignal = null;
+function setActiveFetchSignal(signal) { activeFetchSignal = signal || null; }
+function fetchAborted() { return !!(activeFetchSignal && activeFetchSignal.aborted); }
+const sleep = ms => new Promise(resolve => {
+  const signal = activeFetchSignal;
+  if (signal && signal.aborted) { resolve(); return; }
+  let timer = null;
+  const finish = () => {
+    if (timer) clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', finish);
+    resolve();
+  };
+  timer = setTimeout(finish, ms);
+  if (signal) signal.addEventListener('abort', finish, { once: true });
+});
 
 const FETCH_TIMEOUT = 20000;
 const DOWNLOAD_TIMEOUT = 10000;
@@ -331,24 +345,50 @@ async function fetchTO(url, opts) {
   const timeout = opts && opts.timeout || FETCH_TIMEOUT;
   const fetchOpts = Object.assign({}, opts || {});
   delete fetchOpts.timeout;
+  delete fetchOpts.signal;
+  const external = opts && opts.signal || activeFetchSignal;
+  const abort = () => c.abort();
+  if (external) {
+    if (external.aborted) abort();
+    else external.addEventListener('abort', abort, { once: true });
+  }
   const t = setTimeout(() => c.abort(), timeout);
-  try { return await fetch(url, Object.assign({ signal: c.signal }, fetchOpts)); }
-  finally { clearTimeout(t); }
+  try { return await fetch(url, Object.assign({}, fetchOpts, { signal: c.signal })); }
+  finally {
+    clearTimeout(t);
+    if (external) external.removeEventListener('abort', abort);
+  }
 }
 
 async function responseText(res, timeout) {
   let timer;
+  let onAbort = null;
+  const signal = activeFetchSignal;
   const delay = timeout || FETCH_TIMEOUT;
+  const cancel = () => {
+    try {
+      if (res.body && typeof res.body.cancel === 'function') Promise.resolve(res.body.cancel()).catch(() => {});
+    } catch (e) {}
+  };
   const timeoutPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
-      try {
-        if (res.body && typeof res.body.cancel === 'function') Promise.resolve(res.body.cancel()).catch(() => {});
-      } catch (e) {}
+      cancel();
       reject(new Error('délai de lecture dépassé (' + delay + ' ms)'));
     }, delay);
   });
-  try { return await Promise.race([res.text(), timeoutPromise]); }
-  finally { clearTimeout(timer); }
+  const abortPromise = signal ? new Promise((_, reject) => {
+    onAbort = () => { cancel(); reject(new Error('arrêt demandé')); };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }) : null;
+  try {
+    const pending = [res.text(), timeoutPromise];
+    if (abortPromise) pending.push(abortPromise);
+    return await Promise.race(pending);
+  } finally {
+    clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+  }
 }
 
 async function responseJSON(res, timeout) {
@@ -376,7 +416,7 @@ async function apiJSON(url) {
     try {
       res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
     } catch (e) {
-      if (attempt === 4) throw e;
+      if (fetchAborted() || attempt === 4) throw e;
       await sleep(1500 * (attempt + 1));
       continue;
     }
@@ -553,7 +593,7 @@ async function wikidataEntityByArkCached(ark) {
 async function ollamaClassify(base, model, author, titles) {
   const sys = 'Tu es un bibliographe expert de la littérature francophone. Pour chaque titre d\'œuvre, réponds uniquement en JSON : {"titres":{"<titre>":"poesie"|"prose"|"theatre"|"inconnu"}}. "poesie" seulement si tu CONNAIS l\'œuvre et qu\'elle est un recueil ou un poème. "theatre" pour une pièce de théâtre (pièce, acte, drame, comédie, tragédie, dialogue, monologue, farce, scènes) — le théâtre n\'est jamais classé "prose". "prose" si le titre contient un genre non poétique non théâtral (roman, discours, histoire, souvenirs, mémoires, correspondance, lettres, biographie, essai, étude, critique, chanson, manuel, dictionnaire) — même si tu ne connais pas l\'œuvre précise. Si tu ne connais pas l\'œuvre, ou que tu hésites : "inconnu". Ne devine jamais à partir du seul style du titre.';
   const user = 'Auteur : ' + author + '\nTitres :\n' + titles.map((t, i) => (i + 1) + '. ' + t).join('\n');
-  const res = await fetch(base.replace(/\/$/, '') + '/api/chat', {
+  const res = await fetchTO(base.replace(/\/$/, '') + '/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, stream: false, format: 'json', messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] })
@@ -701,7 +741,7 @@ async function httpText(url, which) {
     try {
       res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
     } catch (e) {
-      if (attempt === 2) throw e;
+      if (fetchAborted() || attempt === 2) throw e;
       await sleep(1500 * (attempt + 1));
       continue;
     }
@@ -1235,6 +1275,7 @@ async function certifyAuthor(a, opts) {
     if (cat) process.stderr.write('  ' + authorName(a) + ' : catalogue BnF de l\'auteur — ' + cat.length + ' notice(s) (1 requ\u00eate pour toutes les \u0153uvres)\n');
   }
   await pool(indecises, Math.max(1, Math.min(4, opts.sourceWorkers || 3)), async (w, workIndex) => {
+    if (agentAborted(opts)) return;
     const ckey = normNameKey(authorName(a)) + '|' + (normWorkKey(w) || String(w).toLowerCase());
     const theatre = THEATRE_RE.test(w);
     let bv = null, ov = null, gv = null, fromCache = false;
@@ -2506,7 +2547,7 @@ async function certifyAgentAuthors(authors, opts) {
     const beforeStatus = author.authorCert && author.authorCert.status;
     const beforeSource = author.authorCert && author.authorCert.src;
     let result = await certify(author, Object.assign({}, opts, { quickOnly: opts.agentFull ? false : true }));
-    if (opts.agentFallback === true && !opts.agentFull && needsFullCertificationFallback(author, result)) {
+    if (opts.agentFallback === true && !opts.agentFull && !agentAborted(opts) && needsFullCertificationFallback(author, result)) {
       process.stderr.write('  ' + authorName(author) + ' : passe rapide sans preuve fiable — certification complète bornée…\n');
       const fullResult = await certify(author, Object.assign({}, opts, {
         quickOnly: false,
@@ -2977,10 +3018,12 @@ async function main() {
       process.stderr.write('Arrêt demandé — fin du cycle en cours et sauvegarde de la file…\n');
     };
     opts.signal = controller.signal;
+    setActiveFetchSignal(controller.signal);
     process.once('SIGINT', requestStop);
     process.once('SIGTERM', requestStop);
     try { if (opts.agent) await runSecondAgent(opts); else await runRecherche(opts); }
     finally {
+      setActiveFetchSignal(null);
       process.removeListener('SIGINT', requestStop);
       process.removeListener('SIGTERM', requestStop);
     }
@@ -3277,4 +3320,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { certificationStats, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };

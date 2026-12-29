@@ -465,8 +465,13 @@ function fallbackCopy(txt) {
   document.body.removeChild(ta);
 }
 const OPTKEY = 'certificateur_options';
+function optionValues() {
+  return { ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value.trim() || 'http://localhost:11434', model: $('model').value.trim() || 'mistral-small' };
+}
 function saveOpts() {
-  try { localStorage.setItem(OPTKEY, JSON.stringify({ ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value, model: $('model').value })); } catch (e) {}
+  const opts = optionValues();
+  try { localStorage.setItem(OPTKEY, JSON.stringify(opts)); } catch (e) {}
+  fetch('/options', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts) }).catch(() => {});
 }
 function loadOpts() {
   try {
@@ -480,13 +485,13 @@ function loadOpts() {
   $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none';
 }
 loadOpts();
+saveOpts();
 ['ollama', 'ollamaUrl', 'model'].forEach(id => $(id).addEventListener('change', saveOpts));
 $('ollama').addEventListener('change', () => { $('ollamaRow').style.display = $('ollama').checked ? 'flex' : 'none'; });
 $('go').addEventListener('click', () => {
-  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-    recherche: true, decouvrir: true, push: true, autoIntegrate: true,
-    ollama: $('ollama').checked, ollamaUrl: $('ollamaUrl').value.trim() || 'http://localhost:11434', model: $('model').value.trim()
-  })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
+  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({
+    recherche: true, decouvrir: true, push: true, autoIntegrate: true
+  }, optionValues()))}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
 });
 $('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
 $('toksave').addEventListener('click', async () => {

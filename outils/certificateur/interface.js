@@ -531,9 +531,10 @@ function startJob(opts) {
   if (opts.agent && opts.integrerAttente && !opts.push && !opts.out) opts.out = AGENT_LOCAL_BASE;
   if (state.running) {
     if (!opts.integrerAttente && !opts.recherche) return { error: 'Un traitement est déjà en cours.' };
+    if (opts.recherche && state.job === 'integration') automaticAgentPaused = true;
     queuedJob = opts;
     manualStop = true;
-    pushLog(opts.recherche ? '⏳ Recherche demandée — le second agent termine sa passe puis la recherche démarre…' : '⏳ Intégration demandée — arrêt du traitement puis intégration automatique…');
+    pushLog(opts.recherche ? '⏳ Recherche demandée — arrêt de la passe en cours, puis la recherche démarre…' : '⏳ Intégration demandée — arrêt du traitement puis intégration automatique…');
     if (child) child.kill('SIGINT');
     broadcast({ type: 'state', state: publicState() });
     return { ok: true, queued: true };
@@ -627,11 +628,12 @@ function startJob(opts) {
       state.exitCode = code;
       child = null;
       broadcast({ type: 'state', state: publicState() });
-      if (nextIntegration && updateCheckTimer) {
+      const resumeAutomatic = !nextIntegration && automaticAgentPaused && !shutTimer;
+      if ((nextIntegration || resumeAutomatic) && updateCheckTimer) {
         clearTimeout(updateCheckTimer);
         updateCheckTimer = null;
       }
-      if (!nextIntegration) scheduleUpdateCheck(20000);
+      if (!nextIntegration && !resumeAutomatic) scheduleUpdateCheck(20000);
       const snap = state.log.slice();
       const meta = jobMeta || { startedAt: Date.now(), opts: '' };
       pushLog('\ud83d\udce4 Envoi du journal à l\'agent…');
@@ -664,12 +666,15 @@ function startJob(opts) {
         }).catch((e) => {
           pushLog('\u26a0\ufe0f Journal non envoy\u00e9 : ' + (e && e.message ? e.message : e));
           broadcast({ type: 'state', state: publicState() });
-        }).then(() => {
-          if (nextIntegration) {
-            const started = startJob(nextIntegration);
-            if (started.error) pushLog('⛔ ' + started.error);
-          }
         });
+      if (nextIntegration) {
+        const started = startJob(nextIntegration);
+        if (started.error) pushLog('⛔ ' + started.error);
+      } else if (resumeAutomatic) {
+        automaticAgentPaused = false;
+        automaticAgentStarted = false;
+        startAutomaticAgent(automaticAgentOptions);
+      }
     });
     if (manualStop || queuedJob) child.kill('SIGINT');
     broadcast({ type: 'state', state: publicState() });
@@ -678,12 +683,41 @@ function startJob(opts) {
 }
 
 let automaticAgentStarted = false;
-function startAutomaticAgent() {
-  if (automaticAgentStarted) return;
-  automaticAgentStarted = true;
+let automaticAgentPaused = false;
+let automaticAgentOptions = {};
+let automaticAgentTimer = null;
+function normalizeAutomaticAgentOptions(opts) {
+  const value = opts || {};
+  return {
+    ollama: value.ollama === true,
+    ollamaUrl: String(value.ollamaUrl || 'http://localhost:11434').trim() || 'http://localhost:11434',
+    model: String(value.model || 'mistral-small').trim() || 'mistral-small'
+  };
+}
+function automaticAgentJobOptions(opts) {
   const push = Boolean(ghToken());
-  const started = startJob({ integrerAttente: true, agent: true, agentContinuous: true, agentInterval: 60000, autoIntegrate: true, bioCap: 50, push, out: push ? null : AGENT_LOCAL_BASE });
+  return Object.assign({
+    integrerAttente: true, agent: true, agentContinuous: true, agentInterval: 60000, autoIntegrate: true, bioCap: 50
+  }, normalizeAutomaticAgentOptions(opts), { push, out: push ? null : AGENT_LOCAL_BASE });
+}
+function startAutomaticAgent(opts) {
+  if (automaticAgentStarted) return;
+  if (automaticAgentTimer) {
+    clearTimeout(automaticAgentTimer);
+    automaticAgentTimer = null;
+  }
+  automaticAgentOptions = normalizeAutomaticAgentOptions(Object.assign({}, automaticAgentOptions, opts || {}));
+  automaticAgentStarted = true;
+  automaticAgentPaused = false;
+  const started = startJob(automaticAgentJobOptions(automaticAgentOptions));
   if (started.error) pushLog('⛔ Second agent : ' + started.error);
+}
+function scheduleAutomaticAgent() {
+  if (automaticAgentStarted || automaticAgentTimer) return;
+  automaticAgentTimer = setTimeout(() => {
+    automaticAgentTimer = null;
+    startAutomaticAgent(automaticAgentOptions);
+  }, 3000);
 }
 
 const PAGE = require('./interface-page');
@@ -702,6 +736,27 @@ const server = http.createServer((req, res) => {
     clients.add(res);
     if (shutTimer) { clearTimeout(shutTimer); shutTimer = null; }
     req.on('close', () => { clients.delete(res); maybeShutdown(); });
+  } else if (u.pathname === '/options' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (d) => { body += d; if (body.length > 1e4) req.destroy(); });
+    req.on('end', () => {
+      let opts = {};
+      try { opts = JSON.parse(body || '{}'); } catch (e) {}
+      const nextOptions = normalizeAutomaticAgentOptions(opts);
+      const changed = JSON.stringify(nextOptions) !== JSON.stringify(normalizeAutomaticAgentOptions(automaticAgentOptions));
+      automaticAgentOptions = nextOptions;
+      if (automaticAgentTimer) {
+        clearTimeout(automaticAgentTimer);
+        automaticAgentTimer = null;
+      }
+      if (!automaticAgentStarted) startAutomaticAgent(automaticAgentOptions);
+      else if (changed && state.running && state.job === 'integration' && !queuedJob) {
+        const started = startJob(automaticAgentJobOptions(automaticAgentOptions));
+        if (started.error) pushLog('⛔ Second agent : ' + started.error);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, options: automaticAgentOptions }));
+    });
   } else if (u.pathname === '/start' && req.method === 'POST') {
     let body = '';
     req.on('data', (d) => { body += d; if (body.length > 1e5) req.destroy(); });
@@ -1058,7 +1113,7 @@ function tuerViaOS() {
     const url = 'http://localhost:' + PORT;
     const appMode = openAppWindow(url);
     console.log('Interface du certificateur : ' + url + (appMode ? '  (fenetre autonome ouverte — laissez ce CMD ouvert, minimisez-le)' : '  (Ctrl+C pour quitter)'));
-    startAutomaticAgent();
+    scheduleAutomaticAgent();
   });
 })();
 

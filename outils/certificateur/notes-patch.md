@@ -1,3 +1,10 @@
+## V99 — 2026-12-29 10:07 UTC
+- Transmet les réglages Ollama de la page au second agent automatique, y compris au démarrage différé et après une recherche.
+- Reprend le second agent après une recherche qui l’avait interrompu, avec les options enregistrées.
+- Annule les requêtes réseau et les lectures de réponse lors d’un arrêt pour éviter qu’une certification complète retarde la recherche.
+- Lance la tâche suivante sans attendre l’envoi du journal GitHub ; le rapport reste envoyé en arrière-plan.
+- Ajoute un test hors ligne de réactivité sur une requête bloquée et une lecture de réponse inachevée.
+
 ## V98 — 2026-12-29 03:42 UTC
 - Utilise les dates des œuvres pour classer et filtrer les auteurs par siècle ; la naissance ne sert qu’en repli lorsqu’aucune œuvre n’est datée.
 - Affiche tous les siècles couverts par les œuvres et conserve les dates inconnues sans exclure l’auteur.
