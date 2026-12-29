@@ -18,3 +18,31 @@ Gardes-fous : jamais `poesie-xxe/data/` ni `main` directement, pas de force-push
 une PR ouverte par rapport pour éviter les doublons, un rapport = une tentative (marquee ok/skip/fail).
 
 Demarrage : `python -m worker.entrypoints.worker` (voir `Dockerfile.worker`).
+
+## Correction automatique des PR bloquées
+
+Le workflow `jardinier-correction-pr` complète le Jardinier de rapports. Il est déclenché par un
+commentaire GitHub créé sur l'issue **#86** contenant le marqueur `[gardien:pr:<PR>:<SHA>]` ;
+le filtre du trigger est `action == 'created' && issue.number == 86` sur le webhook GitHub existant.
+
+Pour chaque alerte, il :
+
+1. vérifie que la PR est ouverte, non brouillon et que son SHA correspond encore à l'alerte ;
+2. ignore les alertes déjà traitées grâce au marqueur `[jardinier-correction:pr:<PR>:<SHA>:<état>]` ;
+3. demande au modèle des remplacements exacts pour résoudre les conflits ou les contrôles mécaniques ;
+4. applique le patch dans une archive temporaire et exécute `node --check` ainsi que les tests du certificateur ;
+5. met à jour version et notes lorsque le code du certificateur change ;
+6. crée un commit Git atomique sur la branche existante avec `force: false`, puis publie le résultat sur #86.
+
+Périmètre automatique : fichiers JavaScript sources, `notes-patch.md` et `README.md` de
+`outils/certificateur/`, `poesie-xxe/index.html` et `poesie-xxe/sw.js`, plus les suppressions de
+fichiers parasites non données. Les tests, `main`,
+`poesie-xxe/data/`, les fichiers CSV et tout secret restent bloqués pour revue humaine. Aucune
+force-push et aucune PR de remplacement ne sont créées. En cas d'échec du modèle, des tests ou d'une
+concurrence sur la branche, rien n'est poussé et un résultat `fail` est publié.
+
+Tests locaux :
+
+```bash
+python3 -m unittest discover -s studio/jardinier/tests -v
+```
