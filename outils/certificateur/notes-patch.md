@@ -1,3 +1,9 @@
+## V100 — 2026-12-29 10:17 UTC
+- Isole chaque traitement avec un identifiant : les logs, arrêts et sorties d’un ancien processus sont ignorés après le lancement du suivant.
+- N’affiche le résultat d’envoi d’un rapport que s’il appartient encore au traitement affiché ; le rapport de l’agent interrompu ne pollue plus le journal de la recherche.
+- Ne génère pas de rapport « arrêt manuel » pour une passation normale agent → recherche ; les autres rapports restent asynchrones et ne retardent pas le traitement suivant.
+- Ajoute des contrôles de non-régression sur l’isolation des traitements dans les tests de l’interface.
+
 ## V99 — 2026-12-29 10:07 UTC
 - Transmet les réglages Ollama de la page au second agent automatique, y compris au démarrage différé et après une recherche.
 - Reprend le second agent après une recherche qui l’avait interrompu, avec les options enregistrées.

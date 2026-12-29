@@ -338,6 +338,7 @@ const clients = new Set();
 let shutTimer = null;
 let manualStop = false;
 let jobMeta = null;
+let jobSequence = 0;
 
 function maybeShutdown() {
   if (clients.size > 0 || shutTimer) return;
@@ -596,18 +597,22 @@ function startJob(opts) {
   if (opts.decouvrir) optBits.push('découverte');
   if (opts.enrichir) optBits.push('enrichissement');
   if (opts.push) optBits.push('publication');
-  jobMeta = { startedAt: Date.now(), opts: optBits.join(', ') };
+  jobMeta = { id: ++jobSequence, startedAt: Date.now(), opts: optBits.join(', ') };
+  const currentJobId = jobMeta.id;
   broadcast({ type: 'state', state: publicState() });
   gitUpdate((err) => {
-    if (err) return;
-    child = spawn(process.execPath, args, { cwd: DIR, env: childEnv(), windowsHide: true });
+    if (err || !jobMeta || jobMeta.id !== currentJobId) return;
+    const processChild = spawn(process.execPath, args, { cwd: DIR, env: childEnv(), windowsHide: true });
+    child = processChild;
     const logDecoder = createLogStreamDecoder(() => state.job === 'integration' ? 'agent' : 'research');
     const onData = stream => d => {
+      if (child !== processChild || !jobMeta || jobMeta.id !== currentJobId) return;
       for (const entry of logDecoder.push(stream, d.toString('utf8'))) pushLog(entry.line, entry.channel);
     };
-    child.stdout.on('data', onData('stdout'));
-    child.stderr.on('data', onData('stderr'));
-    child.on('exit', (code, signal) => {
+    processChild.stdout.on('data', onData('stdout'));
+    processChild.stderr.on('data', onData('stderr'));
+    processChild.on('exit', (code, signal) => {
+      if (child !== processChild || !jobMeta || jobMeta.id !== currentJobId) return;
       const nextIntegration = queuedJob;
       queuedJob = null;
       for (const entry of logDecoder.flush()) pushLog(entry.line, entry.channel);
@@ -636,7 +641,10 @@ function startJob(opts) {
       if (!nextIntegration && !resumeAutomatic) scheduleUpdateCheck(20000);
       const snap = state.log.slice();
       const meta = jobMeta || { startedAt: Date.now(), opts: '' };
-      pushLog('\ud83d\udce4 Envoi du journal à l\'agent…');
+      const reportJobId = meta.id;
+      const reportIsVisible = () => !state.running && jobMeta && jobMeta.id === reportJobId;
+      const shouldReport = !nextIntegration;
+      if (shouldReport) pushLog('\ud83d\udce4 Envoi du journal à l\'agent…');
       const report = {
         token: ghToken(),
         version: APP_VERSION,
@@ -655,18 +663,22 @@ function startJob(opts) {
         },
         logLines: snap,
       };
-      const pendingInvalidations = ghToken()
-        ? loadRemovals().then(invalidationsForReport).catch(() => [])
-        : Promise.resolve([]);
-      pendingInvalidations
-        .then((invalidations) => sendReport(Object.assign(report, { invalidations })))
-        .then((r) => {
-          pushLog('\u2705 Journal envoy\u00e9 \u00e0 l\'agent (issue #' + r.issue + ', ' + r.comments + ' message(s)).');
-          broadcast({ type: 'state', state: publicState() });
-        }).catch((e) => {
-          pushLog('\u26a0\ufe0f Journal non envoy\u00e9 : ' + (e && e.message ? e.message : e));
-          broadcast({ type: 'state', state: publicState() });
-        });
+      if (shouldReport) {
+        const pendingInvalidations = ghToken()
+          ? loadRemovals().then(invalidationsForReport).catch(() => [])
+          : Promise.resolve([]);
+        pendingInvalidations
+          .then((invalidations) => sendReport(Object.assign(report, { invalidations })))
+          .then((r) => {
+            if (!reportIsVisible()) return;
+            pushLog('\u2705 Journal envoy\u00e9 \u00e0 l\'agent (issue #' + r.issue + ', ' + r.comments + ' message(s)).');
+            broadcast({ type: 'state', state: publicState() });
+          }).catch((e) => {
+            if (!reportIsVisible()) return;
+            pushLog('\u26a0\ufe0f Journal non envoy\u00e9 : ' + (e && e.message ? e.message : e));
+            broadcast({ type: 'state', state: publicState() });
+          });
+      }
       if (nextIntegration) {
         const started = startJob(nextIntegration);
         if (started.error) pushLog('⛔ ' + started.error);
@@ -676,7 +688,7 @@ function startJob(opts) {
         startAutomaticAgent(automaticAgentOptions);
       }
     });
-    if (manualStop || queuedJob) child.kill('SIGINT');
+    if (manualStop || queuedJob) processChild.kill('SIGINT');
     broadcast({ type: 'state', state: publicState() });
   });
   return { ok: true };
