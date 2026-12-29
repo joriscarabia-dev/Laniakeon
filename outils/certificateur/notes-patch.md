@@ -1,3 +1,11 @@
+## V93 — 2026-12-29 02:05 UTC (Jardinier, rapport #8171245400)
+- Un auteur marqué 'certifie' doit avoir au moins une œuvre certifiée
+- Ajout d'une vérification dans authorCertStatus pour rétrograder en 'poete' si aucune œuvre n'est certifiée
+- Conservation du message explicite pour les auteurs certifiés par biographie mais sans œuvre validée
+- Maintien de la cohérence avec la logique existante de poetProof
+- Pas de modification du comportement pour les autres statuts (ecarte, a-verifier, inconnu)
+- Corrige la logique de certification pour garantir qu'un auteur 'certifie' a bien au moins une œuvre certifiée, sinon rétrogradé en 'poete'.
+
 ## V93 — 2026-12-29 02:05 UTC (Jardinier, rapport #8171233841)
 - Un auteur marqué 'certifie' doit avoir au moins une œuvre certifiée
 - Ajout d'une vérification dans authorCertStatus pour rétrograder en 'poete' si aucune œuvre n'est certifiée
