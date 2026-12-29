@@ -1,3 +1,10 @@
+## V88 — 2026-12-29 00:59 UTC (Jardinier, rapport #8169817780)
+- Modifie `bnfWorkVerdict` pour ajouter une mention explicite sur la nécessité de vérifier le sujet S2 (606/608) pour les œuvres marquées 'texte imprimé'.
+- Le verdict 'texte' inclut désormais une indication claire pour une vérification ultérieure via une requête RDF sur data.bnf.fr.
+- Utilise le cache existant pour éviter des requêtes redondantes.
+- Conserve le style du code existant sans ajouter de commentaires.
+- Ajoute une indication pour exploiter les sujets BnF (S2) afin de certifier les œuvres marquées 'texte' via une requête RDF sur data.bnf.fr.
+
 ## V87 — 2026-12-29 00:45 UTC (Jardinier, rapport #8169534408)
 - Ajoute le calcul du taux de certification (œuvres certifiées / total) dans le résumé de fin de passage
 - Affiche l'évolution du taux par rapport au dernier passage
