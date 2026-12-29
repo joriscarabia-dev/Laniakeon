@@ -1,3 +1,10 @@
+## V90 — 2026-12-29 01:07 UTC
+- Sépare les journaux en deux panneaux : **Chercheur** à gauche et **Certificateur / enrichissement** à droite, avec un canal de log interne propre à chaque agent.
+- Le bouton **Rafraîchir** et les actualisations automatiques lisent désormais la base publiée distante quand le jeton est disponible, avec repli local si GitHub est lent.
+- Une base distante vide ou moins complète ne remplace plus une copie locale plus riche : les auteurs locaux sont conservés pour éviter une perte de données.
+- Les arrêts avec `code null` indiquent maintenant un arrêt demandé ou le signal reçu au lieu d’un code opaque.
+- Ajoute les tests du protocole de journal, des flux partiels et de la conservation d’une base locale face à une base distante vide.
+
 ## V89 — 2026-12-29 01:02 UTC
 - Les invalidations manuelles analysées sont ajoutées au rapport de fin de passage pour le Jardinier.
 - Le rapport contient une section JSON bornée avec le motif, l’erreur commise, l’analyse et la correction ; la fiche complète et les jetons ne sont jamais inclus.
