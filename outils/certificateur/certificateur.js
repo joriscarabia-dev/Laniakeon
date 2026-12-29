@@ -1662,6 +1662,10 @@ function authorCertStatus(a, cert) {
     }
     return { status: 'certifie', src: reliableCount + ' \u0153uvre(s) certifi\u00e9e(s) (profil non po\u00e9tique mais \u0153uvres valid\u00e9es)' };
   }
+  const reliableCount = certifiedWorkCount(a, cert);
+  if (!reliableCount && a.authorCert && a.authorCert.status === 'certifie') {
+    return { status: 'poete', src: 'po\u00e8te confirm\u00e9 par sa biographie (aucune \u0153uvre certifi\u00e9e)' };
+  }
   return { status: 'inconnu', src: officialSources(a).length ? 'sources officielles sans preuve po\u00e9tique' : 'aucune information en ligne' };
 }
 
