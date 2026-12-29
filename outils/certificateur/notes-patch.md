@@ -1,3 +1,10 @@
+## V96 — 2026-12-29 03:19 UTC (Jardinier, rapport #8172803909)
+- Ajoute un filtre `subject` optionnel à `bnfAuthorCatalog` pour interroger en une seule requête les œuvres d'un auteur avec un sujet spécifique (ex: poésie)
+- Permet d'éviter les requêtes individuelles inutiles pour les œuvres poétiques déjà identifiées par leur sujet BnF
+- Conserve la compatibilité avec l'appel existant (sans sujet)
+- Optimise la certification en masse des œuvres poétiques connues
+- Ajout d'un paramètre `subject` optionnel à bnfAuthorCatalog pour requêter les œuvres par auteur ET sujet en une seule requête SOLR.
+
 ## V95 — 2026-12-29 (corrections Vibe)
 - Le second agent reçoit aussi les candidats restés en attente après la première passe du chercheur ; les entrées écartées ou déjà intégrées ne sont pas retraitées.
 - Les passes du second agent sont journalisées et le rapport agrège les certifications et les intégrations des deux agents.
