@@ -16,7 +16,7 @@ const { URL } = require('url');
 const { sendReport, ghReq, REPO, updateReportStats } = require('./journal');
 const { analyzeInvalidation, authorName, hasReliableWorkCert } = require('./controleur');
 const { queueStats, DEFAULT_QUEUE_FILE, mergeRemovalsData } = require('./pipeline');
-const { getWorkYear, getWorkPeriod, countCertifiedByPeriod, authorPeriod, authorHasPeriod } = require('./periods');
+const { getWorkYear, getWorkPeriod, countCertifiedByPeriod, authorPeriod, authorHasPeriod, authorCentury: authorCenturyFromWorks, authorCenturies, authorHasCentury } = require('./periods');
 const { createLogStreamDecoder } = require('./log-channel');
 
 const PORT = 8477;
@@ -200,9 +200,7 @@ function authorCountries(a) {
 }
 
 function authorCentury(a) {
-  const y = parseInt(a.birth, 10);
-  if (!y || y < 1) return null;
-  return Math.floor((y - 1) / 100) + 1;
+  return authorCenturyFromWorks(a);
 }
 
 function searchBase(base, params) {
@@ -222,7 +220,7 @@ function searchBase(base, params) {
     if (pays && !cs.some(c => c.q === pays)) continue;
     const ast = (a.authorCert && a.authorCert.status) || 'sans-info';
     if (statut && ast !== statut) continue;
-    if (siecle && authorCentury(a) !== siecle) continue;
+    if (siecle && !authorHasCentury(a, siecle)) continue;
     if (periode === 'mixte' || periode === 'inconnu') {
       if (authorPeriod(a) !== periode) continue;
     } else if (periode && !authorHasPeriod(a, periode)) continue;
@@ -243,6 +241,7 @@ function searchBase(base, params) {
       nom: [a.first, a.last].filter(Boolean).join(' ') || a.fullName,
       naissance: a.birth || null, deces: a.death || null,
       siecle: toRoman(authorCentury(a) || 0),
+      siecles: authorCenturies(a),
       pays: authorCountries(a),
       description: (a.description || '').slice(0, 140),
       oeuvres: (a.works || []).length,
@@ -258,7 +257,7 @@ function searchBase(base, params) {
       statutSrc: (a.authorCert && a.authorCert.src) || ''
     })),
     pays: Array.from(countries.values()).sort((x, y) => x.name.localeCompare(y.name, 'fr')),
-    siecles: Array.from(new Set((base.authors || []).map(authorCentury).filter(Boolean))).sort((x, y) => x - y)
+    siecles: Array.from(new Set((base.authors || []).reduce((all, a) => all.concat(authorCenturies(a)), []).filter(Boolean))).sort((x, y) => x - y)
       .map(n => ({ n, label: toRoman(n) }))
   };
 }
@@ -801,6 +800,7 @@ const server = http.createServer((req, res) => {
         nom: [a.first, a.last].filter(Boolean).join(' ') || a.fullName,
         naissance: a.birth || null, deces: a.deces || a.death || null,
         siecle: (() => { const n = authorCentury(a); return n ? (['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX','XXI'][n - 1] || String(n)) : null; })(),
+        siecles: authorCenturies(a),
         pays: authorCountries(a),
         photo: a.imageUrl || null,
         description: a.description || '',

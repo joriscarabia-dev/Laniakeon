@@ -4,7 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
-  periodOfYear, getWorkYear, getWorkPeriod, syncWorkYears, countCertifiedByPeriod, authorPeriod, authorHasPeriod
+  periodOfYear, getWorkYear, getWorkPeriod, syncWorkYears, countCertifiedByPeriod, authorPeriod, authorHasPeriod,
+  centuryOfYear, authorCenturies, authorCentury, authorHasCentury
 } = require('./periods');
 const { applyCertification, authorCertStatus, repairBase } = require('./certificateur');
 const { secondControl } = require('./controleur');
@@ -14,6 +15,20 @@ assert.strictEqual(periodOfYear(2000), 'xxe');
 assert.strictEqual(periodOfYear(2001), 'xxi');
 assert.strictEqual(periodOfYear(null), 'inconnu');
 assert.strictEqual(periodOfYear(''), 'inconnu');
+assert.strictEqual(centuryOfYear(2000), 20);
+assert.strictEqual(centuryOfYear(2001), 21);
+assert.strictEqual(centuryOfYear(1900), 19);
+const datedCoulon = { birth: 1990, works: ['Les Ronces', 'Œuvre sans date'], workYears: { 'Les Ronces': 2018 } };
+assert.deepStrictEqual(authorCenturies(datedCoulon), [21]);
+assert.strictEqual(authorCentury(datedCoulon), 21);
+assert.strictEqual(authorHasCentury(datedCoulon, 20), false);
+assert.strictEqual(authorHasCentury(datedCoulon, 21), true);
+const mixedCenturies = { birth: 1950, works: ['Recueil ancien', 'Les Ronces'], workYears: { 'Recueil ancien': 1980, 'Les Ronces': 2018 } };
+assert.deepStrictEqual(authorCenturies(mixedCenturies), [20, 21]);
+assert.strictEqual(authorHasCentury(mixedCenturies, 20), true);
+assert.strictEqual(authorHasCentury(mixedCenturies, 21), true);
+const birthFallback = { birth: 1950, works: ['Œuvre sans date'], workYears: {} };
+assert.deepStrictEqual(authorCenturies(birthFallback), [20]);
 const aliases = { works: ['Les Ronces'], workYears: { ronces: 2018 }, workCertTrace: {} };
 assert.strictEqual(getWorkYear(aliases, 'LES  RONCES'), 2018);
 const traceAlias = { works: ['Les Ronces'], workYears: {}, workCertTrace: { 'Les Ronces': { year: 2018 } } };
@@ -116,9 +131,12 @@ assert.ok(page.includes('id="bperiode"'));
 assert.ok(page.includes('id="e-oeuvres-xxe"'));
 assert.ok(page.includes('id="e-oeuvres-xxi"'));
 assert.ok(page.includes('countryHtml'));
+assert.ok(page.includes('siecleLabel'));
 const apk = fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'index.html'), 'utf8');
 assert.ok(!apk.includes('qids.slice(0, 3)'));
 assert.ok(apk.includes('WORK_PERIOD_LABEL'));
+assert.ok(apk.includes('authorCenturiesOf'));
+assert.ok(apk.includes('authorHasCenturyOf'));
 assert.ok(apk.includes("n.flag + ' ' + esc(n.name)"));
 
 console.log('Tests des périodes et des nationalités : OK');

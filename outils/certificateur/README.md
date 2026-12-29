@@ -50,6 +50,13 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
    et invalider les romans ou autres documents non poétiques. Dewey `841`/`841.91` et le titre sont seulement des indices ;
    sans preuve, l’œuvre reste conservée à vérifier.
 
+Le second agent autonome charge également la file `attente.json`, certifie les candidats en attente,
+l'intègre et sauvegarde leur état. Les nouveautés sont prioritaires ; au maximum 20 anciens candidats
+sont repris par passage de recherche et 20 candidats par passe avec repli complet. Si la passe rapide
+ne trouve aucune preuve fiable, une consultation bornée de BnF, OpenLibrary et Google Books est faite
+pour au maximum 8 œuvres indécises par auteur. Les candidats sans progrès ne sont pas retentés à chaque
+passe pour une même version.
+
 L'écran principal ne propose que **Rechercher** et **Arrêter**. **Rechercher** explore en continu
 les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Chaque candidat
 passe d'abord par le chercheur, puis est transmis au second agent, même s'il reste en attente après
@@ -72,7 +79,9 @@ d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file loca
 aussi réparties entre **XXe siècle** (jusqu'en 2000), **XXIe siècle** (à partir de 2001) et
 **date inconnue** ; un filtre permet de retrouver les auteurs correspondants. Une œuvre du XXIe
 siècle ne fait pas exclure son auteur : les deux périodes sont conservées séparément et l'année de
-naissance ne sert pas à deviner celle de l'œuvre.
+naissance ne sert pas à deviner celle de l'œuvre. Le siècle affiché et le filtre de siècle utilisent
+aussi les dates des œuvres ; la date de naissance ne sert qu'en repli lorsqu'aucune œuvre n'a d'année
+connue. Un auteur dont les œuvres couvrent plusieurs siècles apparaît dans chacun de ces siècles.
 
 Les nationalités sont affichées avec leur drapeau **et** leur nom, y compris lorsqu'un auteur en
 a plusieurs. L'application `poesie-xxe` affiche également l'époque de chaque œuvre sur sa fiche.
@@ -160,6 +169,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--auto-integrate` | active l’intégration/publication par lots pendant la recherche |
 | `--agent` | lance le second agent complet : invalidations/intégration, enrichissement, certification des œuvres |
 | `--agent-limit N` | nombre maximal d’auteurs certifiés par passe du second agent (défaut 200) |
+| `--research-queue-limit N` | nombre maximal d’anciens candidats repris par passage de recherche (défaut 20 ; les nouveautés sont prioritaires) |
 | `--enrich-limit N` | nombre maximal de fiches enrichies par passe (défaut 300) |
 | `--agent-full` | avec `--agent`, autorise les recherches web complètes au lieu de la passe rapide bornée |
 | `--agent-continuous` | avec `--agent`, répète les passes jusqu’à l’arrêt ; l’interface l’active au lancement |

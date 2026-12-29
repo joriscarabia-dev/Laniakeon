@@ -195,6 +195,13 @@ module.exports = `<!doctype html>
 const $ = (id) => document.getElementById(id);
 const FLAG = (code) => String.fromCodePoint(...code.split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
 const PERIOD_LABEL = { xxe: 'XXe', xxi: 'XXIe', mixte: 'XXe + XXIe', inconnu: 'date inconnue' };
+const ROMAN_CENTURIES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI'];
+const siecleLabel = author => {
+  if (Array.isArray(author.siecles) && author.siecles.length) {
+    return author.siecles.map(n => (ROMAN_CENTURIES[n - 1] || String(n)) + 'e s.').join(' + ');
+  }
+  return author.siecle ? author.siecle + 'e s.' : '';
+};
 const periodLabel = value => PERIOD_LABEL[value] || 'date inconnue';
 const periodHtml = value => '<span class="badge" style="font-size:11px">' + escHtml(periodLabel(value)) + '</span>';
 const countryHtml = country => {
@@ -302,7 +309,7 @@ async function doBase(off, fresh) {
     if (fresh) u.searchParams.set('fresh', '1');
     const d = await (await fetch(u)).json();
     if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
-    const sig = d.total + '|' + d.page.map(a => [a.id, a.statut, a.certifiees, a.certifieesXXe, a.certifieesXXI, a.certifieesInconnues, a.periode, (a.pays || []).map(p => p.q || p.code || p.name).join('/')].join(':')).join(',');
+    const sig = d.total + '|' + d.page.map(a => [a.id, a.statut, a.certifiees, a.certifieesXXe, a.certifieesXXI, a.certifieesInconnues, a.periode, a.siecle, (a.siecles || []).join('/'), (a.pays || []).map(p => p.q || p.code || p.name).join('/')].join(':')).join(',');
     if (sig === doBase.lastSig) return;
     doBase.lastSig = sig;
     const y = window.scrollY;
@@ -312,7 +319,7 @@ async function doBase(off, fresh) {
       return '<div class="aut-card" data-id="' + escHtml(a.id) + '">' + photoHtml(a.photo, 'aut-photo') +
         '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">' + escHtml(a.nom) + '</b>' + (a.periode ? periodHtml(a.periode) : '') +
         (a.pays || []).map(countryHtml).join('') + '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
-        '<div class="muted">' + (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') + (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') + ' · ' + a.oeuvres + ' œuvre(s), ' + certCounts(a) + '</div>' +
+        '<div class="muted">' + (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') + (siecleLabel(a) ? ' · ' + escHtml(siecleLabel(a)) : '') + ' · ' + a.oeuvres + ' œuvre(s), ' + certCounts(a) + '</div>' +
         (a.description ? '<div class="muted">' + escHtml(a.description) + '</div>' : '') + '</div></div>';
     }).join('');
     $('bres').innerHTML = html;
@@ -335,7 +342,7 @@ async function doFiche(id) {
     h += '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">' + photoHtml(d.photo, 'fiche-photo') + '<div style="flex:1;min-width:220px">';
     h += '<div style="font-size:22px"><b>' + escHtml(d.nom) + '</b> ' + periodHtml(d.periode) + ' ' + (d.pays || []).map(countryHtml).join('') + '</div>';
     h += '<div style="margin-top:4px"><span class="badge ' + bl[1] + '">' + bl[0] + '</span> ' + (d.statutSrc ? '<span class="muted">' + escHtml(d.statutSrc) + '</span>' : '') + '</div>';
-    h += '<div class="muted" style="margin-top:4px">' + (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') + (d.siecle ? ' · ' + escHtml(d.siecle) + 'e s.' : '') + ' · ' + d.oeuvres + ' œuvre(s), ' + certCounts(d) + '</div>';
+    h += '<div class="muted" style="margin-top:4px">' + (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') + (siecleLabel(d) ? ' · ' + escHtml(siecleLabel(d)) : '') + ' · ' + d.oeuvres + ' œuvre(s), ' + certCounts(d) + '</div>';
     if ((d.occupations || []).length) h += '<div class="muted" style="margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
     if (d.description) h += '<div class="muted" style="margin-top:6px">' + escHtml(d.description) + '</div>';
     if (d.wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';

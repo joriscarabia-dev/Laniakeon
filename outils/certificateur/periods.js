@@ -113,6 +113,37 @@ function authorHasPeriod(author, period) {
   return ((author && author.works) || []).some(work => getWorkPeriod(author, work) === period);
 }
 
+function centuryOfYear(value) {
+  const year = yearOf(value);
+  return year ? Math.floor((year - 1) / 100) + 1 : null;
+}
+
+function authorWorkCenturies(author) {
+  const centuries = new Set();
+  for (const work of (author && author.works) || []) {
+    const century = centuryOfYear(getWorkYear(author, work));
+    if (century) centuries.add(century);
+  }
+  return Array.from(centuries).sort((a, b) => a - b);
+}
+
+function authorCenturies(author) {
+  const workCenturies = authorWorkCenturies(author);
+  if (workCenturies.length) return workCenturies;
+  const birthCentury = centuryOfYear(author && author.birth);
+  return birthCentury ? [birthCentury] : [];
+}
+
+function authorCentury(author) {
+  const centuries = authorCenturies(author);
+  return centuries.length ? centuries[0] : null;
+}
+
+function authorHasCentury(author, century) {
+  const expected = Number(century);
+  return expected > 0 && authorCenturies(author).includes(expected);
+}
+
 module.exports = {
   XXE_LAST_YEAR,
   periodWorkKey,
@@ -124,5 +155,10 @@ module.exports = {
   syncWorkYears,
   countCertifiedByPeriod,
   authorPeriod,
-  authorHasPeriod
+  authorHasPeriod,
+  centuryOfYear,
+  authorWorkCenturies,
+  authorCenturies,
+  authorCentury,
+  authorHasCentury
 };

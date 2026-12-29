@@ -845,6 +845,163 @@ async function main() {
   assert.strictEqual(unavailableCalls, 2, 'la panne serveur doit suspendre le repli après une erreur');
   assert.strictEqual(unavailableWorks.size, 4);
   for (const qid of ['Q9101', 'Q9102', 'Q9103', 'Q9104']) assert.deepStrictEqual(unavailableWorks.get(qid), []);
+  const researchBacklogDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-research-backlog-'));
+  try {
+    const queueFile = path.join(researchBacklogDir, 'attente.json');
+    saveQueue(queueFile, Array.from({ length: 3 }, (_, index) => ({
+      id: 'old' + index, fullName: 'Ancien ' + index, status: 'library', works: ['Poemes'], state: 'attente'
+    })));
+    const events = [];
+    const result = await runParallelResearch({ authors: [] }, {
+      attenteFile: queueFile, researchQueueLimit: 1, workers: 1, workTriedVersion: '97'
+    }, {
+      discover: async (base, opts) => {
+        await opts.onCandidate({ id: 'fresh', fullName: 'Fresh', status: 'library', works: ['Poemes'] });
+      },
+      certify: async author => {
+        events.push(author.id);
+        author.authorCert = { status: 'certifie' };
+        author.workCert = { poemes: 'wd' };
+        return author;
+      }
+    });
+    assert.deepStrictEqual(events, ['fresh', 'old0'], 'les nouveautés doivent passer avant l’arrière-file bornée');
+    assert.strictEqual(result.certified.length, 2);
+    assert.strictEqual(result.pending, 2);
+  } finally {
+    fs.rmSync(researchBacklogDir, { recursive: true, force: true });
+  }
+
+  const agentQueueDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-queue-'));
+  try {
+    const baseFile = path.join(agentQueueDir, 'base.json');
+    const outputFile = path.join(agentQueueDir, 'out.json');
+    const queueFile = path.join(agentQueueDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    saveQueue(queueFile, [{ id: 'pending', fullName: 'Poète En Attente', wikidataId: 'Q910001', status: 'library', works: ['Recueil'], researchEvidence: [{ title: 'Recueil', verdict: 'poetic', src: 'Wikidata', year: 2018 }], state: 'attente' }]);
+    let calls = 0;
+    const stats = await runSecondAgent({
+      in: baseFile, out: outputFile, attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] }, agentEnrich: false, workers: 1,
+      certifyAgent: async author => {
+        calls++;
+        return { works: author.works, cert: { recueil: 'wd' }, certTrace: { recueil: { sourceCode: 'wd', verdict: 'poetic' } }, authorDecision: { status: 'certifie' } };
+      }
+    });
+    const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    const queue = JSON.parse(fs.readFileSync(queueFile, 'utf8'));
+    assert.strictEqual(calls, 1, 'le second agent autonome doit certifier le candidat de la file');
+    assert.strictEqual(stats.integrated, 1);
+    assert.strictEqual(output.authors.length, 1);
+    assert.strictEqual(queue.authors[0].state, 'integre');
+  } finally {
+    fs.rmSync(agentQueueDir, { recursive: true, force: true });
+  }
+
+  const agentStateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-state-'));
+  try {
+    const baseFile = path.join(agentStateDir, 'base.json');
+    const outputFile = path.join(agentStateDir, 'out.json');
+    const queueFile = path.join(agentStateDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    saveQueue(queueFile, [{
+      id: 'ready', fullName: 'Déjà Certifié', wikidataId: 'Q910004', status: 'library', works: ['Recueil'],
+      workCert: { recueil: 'wd' }, authorCert: { status: 'certifie' }, workTried: '97', state: 'attente'
+    }]);
+    let calls = 0;
+    const stats = await runSecondAgent({
+      in: baseFile, out: outputFile, attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] }, agentEnrich: false, workers: 1,
+      certifyAgent: async author => { calls++; return { works: author.works, cert: {}, authorDecision: { status: 'inconnu' } }; }
+    });
+    assert.strictEqual(calls, 0, 'une certification fiable existante ne doit pas être refaite');
+    assert.strictEqual(stats.integrated, 1);
+    assert.strictEqual(JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors[0].state, 'integre');
+  } finally {
+    fs.rmSync(agentStateDir, { recursive: true, force: true });
+  }
+
+  const agentBatchDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-batch-'));
+  try {
+    const baseFile = path.join(agentBatchDir, 'base.json');
+    const outputFile = path.join(agentBatchDir, 'out.json');
+    const queueFile = path.join(agentBatchDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    saveQueue(queueFile, Array.from({ length: 25 }, (_, index) => ({
+      id: 'pending' + index, fullName: 'Candidat ' + index, wikidataId: 'Q91' + String(index).padStart(4, '0'),
+      status: 'library', works: ['Recueil'], state: 'attente'
+    })));
+    let calls = 0;
+    const stats = await runSecondAgent({
+      in: baseFile, out: outputFile, attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] }, agentEnrich: false, workers: 1,
+      certifyAgent: async author => {
+        calls++;
+        return { works: author.works, cert: { recueil: 'wd' }, certTrace: { recueil: { sourceCode: 'wd', verdict: 'poetic' } }, authorDecision: { status: 'certifie' } };
+      }
+    });
+    const queue = JSON.parse(fs.readFileSync(queueFile, 'utf8'));
+    assert.strictEqual(calls, 20, 'une passe avec repli complet doit rester bornée à 20 candidats');
+    assert.strictEqual(stats.integrated, 20);
+    assert.strictEqual(queue.authors.filter(author => author.state === 'integre').length, 20);
+    assert.strictEqual(queue.authors.filter(author => author.state === 'attente').length, 5);
+  } finally {
+    fs.rmSync(agentBatchDir, { recursive: true, force: true });
+  }
+
+  const agentFallbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-fallback-'));
+  try {
+    const baseFile = path.join(agentFallbackDir, 'base.json');
+    const outputFile = path.join(agentFallbackDir, 'out.json');
+    const queueFile = path.join(agentFallbackDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    saveQueue(queueFile, [{ id: 'pending', fullName: 'Poète Repli', wikidataId: 'Q910002', status: 'library', poetProfile: true, works: ['Recueil'], researchEvidence: [{ title: 'Recueil', verdict: 'neutral', src: 'Wikidata', year: 2018 }], state: 'attente' }]);
+    const modes = [];
+    const stats = await runSecondAgent({
+      in: baseFile, out: outputFile, attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] }, agentEnrich: false, workers: 1,
+      certifyAgent: async (author, opts) => {
+        modes.push({ quickOnly: opts.quickOnly, webCap: opts.webCap });
+        return certifyAuthor(author, opts);
+      },
+      sources: {
+        bnfCatalog: async () => [],
+        ol: async () => [{ title: 'Recueil', subjects: ['Poetry'] }]
+      }
+    });
+    const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    assert.deepStrictEqual(modes.map(mode => mode.quickOnly), [true, false]);
+    assert.strictEqual(modes[1].webCap, 8, 'le repli complet doit rester borné');
+    assert.strictEqual(stats.integrated, 1);
+    assert.strictEqual(output.authors[0].workCert.recueil, 'ol');
+  } finally {
+    fs.rmSync(agentFallbackDir, { recursive: true, force: true });
+  }
+
+  const agentRetryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-retry-'));
+  try {
+    const baseFile = path.join(agentRetryDir, 'base.json');
+    const outputFile = path.join(agentRetryDir, 'out.json');
+    const queueFile = path.join(agentRetryDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    saveQueue(queueFile, [{ id: 'pending', fullName: 'Sans Preuve', wikidataId: 'Q910003', status: 'library', works: ['Inconnu'], state: 'attente' }]);
+    let calls = 0;
+    const certifyAgent = async author => {
+      calls++;
+      return { works: author.works, cert: {}, certTrace: {}, authorDecision: { status: 'poete', src: 'fixture' } };
+    };
+    const options = {
+      in: baseFile, out: outputFile, attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] }, agentEnrich: false, workers: 1, certifyAgent
+    };
+    await runSecondAgent(options);
+    const firstCalls = calls;
+    await runSecondAgent(options);
+    assert.strictEqual(calls, firstCalls, 'un candidat sans progrès ne doit pas être retenté à chaque passe');
+  } finally {
+    fs.rmSync(agentRetryDir, { recursive: true, force: true });
+  }
+
   console.log('Tests du pipeline et de la certification rapide : OK');
 }
 

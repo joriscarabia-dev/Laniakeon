@@ -1138,10 +1138,32 @@ function isBadWikiPage(urlOrTitle) {
   return /^(liste|list[ :]|list of|portail|portal|projet|project|cat[ée]gorie|category|mod[èe]le|template|wikip[ée]dia|wikipedia[ :]|sp[ée]cial|special|aide|help|discussion|talk)[ _:]|^(liste|list of|portail|portal|cat[ée]gorie|category|wikip[ée]dia|sp[ée]cial)\b/i.test(t);
 }
 
+function centuryOfYear(value) {
+  const match = String(value == null ? '' : value).match(/(\d{4})/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  return year ? Math.floor((year - 1) / 100) + 1 : null;
+}
+function authorWorkCenturiesOf(a) {
+  const centuries = new Set();
+  for (const work of (a && a.works) || []) {
+    const century = centuryOfYear(workYearOf(a, work));
+    if (century) centuries.add(century);
+  }
+  return Array.from(centuries).sort((x, y) => x - y);
+}
+function authorCenturiesOf(a) {
+  const workCenturies = authorWorkCenturiesOf(a);
+  if (workCenturies.length) return workCenturies;
+  const birthCentury = centuryOfYear(a && a.birth);
+  return birthCentury ? [birthCentury] : [];
+}
 function authorCenturyOf(a) {
-  const b = parseInt(a.birth, 10);
-  if (!b || b < 1) return null;
-  return Math.floor((b - 1) / 100) + 1;
+  const centuries = authorCenturiesOf(a);
+  return centuries.length ? centuries[0] : null;
+}
+function authorHasCenturyOf(a, century) {
+  return authorCenturiesOf(a).includes(Number(century));
 }
 function romanCentury(n) {
   const map = { 1: 'I', 5: 'V', 10: 'X', 50: 'L', 100: 'C' };
@@ -1195,7 +1217,7 @@ function fillFilterOptions(lib) {
   }
   if (popS) {
     const cents = {};
-    for (const a of lib) { const c = authorCenturyOf(a); if (c) cents[c] = true; }
+    for (const a of lib) { for (const c of authorCenturiesOf(a)) cents[c] = true; }
     const list = Object.keys(cents).map(Number).sort((x, y) => x - y);
     const sig = list.join('|');
     if (popS._sig !== sig) {
@@ -1228,8 +1250,7 @@ function renderLibrary() {
     })
     .filter(a => {
       if (!mselState.siecle.size) return true;
-      const c = authorCenturyOf(a);
-      return !!c && mselState.siecle.has(String(c));
+      return Array.from(mselState.siecle).some(c => authorHasCenturyOf(a, c));
     })
     .sort((a, b) => {
       if (sortMode === 'date') {
