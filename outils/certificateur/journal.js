@@ -10,6 +10,9 @@ const https = require('https');
 const REPO = 'joriscarabia-dev/Laniakeon';
 const ISSUE_TITLE = '\ud83e\uddfe Journal du certificateur';
 const MAX_COMMENT = 55000;
+const MAX_REPORT_INVALIDATIONS = 8;
+const MAX_INVALIDATION_TEXT = 600;
+const MAX_INVALIDATIONS_SECTION = 18000;
 
 function ghReq(method, urlPath, token, body) {
   return new Promise((resolve, reject) => {
@@ -79,6 +82,42 @@ function fmtDur(ms) {
   return h ? h + ' h ' + m + ' min' : (m ? m + ' min ' + (s % 60) + ' s' : s + ' s');
 }
 
+function cleanInvalidationText(value) {
+  return String(value == null ? '' : value)
+    .replace(/```/g, "'''")
+    .replace(/gh[pousr]_[A-Za-z0-9]{20,}/g, '[jeton masqué]')
+    .replace(/github_pat_[A-Za-z0-9_]{20,}/g, '[jeton masqué]')
+    .replace(/sk-[A-Za-z0-9]{20,}/g, '[jeton masqué]')
+    .trim()
+    .slice(0, MAX_INVALIDATION_TEXT);
+}
+
+function publicInvalidation(entry) {
+  const value = entry || {};
+  const fiche = value.fiche || {};
+  const nom = value.auteur || value.nom || fiche.fullName || [fiche.first, fiche.last].filter(Boolean).join(' ');
+  return {
+    auteur: cleanInvalidationText(nom) || 'Auteur inconnu',
+    date: cleanInvalidationText(value.date),
+    raison: cleanInvalidationText(value.raison || value.pourquoi),
+    erreurCommise: cleanInvalidationText(value.erreurCommise || value.erreur),
+    analyse: cleanInvalidationText(value.analyse),
+    categorie: cleanInvalidationText(value.categorie) || 'autre',
+    correction: cleanInvalidationText(value.correction),
+    statut: cleanInvalidationText(value.statut) || 'a-analyser'
+  };
+}
+
+function formatInvalidations(entries) {
+  const list = (Array.isArray(entries) ? entries : []).slice(0, MAX_REPORT_INVALIDATIONS).map(publicInvalidation);
+  while (list.length) {
+    const section = '## Invalidations manuelles à analyser\n```json\n' + JSON.stringify(list, null, 2) + '\n```';
+    if (section.length <= MAX_INVALIDATIONS_SECTION) return section;
+    list.pop();
+  }
+  return '';
+}
+
 function header(rep) {
   const fin = rep.signal
     ? (rep.reason === 'manuel' ? '🛑 arrêt manuel (bouton Arrêter)' : '🛑 arrêté (fermeture ou signal ' + rep.signal + ')')
@@ -101,7 +140,9 @@ function header(rep) {
   if (st.requalif != null) kv.push('re-qualifiés ' + st.requalif);
   if (kv.length) L.push('- Bilan : ' + kv.join(' · '));
   L.push('');
-  return L.join('\n') + '\n';
+  const head = L.join('\n') + '\n';
+  const invalidations = formatInvalidations(rep.invalidations);
+  return head + (invalidations ? '\n' + invalidations + '\n' : '');
 }
 
 /*
@@ -136,4 +177,4 @@ async function sendReport(rep) {
   return { ok: true, issue: num, comments: posted };
 }
 
-module.exports = { sendReport, header, chunk, ghReq, ISSUE_TITLE, REPO };
+module.exports = { sendReport, header, chunk, ghReq, ISSUE_TITLE, REPO, formatInvalidations, publicInvalidation };
