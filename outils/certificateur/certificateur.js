@@ -15,8 +15,8 @@
 const fs = require('fs');
 const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
-const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
-const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats } = require('./pipeline');
+const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, hasReliableWorkCert, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
+const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats, mergeRemovalsData } = require('./pipeline');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 const { runWithLogChannel, installLogProtocol } = require('./log-channel');
 installLogProtocol();
@@ -70,10 +70,10 @@ function normWorkKey(s) {
 
 function certificationStats(authors, previousCerts) {
   const previous = previousCerts || new Map();
-  const countCertified = cert => Object.values(cert || {}).filter(value => RELIABLE_CERTS.has(value) || USER_CERTS.has(value)).length;
+  const countCertified = (cert, author) => Object.entries(cert || {}).filter(([key, value]) => hasReliableWorkCert(author, { [key]: value }) || USER_CERTS.has(value)).length;
   const totalWorks = (authors || []).reduce((sum, a) => sum + (a.works || []).length, 0);
-  const certifiedWorks = (authors || []).reduce((sum, a) => sum + countCertified(a.workCert), 0);
-  const previousCertifiedWorks = (authors || []).reduce((sum, a) => sum + countCertified(previous.get(a)), 0);
+  const certifiedWorks = (authors || []).reduce((sum, a) => sum + countCertified(a.workCert, a), 0);
+  const previousCertifiedWorks = (authors || []).reduce((sum, a) => sum + countCertified(previous.get(a), a), 0);
   const rate = count => totalWorks > 0 ? (count / totalWorks * 100).toFixed(1) : '0.0';
   const certificationRate = rate(certifiedWorks);
   const previousRate = rate(previousCertifiedWorks);
@@ -272,6 +272,7 @@ function repairBase(base) {
     const ws = [].concat(poor.works || []);
     for (const w of ws) if ((rich.works || []).indexOf(w) < 0) (rich.works = rich.works || []).push(w);
     rich.workCert = Object.assign({}, poor.workCert || {}, rich.workCert || {});
+    rich.workCertTrace = Object.assign({}, poor.workCertTrace || {}, rich.workCertTrace || {});
     rich.owned = [].concat(rich.owned || [], poor.owned || []);
     rich.manualWorks = [].concat(rich.manualWorks || [], poor.manualWorks || []);
     if (!rich.authorCert && poor.authorCert) rich.authorCert = poor.authorCert;
@@ -772,7 +773,8 @@ function parseBnfTypes(xml) {
       const c = /code="a">([^<]*)</.exec(f[1]);
       if (c) authors.push(c[1]);
     }
-    if (title) out.push({ title, types, subjects, authors, deweys: extractDeweyCodes(rec) });
+    const ark = /ark:\/12148\/[A-Za-z0-9]+/.exec(rec);
+    if (title) out.push({ title, types, subjects, authors, deweys: extractDeweyCodes(rec), ark: ark ? ark[0] : '' });
   }
   return out;
 }
@@ -780,7 +782,9 @@ function parseBnfTypes(xml) {
 /* Verdict d'une œuvre d'après les notices du catalogue BnF : null si aucune notice
  * ne correspond au titre ; 'texte' si BnF connaît un imprimé (genre non précisé) ;
  * 'prose' si le document est une partition, un son, une image, une carte… */
-const BNF_POETRY_SUBJECT_RE = /(po[e\u00e9\u00e8]si|poetry|poem)/i;
+const BNF_POETRY_SUBJECT_RE = /(po[e\u00e9\u00e8]sie|po[e\u00e9\u00e8]mes?|poetry)/i;
+const BNF_TITLE_POETRY_RE = /(po[e\u00e9\u00e8]sie|po[e\u00e9\u00e8]tique|po[e\u00e9\u00e8]mes?|poetry|sonnet|[ée]l[ée]gie|alexandrin)/i;
+const BNF_PROSE_SUBJECT_RE = /(essai|philosophi|critique|th[ée]orie|psychanalyse|roman|nouvelle|biograph|m[ée]moire|correspondance|esth[ée]tique|linguistique|s[ée]miologie)/i;
 /* Une notice ne compte que si l'un de ses auteurs (100/700) partage un token avec
  * l'auteur visé — évite de juger une œuvre d'après un homonyme. */
 function nameTokens(s) {
@@ -801,23 +805,47 @@ function wikidataIdentityConflict(autLabel, author) {
   if (!toksA.length || !toksB.length) return false;
   return !toksA.some(t => toksB.indexOf(t) >= 0);
 }
+function bnfVerdictResult(verdict, src, proofType, matched, reason) {
+  const subjects = [];
+  const types = [];
+  const deweys = [];
+  const arks = [];
+  for (const record of matched || []) {
+    for (const subject of record.subjects || []) if (!subjects.includes(subject)) subjects.push(subject);
+    for (const type of record.types || []) if (!types.includes(type)) types.push(type);
+    for (const dewey of record.deweys || []) if (!deweys.includes(dewey)) deweys.push(dewey);
+    const ark = record.ark || record.recordIdentifier || record.id;
+    if (ark && !arks.includes(ark)) arks.push(ark);
+  }
+  return { verdict, src, proofType, reason: reason || src, subjects, types, deweys, arks };
+}
+
 function bnfWorkVerdict(records, workTitle, authorName) {
   const matched = (records || []).filter(r => titleMatches(r.title, workTitle) && authorCompatible(r.authors, authorName));
   if (!matched.length) return null;
   const allTypes = [];
-  for (const r of matched) for (const t of (r.types || [])) if (allTypes.indexOf(t) < 0) allTypes.push(t);
-  if (matched.some(r => (r.subjects || []).some(su => BNF_POETRY_SUBJECT_RE.test(su)))) return { verdict: 'poetic', src: 'BnF : sujet (606/608) po\u00e9sie' };
-  if (matched.some(r => BNF_POETRY_SUBJECT_RE.test(r.title || ''))) return { verdict: 'poetic', src: 'BnF : partition d\u2019un texte signal\u00e9 \u00ab po\u00e9sie \u00bb' };
+  const allSubjects = [];
+  for (const r of matched) {
+    for (const t of (r.types || [])) if (allTypes.indexOf(t) < 0) allTypes.push(t);
+    for (const s of (r.subjects || [])) if (allSubjects.indexOf(s) < 0) allSubjects.push(s);
+  }
+  const poeticSubjects = allSubjects.filter(subject => BNF_POETRY_SUBJECT_RE.test(subject));
+  const proseSubjects = allSubjects.filter(subject => BNF_PROSE_SUBJECT_RE.test(subject));
+  if (proseSubjects.length) {
+    return bnfVerdictResult('texte', 'BnF : sujet ' + proseSubjects[0] + ' — essai, philosophie ou critique, à vérifier', 'subject-review', matched, 'Le sujet BnF ne certifie pas une œuvre poétique originale');
+  }
+  if (poeticSubjects.length) return bnfVerdictResult('poetic', 'BnF : sujet (606/608) poésie — ' + poeticSubjects[0], 'subject', matched, 'Sujet BnF 606/608 explicitement poétique');
+  if (matched.some(r => BNF_TITLE_POETRY_RE.test(r.title || ''))) return bnfVerdictResult('texte', 'BnF : titre poétique sans sujet 606/608 — indice seulement', 'title', matched, 'Le titre ne suffit pas à certifier une œuvre poétique');
   const media = allTypes.filter(t => BNF_MEDIA[t]);
-  if (media.length && allTypes.indexOf('txt') < 0) return { verdict: 'prose', src: 'BnF : ' + BNF_MEDIA[media[0]] };
+  if (media.length && allTypes.indexOf('txt') < 0) return bnfVerdictResult('prose', 'BnF : ' + BNF_MEDIA[media[0]], 'media', matched, 'Type de document BnF non poétique');
   const dewey = matched.map(r => (r.deweys || []).find(isFrenchLiteratureDewey)).find(Boolean)
     || matched.map(r => (r.subjects || []).map(subject => extractDeweyCodes(subject).find(isFrenchLiteratureDewey)).find(Boolean)).find(Boolean);
-  if (dewey) return { verdict: 'poetic', src: 'BnF : Dewey ' + dewey };
+  if (dewey) return bnfVerdictResult('texte', 'BnF : Dewey ' + dewey + ' — indice seulement, sujet poétique requis', 'dewey', matched, 'Le code Dewey 841/841.91 ne certifie pas à lui seul une œuvre poétique');
   if (allTypes.indexOf('txt') >= 0) {
     const hasS2 = matched.some(r => (r.subjects || []).some(su => /\bS2\b|texte/i.test(su)));
-    if (hasS2) return { verdict: 'texte', src: 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)' };
-    return { verdict: 'texte', src: 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)' };
+    return bnfVerdictResult('texte', hasS2 ? 'BnF : texte imprim\u00e9 (sujet S2 d\u00e9tect\u00e9, \u00e0 v\u00e9rifier)' : 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)', 'text', matched, hasS2 ? 'Sujet S2 d\u00e9tect\u00e9, genre po\u00e9tique \u00e0 confirmer' : 'Texte imprimé sans sujet poétique explicite');
   }
+  if (matched.some(r => WORK_POETRY_RE.test(r.title || ''))) return bnfVerdictResult('texte', 'BnF : titre sans sujet 606/608 — indice seulement', 'title', matched, 'Le titre ne suffit pas à certifier une œuvre poétique');
   return null;
 }
 
@@ -830,7 +858,17 @@ function bnfQuickEvidence(records, works, author) {
   }
   for (const title of works || []) {
     const verdict = bnfWorkVerdict(records, title, author);
-    if (verdict) evidence.push({ title, verdict: verdict.verdict, src: verdict.src });
+    if (verdict) evidence.push({
+      title,
+      verdict: verdict.verdict,
+      src: verdict.src,
+      proofType: verdict.proofType,
+      reason: verdict.reason,
+      subjects: verdict.subjects,
+      types: verdict.types,
+      deweys: verdict.deweys,
+      arks: verdict.arks
+    });
   }
   return { evidence, deweys: Array.from(deweys) };
 }
@@ -929,20 +967,61 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     const k = normWorkKey(it && it.title);
     if (!k || !it.verdict) continue;
     const prev = byKey[k];
-    if (!prev || (prev.v === 'neutral' && it.verdict !== 'neutral')) byKey[k] = { v: it.verdict, src: it.src || 'Wikidata' };
+    if (!prev || (prev.v === 'neutral' && it.verdict !== 'neutral')) byKey[k] = {
+      v: it.verdict,
+      src: it.src || 'Wikidata',
+      proofType: it.proofType,
+      reason: it.reason,
+      subjects: it.subjects,
+      types: it.types,
+      deweys: it.deweys,
+      arks: it.arks
+    };
   }
   const manual = new Set(a.manualWorks || []);
   const owned = a.owned || [];
   const cert = Object.assign({}, a.workCert || {});
+  const certTrace = Object.assign({}, a.workCertTrace || {});
   const llm = llmMap || {};
   const works = [];
   let certified = 0, removed = 0, flagged = 0;
+  const validBnFTrace = key => {
+    const trace = certTrace[key];
+    return !!trace && trace.proofType === 'subject' && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
+  };
+  const makeTrace = (key, sourceCode, entry) => ({
+    source: entry && entry.src || sourceCode,
+    sourceCode,
+    verdict: 'poetic',
+    reason: entry && entry.reason || entry && entry.src || 'Source fiable de certification',
+    proofType: entry && entry.proofType || (sourceCode === 'bnf' ? 'subject' : 'source'),
+    date: new Date().toISOString(),
+    rule: 'V' + APP_VER,
+    subjects: entry && Array.isArray(entry.subjects) ? entry.subjects : [],
+    types: entry && Array.isArray(entry.types) ? entry.types : [],
+    deweys: entry && Array.isArray(entry.deweys) ? entry.deweys : [],
+    arks: entry && Array.isArray(entry.arks) ? entry.arks : []
+  });
+  for (const [key, source] of Object.entries(cert)) {
+    if (source === 'bnf' && !validBnFTrace(key)) {
+      delete cert[key];
+      delete certTrace[key];
+      if (a.workCert) delete a.workCert[key];
+      flagged++;
+      note(key, 'conservée — ancienne certification BnF sans preuve explicite, à revérifier', 'réconciliation V' + APP_VER);
+    }
+  }
   const existingWorks = new Set((a.works || []).map(w => normWorkKey(w) || String(w).toLowerCase()));
   for (const w of (a.works || [])) {
     if (manual.has(w) || owned.indexOf(w) >= 0) { note(w, 'poss\u00e9d\u00e9e ou manuelle \u2014 prot\u00e9g\u00e9e'); works.push(w); continue; }
     const wk = normWorkKey(w) || String(w).toLowerCase();
-    if (!existingWorks.has(wk)) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; if (a.workCert && a.workCert[wk]) delete a.workCert[wk]; continue; }
-    if (cert[wk] === 'fiable') { note(w, 'conserv\u00e9e \u2014 liste fiable de l\'utilisateur', 'fiable'); works.push(w); continue; }
+    if (!existingWorks.has(wk)) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; delete cert[wk]; delete certTrace[wk]; if (a.workCert) delete a.workCert[wk]; continue; }
+    if (cert[wk] === 'fiable' || cert[wk] === 'admin') {
+      if (!certTrace[wk]) certTrace[wk] = makeTrace(wk, cert[wk], { src: 'utilisateur', reason: 'certification manuelle de l\'utilisateur', proofType: 'user' });
+      note(w, 'conserv\u00e9e \u2014 liste fiable de l\'utilisateur', cert[wk]);
+      works.push(w);
+      continue;
+    }
     if (!isPoetryWork(w)) { note(w, 'retir\u00e9e \u2014 titre hors po\u00e9sie', 'filtre de titre'); removed++; continue; }
     const k = wk;
     const entry = byKey[k];
@@ -950,8 +1029,16 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     const vsrc = entry ? entry.src : 'Wikidata';
     const lv = llm[w] || llm[normWorkKey(w)] || null;
     if (v === 'poetic') {
+      const sourceCode = vsrc === 'Wikidata' ? 'wd' : (vsrc.indexOf('BnF') >= 0 ? 'bnf' : (vsrc.indexOf('Google Books') >= 0 ? 'gb' : 'ol'));
+      if (sourceCode === 'bnf' && !entry.proofType) {
+        note(w, 'conserv\u00e9e \u2014 certification BnF sans sujet explicite, à revérifier', vsrc);
+        flagged++;
+        works.push(w);
+        continue;
+      }
       if (!cert[k]) certified++;
-      cert[k] = vsrc === 'Wikidata' ? 'wd' : (vsrc.indexOf('BnF') >= 0 ? 'bnf' : (vsrc.indexOf('Google Books') >= 0 ? 'gb' : 'ol'));
+      cert[k] = sourceCode;
+      certTrace[k] = makeTrace(k, sourceCode, entry);
       note(w, 'certifi\u00e9e', vsrc);
       works.push(w);
       continue;
@@ -968,6 +1055,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     if ((v == null || v === 'neutral') && lv === 'poesie') {
       if (!cert[k]) certified++;
       cert[k] = 'llm';
+      certTrace[k] = makeTrace(k, 'llm', { src: 'LLM local', reason: 'classification locale, à confirmer par une source fiable', proofType: 'llm' });
       note(w, 'certifi\u00e9e', v === 'neutral' ? 'LLM local (Wikidata neutre)' : 'LLM local');
       works.push(w);
       continue;
@@ -980,8 +1068,10 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     const k = normWorkKey(w) || String(w).toLowerCase();
     if (k) keptKeys.add(k);
   }
-  for (const k of Object.keys(cert)) if (!keptKeys.has(k)) { delete cert[k]; delete a.workCert[k]; }
-  return { works, cert, certified, removed, flagged };
+  for (const k of Object.keys(cert)) if (!keptKeys.has(k)) { delete cert[k]; delete certTrace[k]; if (a.workCert) delete a.workCert[k]; }
+  for (const k of Object.keys(certTrace)) if (!cert[k]) delete certTrace[k];
+  a.workCertTrace = certTrace;
+  return { works, cert, certTrace, certified, removed, flagged };
 }
 
 async function certifyAuthor(a, opts) {
@@ -1050,6 +1140,8 @@ async function certifyAuthor(a, opts) {
     if (opts.secondControl !== false) {
       const control = secondControl(a, r, wdWorks);
       r.cert = control.cert;
+      r.certTrace = control.certTrace || r.certTrace || {};
+      a.workCertTrace = r.certTrace;
       r.flagged = (r.flagged || 0) + control.withdrawn;
       r.secondControl = { withdrawn: control.withdrawn };
       for (const item of control.notes) {
@@ -1148,7 +1240,17 @@ async function certifyAuthor(a, opts) {
       } catch (e) { /* réseau indisponible : l'œuvre reste conservée */ }
     }
     if (bv && bv.verdict === 'poetic') {
-      extraByIndex[workIndex] = { title: w, verdict: 'poetic', src: bv.src };
+      extraByIndex[workIndex] = {
+        title: w,
+        verdict: 'poetic',
+        src: bv.src,
+        proofType: bv.proofType,
+        reason: bv.reason,
+        subjects: bv.subjects,
+        types: bv.types,
+        deweys: bv.deweys,
+        arks: bv.arks
+      };
       process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = sujet po\u00e9sie \u2014 certifi\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       return;
     }
@@ -1201,6 +1303,8 @@ async function certifyAuthor(a, opts) {
   if (opts.secondControl !== false) {
     const control = secondControl(a, r, wdWorks.concat(extraByIndex.filter(Boolean)));
     r.cert = control.cert;
+    r.certTrace = control.certTrace || r.certTrace || {};
+    a.workCertTrace = r.certTrace;
     const previousKeys = new Set(Object.keys(previousCert));
     r.certified = Object.keys(r.cert).filter(key => !previousKeys.has(key)).length;
     r.flagged = (r.flagged || 0) + control.withdrawn;
@@ -1529,9 +1633,13 @@ function auditAuthors(authors) {
  *                   poétique certifiée — retiré seulement avec --prune-authors ;
  *  - 'inconnu'    : aucune information exploitable en ligne — conservé en l'état, plus jamais retraité.
  */
+function certifiedWorkCount(a, cert) {
+  return Object.entries(cert || {}).filter(([key, value]) => hasReliableWorkCert(a, { [key]: value }) || USER_CERTS.has(value)).length;
+}
+
 function poetProof(a, cert) {
-  const nCert = Object.keys(cert || {}).length;
-  if (nCert) return { status: 'certifie', src: nCert + ' \u0153uvre(s) certifi\u00e9e(s)' };
+  const reliableCount = certifiedWorkCount(a, cert);
+  if (reliableCount) return { status: 'certifie', src: reliableCount + ' \u0153uvre(s) certifi\u00e9e(s)' };
   const authority = authorityProof(a);
   if (authority && authority.status === 'certifie') return authority;
   const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400), authorityText(a)].join(' ');
@@ -1548,11 +1656,11 @@ function authorCertStatus(a, cert) {
   const txt = [(a.occupations || []).join(' '), a.description || '', String(a.bio || '').slice(0, 400), authorityText(a)].join(' ');
   if (authority && authority.status === 'ecarte' && !a.poetProfile && !POET_STRONG_RE.test(txt)) return authority;
   if (suspectAuthor(a) || isMusicianAuthor(a)) {
-    const hasCertifiedWorks = Object.keys(cert || {}).length > 0;
-    if (!hasCertifiedWorks) {
+    const reliableCount = certifiedWorkCount(a, cert);
+    if (!reliableCount) {
       return { status: 'ecarte', src: 'profil non po\u00e9tique : ' + (nonPoetReason(a) || 'm\u00e9tier non po\u00e9tique') + ' (aucune \u0153uvre de po\u00e9sie certifi\u00e9e)' };
     }
-    return { status: 'certifie', src: Object.keys(cert || {}).length + ' \u0153uvre(s) certifi\u00e9e(s) (profil non po\u00e9tique mais \u0153uvres valid\u00e9es)' };
+    return { status: 'certifie', src: reliableCount + ' \u0153uvre(s) certifi\u00e9e(s) (profil non po\u00e9tique mais \u0153uvres valid\u00e9es)' };
   }
   return { status: 'inconnu', src: officialSources(a).length ? 'sources officielles sans preuve po\u00e9tique' : 'aucune information en ligne' };
 }
@@ -1650,7 +1758,11 @@ async function ghPushFile(repo, token, filePath, obj, message) {
 
 async function ghPushBase(repo, token, base, message, removals) {
   await ghPushFile(repo, token, 'poesie-xxe/data/base.json', base, message);
-  if (removals) await ghPushFile(repo, token, 'poesie-xxe/data/removals.json', removals, 'Certificateur de bureau \u2014 journal des auteurs \u00e9cart\u00e9s et des \u0153uvres retir\u00e9es');
+  if (removals) {
+    const latest = await ghDownloadRemovals(repo);
+    const merged = mergeRemovalsData(latest, removals);
+    await ghPushFile(repo, token, 'poesie-xxe/data/removals.json', merged, 'Certificateur de bureau \u2014 journal des auteurs \u00e9cart\u00e9s et des \u0153uvres retir\u00e9es');
+  }
   return true;
 }
 
@@ -1702,6 +1814,7 @@ function planReprise(oldAuthors, curAuthors, removals) {
     if (all.some(w => normWorkKey(w) === wk)) { reintegreesOeuvres++; oeuvresReprises.push({ auteur: o.auteur, oeuvre: o.oeuvre }); continue; }
     holder.works = (holder.works || []).concat([o.oeuvre]);
     if (holder.workCert) delete holder.workCert[wk];
+    if (holder.workCertTrace) delete holder.workCertTrace[wk];
     reintegreesOeuvres++;
     oeuvresReprises.push({ auteur: o.auteur, oeuvre: o.oeuvre });
   }
@@ -2220,6 +2333,14 @@ async function loadRunBase(opts) {
   }
 }
 
+function hasLegacyBnFCertification(a) {
+  return Object.entries(a && a.workCert || {}).some(([key, value]) => {
+    if (value !== 'bnf') return false;
+    const trace = a.workCertTrace && a.workCertTrace[key];
+    return !trace || trace.proofType !== 'subject' || trace.sourceCode !== 'bnf' || trace.verdict !== 'poetic';
+  });
+}
+
 function needsCertification(a) {
   if (a.status !== 'library' || !(a.works || []).length) return false;
   const status = a.authorCert && a.authorCert.status;
@@ -2228,7 +2349,7 @@ function needsCertification(a) {
   const manual = a.manualWorks || [];
   const owned = a.owned || [];
   const uncertified = (a.works || []).some(work => manual.indexOf(work) < 0 && owned.indexOf(work) < 0 && !cert[normWorkKey(work)]);
-  return uncertified || !status;
+  return uncertified || !status || hasLegacyBnFCertification(a);
 }
 
 function applyAnalyzedInvalidations(base, removals) {
@@ -2268,7 +2389,9 @@ function agentNeedsEnrichment(author) {
 
 function agentNeedsCertification(author) {
   const status = author.authorCert && author.authorCert.status;
-  if (status === 'inconnu' || status === 'ecarte' || status === 'a-verifier' || author.workTried === APP_VER) return false;
+  if (status === 'ecarte' || status === 'a-verifier') return false;
+  if (hasLegacyBnFCertification(author)) return true;
+  if (status === 'inconnu' || author.workTried === APP_VER) return false;
   return needsCertification(author) || !author.authorCert;
 }
 
@@ -2322,8 +2445,7 @@ async function enrichAgentAuthors(authors, opts) {
 async function certifyAgentAuthors(authors, opts) {
   const stats = { changed: 0, certified: 0, removed: 0, flagged: 0, statusChanged: 0, processed: [], excludedAuthors: [] };
   const certify = opts.certifyAgent || certifyAuthor;
-  const reliable = new Set(['bnf', 'wd', 'ol', 'gb', 'fiable', 'admin']);
-  const countCert = cert => Object.values(cert || {}).filter(value => reliable.has(value)).length;
+  const countCert = (author, cert) => certifiedWorkCount(author, cert);
   await pool(authors, Math.max(1, Math.min(4, opts.workers || 3)), async author => {
     if (agentAborted(opts)) return;
     const beforeWorks = JSON.stringify(author.works || []);
@@ -2335,7 +2457,8 @@ async function certifyAgentAuthors(authors, opts) {
     if (!result) { author.workTried = APP_VER; return; }
     author.works = result.works || author.works || [];
     author.workCert = result.cert || author.workCert || {};
-    const madeProgress = (result.certified || 0) > 0 || (result.removed || 0) > 0 || countCert(author.workCert) > countCert(beforeCert) || beforeWorks !== JSON.stringify(author.works);
+    author.workCertTrace = result.certTrace || author.workCertTrace || {};
+    const madeProgress = (result.certified || 0) > 0 || (result.removed || 0) > 0 || countCert(author, author.workCert) > countCert(author, beforeCert) || beforeWorks !== JSON.stringify(author.works);
     if (madeProgress) delete author.workTried;
     else author.workTried = APP_VER;
     const decision = result.authorDecision || authorCertStatus(author, author.workCert);
@@ -2344,7 +2467,7 @@ async function certifyAgentAuthors(authors, opts) {
       stats.excludedAuthors.push(author);
       if (opts.onAuthorDecision) opts.onAuthorDecision(author, decision);
     }
-    stats.certified += Math.max(0, countCert(author.workCert) - countCert(beforeCert));
+    stats.certified += Math.max(0, countCert(author, author.workCert) - countCert(author, beforeCert));
     stats.removed += result.removed || 0;
     stats.flagged += result.flagged || 0;
     if (beforeStatus !== author.authorCert.status || beforeSource !== author.authorCert.src) stats.statusChanged++;
@@ -2593,9 +2716,10 @@ async function runRecherche(opts) {
         const certification = await (opts.certifyResearch || certifyAuthor)(author, localOpts);
         author.works = certification.works;
         author.workCert = certification.cert;
+        author.workCertTrace = certification.certTrace || author.workCertTrace || {};
         const decision = certification.authorDecision || authorCertStatus(author, certification.cert);
         stampAuthorCert(author, decision);
-        if (decision.status === 'certifie') process.stderr.write('  ✅ ' + authorName(author) + ' : ' + Object.keys(certification.cert || {}).length + ' œuvre(s) certifiée(s) — candidat certifié\n');
+        if (decision.status === 'certifie') process.stderr.write('  ✅ ' + authorName(author) + ' : ' + certifiedWorkCount(author, certification.cert) + ' œuvre(s) certifiée(s) — candidat certifié\n');
         return author;
       }),
       onCertified: autoIntegrate ? scheduleController : undefined
@@ -2691,9 +2815,10 @@ function parseArgs(argv) {
 function resetBase(base) {
   let n = 0;
   for (const a of base.authors || []) {
-    if (a.authorCert || (a.workCert && Object.keys(a.workCert).length)) {
+    if (a.authorCert || (a.workCert && Object.keys(a.workCert).length) || (a.workCertTrace && Object.keys(a.workCertTrace).length)) {
       delete a.authorCert;
       a.workCert = {};
+      a.workCertTrace = {};
       n++;
     }
   }
@@ -2848,6 +2973,7 @@ async function main() {
     const r = await certifyAuthor(a, opts);
     a.works = r.works;
     a.workCert = r.cert;
+    a.workCertTrace = r.certTrace || a.workCertTrace || {};
     stampAuthorCert(a, r.authorDecision || authorCertStatus(a, r.cert));
     delete a.repriseAnalyses;
     if (!r.certified && !r.removed) a.workTried = APP_VER; else delete a.workTried;
@@ -2999,10 +3125,19 @@ function importerFiables(base) {
       if (!a._fiableLites.has(target)) a._fiableLites.set(target, target);
     }
     if (!a.workCert) a.workCert = {};
-    if (!a.workCert[target]) { a.workCert[target] = 'fiable'; stats.certifiees++; }
+    if (!a.workCertTrace) a.workCertTrace = {};
+    if (!a.workCert[target]) {
+      a.workCert[target] = 'fiable';
+      a.workCertTrace[target] = {
+        source: 'fiables.csv', sourceCode: 'fiable', verdict: 'poetic',
+        reason: 'œuvre inscrite dans la liste fiable de l’utilisateur', proofType: 'user',
+        date: new Date().toISOString(), rule: 'V' + APP_VER, subjects: [], types: [], deweys: [], arks: []
+      };
+      stats.certifiees++;
+    }
   }
   for (const a of vus) delete a._fiableLites;
   return stats;
 }
 
-module.exports = { certificationStats, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };

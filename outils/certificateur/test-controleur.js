@@ -16,7 +16,8 @@ assert.strictEqual(quickAuthorDecision({ wikidataId: 'Q1', researchEvidence: [{ 
 assert.strictEqual(quickAuthorDecision({ poetProfile: true }), null);
 
 assert.strictEqual(secondWork('Recueil', 'llm', []).cert, null);
-assert.strictEqual(secondWork('Recueil', 'llm', [{ title: 'Recueil', verdict: 'poetic', src: 'BnF : poésie' }]).cert, 'bnf');
+assert.strictEqual(secondWork('Recueil', 'llm', [{ title: 'Recueil', verdict: 'poetic', src: 'BnF : Dewey 841.91', proofType: 'dewey' }]).cert, null);
+assert.strictEqual(secondWork('Recueil', 'llm', [{ title: 'Recueil', verdict: 'poetic', src: 'BnF : sujet poésie', proofType: 'subject' }]).cert, 'bnf');
 assert.strictEqual(secondWork('Recueil', 'wd', []).cert, 'wd');
 assert.strictEqual(secondWork('Recueil', 'wd', [{ title: 'Recueil', verdict: 'prose', src: 'Wikidata' }]).cert, null);
 assert.strictEqual(secondWork('Recueil', 'fiable', []).cert, 'fiable');

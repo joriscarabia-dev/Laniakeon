@@ -1,3 +1,12 @@
+## V92 — 2026-12-29 01:43 UTC
+- La certification BnF des œuvres exige un sujet `606`/`608` explicitement poétique ; Dewey `841`/`841.91`, le titre et les mentions d'essai ou de philosophie ne certifient plus à eux seuls.
+- Ajoute `workCertTrace` par œuvre normalisée : source, raison, preuve, date, règle, sujets, types, Dewey et ARK disponibles. La fiche de l'interface affiche cette preuve et ne compte que les certifications valides.
+- Les anciennes certifications BnF sans trace sont réexaminées et conservées à vérifier ; les certifications `fiable` et `admin` restent protégées.
+- Une occupation BnF de poète explicite peut certifier un auteur ; un Dewey seul le laisse au statut d'indice/à confirmer.
+- Fusionne le journal distant et local avant publication pour préserver les invalidations manuelles et leurs analyses, y compris le cas François Cheng.
+- Ajoute les tests de non-régression Bachelard/Cheng, les traces, la file d'attente et la fusion des invalidations.
+- Conserve la détection S2 de la V91 du Jardinier dans la trace des textes imprimés, sans rétablir la certification Dewey.
+
 ## V91 — 2026-12-29 01:28 UTC (Jardinier, rapport #8170449592)
 - Ajout d'une vérification systématique du sujet **S2** dans `bnfWorkVerdict` pour les œuvres de type `txt`
 - Les œuvres avec type `txt` et sujet S2 (ou contenant 'texte') sont maintenant marquées comme `verdict: 'texte'` avec source explicite

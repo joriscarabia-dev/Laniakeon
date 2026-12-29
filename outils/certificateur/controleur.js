@@ -70,15 +70,36 @@ function matchingEvidence(title, evidence) {
   });
 }
 
+function reliableWorkCert(author, key, value) {
+  if (!RELIABLE_CERTS.has(value)) return false;
+  if (value !== 'bnf') return true;
+  const trace = author && author.workCertTrace && author.workCertTrace[key];
+  return !!trace && trace.proofType === 'subject' && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
+}
+
+function hasReliableWorkCert(author, cert) {
+  return Object.entries(cert || {}).some(([key, value]) => reliableWorkCert(author, key, value));
+}
+
+function reliablePoeticEvidence(item) {
+  if (!item || item.verdict !== 'poetic') return false;
+  const source = evidenceSource(item.src);
+  return source === 'bnf' ? item.proofType === 'subject' : !!source;
+}
+
 function quickAuthorDecision(a) {
   const cert = Object.assign({}, a && a.workCert || {});
   const evidence = a && Array.isArray(a.researchEvidence) ? a.researchEvidence : [];
+  let reliableEvidence = hasReliableWorkCert(a, cert);
   for (const item of evidence) {
-    if (!item || item.verdict !== 'poetic') continue;
+    if (!reliablePoeticEvidence(item)) continue;
     const source = evidenceSource(item.src || (a.wikidataId ? 'Wikidata' : ''));
-    if (source && normKey(item.title)) cert[normKey(item.title)] = source;
+    if (source && normKey(item.title)) {
+      cert[normKey(item.title)] = source;
+      reliableEvidence = true;
+    }
   }
-  if (Object.values(cert).some(value => RELIABLE_CERTS.has(value))) {
+  if (reliableEvidence) {
     return { status: 'certifie', src: 'au moins une œuvre associée est poétique dans une source fiable' };
   }
   const authority = authorityProof(a);
@@ -96,7 +117,7 @@ function quickAuthorDecision(a) {
 function secondWork(title, source, evidence) {
   if (USER_CERTS.has(source)) return { cert: source };
   const matches = matchingEvidence(title, evidence);
-  const poetic = matches.find(item => item.verdict === 'poetic' && evidenceSource(item.src));
+  const poetic = matches.find(reliablePoeticEvidence);
   const prose = matches.find(item => item.verdict === 'prose' && evidenceSource(item.src));
   if (poetic) {
     return { cert: source === 'llm' ? evidenceSource(poetic.src) : source, source: poetic.src || source };
@@ -108,7 +129,7 @@ function secondWork(title, source, evidence) {
 
 function secondAuthor(a, cert) {
   const values = Object.values(cert || {});
-  const reliable = values.some(value => RELIABLE_CERTS.has(value));
+  const reliable = hasReliableWorkCert(a, cert);
   const userProof = values.some(value => USER_CERTS.has(value));
   const sources = officialSources(a);
   const text = authorText(a);
@@ -134,23 +155,44 @@ function secondAuthor(a, cert) {
 
 function secondControl(author, result, evidence) {
   const cert = Object.assign({}, result && result.cert || {});
+  const certTrace = Object.assign({}, result && result.certTrace || author && author.workCertTrace || {});
   const notes = [];
   let withdrawn = 0;
   for (const work of result && result.works || []) {
     const key = normKey(work);
     const source = cert[key];
     if (!source) continue;
+    const trace = certTrace[key];
+    if (source === 'bnf' && (!trace || trace.proofType !== 'subject' || trace.sourceCode !== 'bnf' || trace.verdict !== 'poetic')) {
+      delete cert[key];
+      delete certTrace[key];
+      withdrawn++;
+      notes.push({ oeuvre: work, action: 'conservée — à vérifier : ancienne certification BnF sans sujet explicite', source: 'réconciliation des preuves' });
+      continue;
+    }
     const decision = secondWork(work, source, evidence);
     if (!decision.cert) {
       delete cert[key];
+      delete certTrace[key];
       withdrawn++;
       notes.push({ oeuvre: work, action: 'conservée — à vérifier : certification non confirmée par le second contrôle', source: decision.reason || '' });
     } else if (decision.cert !== source) {
       cert[key] = decision.cert;
+      const previousTrace = certTrace[key];
+      certTrace[key] = previousTrace && previousTrace.sourceCode === decision.cert ? previousTrace : {
+        source: decision.source || decision.cert,
+        sourceCode: decision.cert,
+        verdict: 'poetic',
+        reason: 'certification confirmée par le second contrôle',
+        proofType: decision.cert === 'bnf' ? 'subject' : 'source',
+        date: new Date().toISOString(),
+        rule: 'second-controle'
+      };
       notes.push({ oeuvre: work, action: 'certifiée par le second contrôle avec une source fiable', source: decision.source || decision.cert });
     }
   }
-  return { cert, notes, withdrawn, authorDecision: secondAuthor(author, cert) };
+  for (const key of Object.keys(certTrace)) if (!cert[key]) delete certTrace[key];
+  return { cert, certTrace, notes, withdrawn, authorDecision: secondAuthor(Object.assign({}, author, { workCertTrace: certTrace }), cert) };
 }
 
 function analyzeInvalidation(entry) {
@@ -191,6 +233,8 @@ module.exports = {
   normKey,
   authorName,
   officialSources,
+  reliableWorkCert,
+  hasReliableWorkCert,
   integrationDecision,
   quickAuthorDecision,
   secondWork,
