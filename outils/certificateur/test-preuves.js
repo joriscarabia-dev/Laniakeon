@@ -79,6 +79,29 @@ const userResult = applyCertification(userAuthor, [], null, {});
 assert.strictEqual(userResult.cert.recueil, 'fiable');
 assert.strictEqual(userResult.certTrace.recueil.proofType, 'user');
 
+const orphanAuthor = {
+  fullName: 'Verdicts orphelins',
+  works: ['Recueil'],
+  workCert: { recueil: 'wd', disparu: 'wd' },
+  workCertTrace: { disparu: { proofType: 'source' } }
+};
+const orphanDetail = [];
+const orphanResult = applyCertification(orphanAuthor, [], null, { detail: orphanDetail });
+assert.strictEqual(orphanResult.cert.disparu, undefined);
+assert.ok(!orphanDetail.some(item => item.oeuvre === 'disparu' && item.action.includes('retirée')));
+assert.strictEqual(orphanAuthor.workCert.disparu, undefined);
+assert.strictEqual(orphanResult.certTrace.disparu, undefined);
+assert.strictEqual(orphanResult.removed, 1);
+
+const protectedOrphan = {
+  fullName: 'Oeuvre manuelle orpheline',
+  works: [],
+  manualWorks: ['Recueil manuel'],
+  workCert: { 'recueil manuel': 'fiable' }
+};
+const protectedOrphanResult = applyCertification(protectedOrphan, [], null, {});
+assert.strictEqual(protectedOrphanResult.cert['recueil manuel'], 'fiable');
+
 const chengInvalidation = {
   nom: 'François Cheng',
   statut: 'analyse',

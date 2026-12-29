@@ -185,6 +185,10 @@ async function runParallelResearch(base, opts, handlers) {
       item.state = 'attente';
       item.lastError = error.message;
     } finally {
+      if (handlers.onProcessed) {
+        try { await handlers.onProcessed(item, save); }
+        catch (error) { item.lastError = 'Traitement différé : ' + error.message; }
+      }
       save();
       active--;
       changed();

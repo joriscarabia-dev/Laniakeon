@@ -1,3 +1,10 @@
+## V95 — 2026-12-29 (corrections Vibe)
+- Le second agent reçoit aussi les candidats restés en attente après la première passe du chercheur ; les entrées écartées ou déjà intégrées ne sont pas retraitées.
+- Les passes du second agent sont journalisées et le rapport agrège les certifications et les intégrations des deux agents.
+- Le nettoyage des verdicts orphelins est effectif, préserve les œuvres manuelles ou possédées et supprime le contrôle V94 redondant.
+- Un adaptateur de source injecté n’est plus masqué par le cache persistant Wikidata.
+- Documentation des statuts `certifie`/`poete` et déduplication des notes V93.
+
 ## V94 — 2026-12-29 03:00 UTC (Jardinier, rapport #8172407044)
 - Ajout d'une vérification supplémentaire dans `applyCertification` pour supprimer les verdicts orphelins (œuvres absentes de la liste).
 - Nettoyage des incohérences liées aux œuvres non existantes dans les certifications existantes.
@@ -12,14 +19,6 @@
 - Maintien de la cohérence avec la logique existante de poetProof
 - Pas de modification du comportement pour les autres statuts (ecarte, a-verifier, inconnu)
 - Corrige la logique de certification pour garantir qu'un auteur 'certifie' a bien au moins une œuvre certifiée, sinon rétrogradé en 'poete'.
-
-## V93 — 2026-12-29 02:05 UTC (Jardinier, rapport #8171233841)
-- Un auteur marqué 'certifie' doit avoir au moins une œuvre certifiée
-- Ajout d'une vérification dans authorCertStatus pour rétrograder en 'poete' si aucune œuvre n'est certifiée
-- Conservation du message explicite pour les auteurs certifiés par biographie mais sans œuvre validée
-- Maintien de la cohérence avec la logique existante de poetProof
-- Pas de modification du comportement pour les autres statuts (ecarte, a-verifier, inconnu)
-- Corrige la logique pour empêcher qu'un auteur soit marqué 'certifie' s'il n'a aucune œuvre certifiée, en ajoutant une vérification explicite dans authorCertStatus.
 
 ## V92 — 2026-12-29 01:43 UTC
 - La certification BnF des œuvres exige un sujet `606`/`608` explicitement poétique ; Dewey `841`/`841.91`, le titre et les mentions d'essai ou de philosophie ne certifient plus à eux seuls.

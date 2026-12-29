@@ -52,10 +52,12 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
 
 L'écran principal ne propose que **Rechercher** et **Arrêter**. **Rechercher** explore en continu
 les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Chaque candidat
-certifié est intégré et publié automatiquement par lots pendant que la découverte continue, puis revérifié par le second agent ;
-l’intégration est publiée avant les enrichissements longs, puis les certifications modifiées font l’objet
-d’une seconde publication. Il n'y a plus de bouton **Mettre à jour**. **Arrêter** interrompt la découverte, sauvegarde la file
-et termine la passe de publication en cours.
+passe d'abord par le chercheur, puis est transmis au second agent, même s'il reste en attente après
+cette première passe. Les candidats certifiés sont intégrés et publiés automatiquement par lots
+pendant que la découverte continue, puis revérifiés par le second agent ; l’intégration est publiée
+avant les enrichissements longs, puis les certifications modifiées font l’objet d’une seconde
+publication. Il n'y a plus de bouton **Mettre à jour**. **Arrêter** interrompt la découverte,
+sauvegarde la file et termine la passe de publication en cours.
 
 Avec le jeton GitHub enregistré dans **Paramètres**, la publication automatique utilise `main`.
 Sans jeton, la copie de travail est écrite dans `~/.laniakeon/base-agent.json`, hors du dépôt Git.
@@ -72,6 +74,8 @@ L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider
 à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction
 empêchera sa répétition. Le journal complet reste disponible avec les décisions et leurs sources.
 Il indique explicitement la fin de la recherche, de la certification ou de la mise à jour.
+Le rapport de fin de passage agrège les certifications du chercheur et du second agent, ainsi que
+le nombre d’auteurs intégrés, au lieu de laisser ces activités hors du bilan.
 
 Au prochain rapport de fin de passage, les invalidations analysées sont aussi transmises au Jardinier
 dans une section JSON bornée : motif, erreur commise, analyse, catégorie et correction. La fiche complète
@@ -325,16 +329,17 @@ n'est perdue : la fiche est simplement jugée sur des sources fiables.
 
 | Statut | Quand | Effet |
 |---|---|---|
-| **certifié** | au moins une œuvre de poésie certifiée, ou biographie « poète » | validé, ne sera plus retraité |
+| **certifié** | au moins une œuvre de poésie certifiée fiable | validé, ne sera plus retraité |
+| **poete** | biographie ou occupation de poète confirmée, mais aucune œuvre certifiée fiable | conservé en attente des œuvres, sans certification d’auteur |
 | **à vérifier** | auteur ajouté par un utilisateur, sans preuve en ligne | réservé à la relecture admin, jamais écarté automatiquement |
 | **écarté** | identité non poétique claire (journaliste, musicien, homme politique…) ET aucune œuvre de poésie certifiée | exclu lors de la recherche/découverte ; le second agent l’archive avec son analyse, sous les protections utilisateur |
 | **inconnu** | aucune information exploitable en ligne | conservé en l'état, ne sera plus retraité |
 
-Règles qui découlent de vos cas : un auteur avec une œuvre certifiée mais sans
-bio est **certifié par conséquence** ; un auteur « poète » dans sa bio sans
-œuvre encore trouvée est **certifié** ; un auteur introuvable sur Internet est
-**gardé pour l'instant** (inconnu) ; un auteur ajouté par un utilisateur avec
-une œuvre non référencée part en **à vérifier** — seul l'admin tranche.
+Règles qui découlent de vos cas : un auteur avec une œuvre certifiée fiable est
+**certifié par conséquence**, même sans biographie ; un auteur « poète » dans sa bio
+sans œuvre certifiée fiable est **poete** et reste en attente ; un auteur introuvable
+sur Internet est **gardé pour l'instant** (inconnu) ; un auteur ajouté par un utilisateur
+avec une œuvre non référencée part en **à vérifier** — seul l'admin tranche.
 
 Le paramètre CLI `--limit` compte
 parmi les auteurs **sans statut** : les déjà traités (certifiés, inconnus…) sont
