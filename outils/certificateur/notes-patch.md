@@ -1,3 +1,11 @@
+## V91 — 2026-12-29 01:28 UTC (Jardinier, rapport #8170449592)
+- Ajout d'une vérification systématique du sujet **S2** dans `bnfWorkVerdict` pour les œuvres de type `txt`
+- Les œuvres avec type `txt` et sujet S2 (ou contenant 'texte') sont maintenant marquées comme `verdict: 'texte'` avec source explicite
+- Intégration transparente dans le flux existant : pas de modification des autres règles de certification
+- Conservation du style du code existant (pas de commentaires ajoutés, respect des conventions)
+- La source du verdict inclut désormais la mention explicite du sujet S2 pour traçabilité
+- Vérification systématique du sujet S2 dans les notices BnF pour les œuvres de type texte
+
 ## V90 — 2026-12-29 01:07 UTC
 - Sépare les journaux en deux panneaux : **Chercheur** à gauche et **Certificateur / enrichissement** à droite, avec un canal de log interne propre à chaque agent.
 - Le bouton **Rafraîchir** et les actualisations automatiques lisent désormais la base publiée distante quand le jeton est disponible, avec repli local si GitHub est lent.
