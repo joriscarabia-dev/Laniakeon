@@ -1016,6 +1016,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     if (manual.has(w) || owned.indexOf(w) >= 0) { note(w, 'poss\u00e9d\u00e9e ou manuelle \u2014 prot\u00e9g\u00e9e'); works.push(w); continue; }
     const wk = normWorkKey(w) || String(w).toLowerCase();
     if (!existingWorks.has(wk)) { note(w, 'retir\u00e9e \u2014 \u0153uvre orpheline (absente de la liste)', 'validation pr\u00e9alable'); removed++; delete cert[wk]; delete certTrace[wk]; if (a.workCert) delete a.workCert[wk]; continue; }
+    if (cert[wk] && !existingWorks.has(wk)) { delete cert[wk]; delete certTrace[wk]; if (a.workCert) delete a.workCert[wk]; }
     if (cert[wk] === 'fiable' || cert[wk] === 'admin') {
       if (!certTrace[wk]) certTrace[wk] = makeTrace(wk, cert[wk], { src: 'utilisateur', reason: 'certification manuelle de l\'utilisateur', proofType: 'user' });
       note(w, 'conserv\u00e9e \u2014 liste fiable de l\'utilisateur', cert[wk]);
