@@ -77,6 +77,8 @@ assert.ok(!page.includes('id="log"'));
 assert.ok(page.includes("if (fresh) u.searchParams.set('fresh', '1')"));
 assert.ok(interfaceSource.includes('LANIAKEON_LOG_PROTOCOL'));
 assert.ok(interfaceSource.includes('createLogStreamDecoder'));
+assert.ok(!interfaceSource.includes('fiche: JSON.parse(JSON.stringify(author))'));
+assert.ok(interfaceSource.includes('wikidataId: author.wikidataId'));
 
 const flagDeclaration = page.match(/const FLAG =[^\n]+/)[0];
 const countryDeclaration = page.match(/const countryHtml =[\s\S]*?\n};/)[0];
@@ -86,9 +88,29 @@ vm.runInContext(flagDeclaration + '\n' + countryDeclaration + '\nthis.flagHtml =
 assert.strictEqual(flagContext.flagHtml.replace(/<[^>]*>/g, ''), '🇫🇷');
 const apk = fs.readFileSync(__dirname + '/../../poesie-xxe/index.html', 'utf8');
 assert.ok(!apk.includes("n.flag + ' ' + esc(n.name)"));
-assert.ok(apk.includes("const APP_VERSION = 'v88';"));
-assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v88"));
-assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v88"}');
-assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v88.json'));
+assert.ok(apk.includes("const APP_VERSION = 'v89';"));
+assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v89"));
+assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v89"}');
+assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v89.json'));
+
+const apkNorm = apk.match(/function normWorkKey\(s\) \{[\s\S]*?\n\}/)[0];
+const apkWorkCert = apk.match(/function workCertOf\(a, w\) \{[\s\S]*?\n\}/)[0];
+const apkLabels = apk.match(/const CERT_SRC_LABEL =[^\n]+/)[0];
+const apkContext = { author: { works: ['L’Écriture poétique chinoise', 'Les Ronces'], workCert: { 'ecriture poetique chinoise': 'bnf', ronces: 'gb' } } };
+vm.createContext(apkContext);
+vm.runInContext(apkNorm + '\n' + apkWorkCert + '\n' + apkLabels + '\nthis.first = workCertOf(author, "L’Écriture poétique chinoise"); this.second = workCertOf(author, "Les Ronces"); this.gbLabel = CERT_SRC_LABEL.gb;', apkContext);
+assert.strictEqual(apkContext.first, 'bnf');
+assert.strictEqual(apkContext.second, 'gb');
+assert.strictEqual(apkContext.gbLabel, 'Google Books');
+
+const launchBatch = fs.readFileSync(__dirname + '/../../Lancer-Certificateur.bat', 'utf8');
+assert.ok(!launchBatch.includes('taskkill /IM node.exe'));
+assert.ok(!launchBatch.includes('git reset --hard'));
+assert.ok(launchBatch.includes('git pull --ff-only'));
+assert.ok(!interfaceSource.includes('reset --hard'));
+assert.ok(!interfaceSource.includes('lsof -ti'));
+const apkWorkflow = fs.readFileSync(__dirname + '/../../.github/workflows/build-apk.yml', 'utf8');
+assert.ok(!apkWorkflow.includes('ADMIN_GH_TOKEN'));
+assert.ok(!apk.includes('__ADMIN_CFG__'));
 
 console.log('Tests du contrôleur et de l’interface : OK');

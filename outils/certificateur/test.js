@@ -36,7 +36,7 @@ T(authorCertStatus({ works: ['X'], workCert: { x: 'wd' } }, { x: 'wd' }).status 
 T(authorCertStatus({ bio: 'Poète et écrivain français' }, {}).status === 'poete', 'bio poète → poète confirmé, œuvre encore à certifier');
 T(authorCertStatus({ description: 'Journaliste au Figaro' }, {}).status === 'ecarte', 'journaliste sans œuvre poétique → écarté');
 T(authorCertStatus({ description: 'Journaliste', bio: 'Journaliste, puis poète' }, {}).status === 'poete', 'journaliste devenu poète (bio) → poète confirmé, sans certification d’œuvre');
-T(authorCertStatus({ description: 'Journaliste', workCert: { y: 'wd' } }, { y: 'wd' }).status === 'certifie', 'journaliste avec œuvre de poésie certifiée → certifié');
+T(authorCertStatus({ description: 'Journaliste', works: ['Y'], workCert: { y: 'wd' } }, { y: 'wd' }).status === 'certifie', 'journaliste avec œuvre de poésie certifiée → certifié');
 T(authorCertStatus({}, {}).status === 'inconnu', 'aucune information en ligne → inconnu (conservé)');
 T(authorCertStatus({ bnfArk: 'cb123', description: 'Homme de lettres' }, {}).status === 'inconnu', 'sources sans preuve poétique → inconnu (conservé)');
 T(authorCertStatus({ addedBy: 'u003', description: 'Membre du comité Foire aux vins' }, {}).status === 'a-verifier', 'ajout user sans preuve → à vérifier (jamais écarté)');

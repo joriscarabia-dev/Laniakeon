@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
-  periodOfYear, getWorkYear, getWorkPeriod, syncWorkYears, countCertifiedByPeriod, authorPeriod, authorHasPeriod,
+  periodOfYear, getWorkYear, getWorkPeriod, findWorkCert, syncWorkYears, countCertifiedByPeriod, authorPeriod, authorHasPeriod,
   centuryOfYear, authorCenturies, authorCentury, authorHasCentury
 } = require('./periods');
 const { applyCertification, authorCertStatus, repairBase } = require('./certificateur');
@@ -33,6 +33,9 @@ const aliases = { works: ['Les Ronces'], workYears: { ronces: 2018 }, workCertTr
 assert.strictEqual(getWorkYear(aliases, 'LES  RONCES'), 2018);
 const traceAlias = { works: ['Les Ronces'], workYears: {}, workCertTrace: { 'Les Ronces': { year: 2018 } } };
 assert.strictEqual(getWorkYear(traceAlias, 'ronces'), 2018);
+const protectedWork = { works: [], manualWorks: ['Recueil manuel'], workYears: { 'recueil manuel': 1999 }, workCert: { 'recueil manuel': 'fiable' } };
+assert.strictEqual(getWorkPeriod(protectedWork, 'Recueil manuel'), 'xxe');
+assert.strictEqual(countCertifiedByPeriod(protectedWork, protectedWork.workCert, 'xxe', () => true), 1);
 const variant = { works: ['Les Ronces'], workYears: {}, workCertTrace: { ronces: { sourceCode: 'wd' } } };
 syncWorkYears(variant, [{ title: 'Ronces', year: 2018 }]);
 assert.strictEqual(getWorkYear(variant, 'Les Ronces'), 2018);
@@ -75,6 +78,16 @@ assert.strictEqual(authorHasPeriod(mixed, 'xxi'), true);
 assert.strictEqual(getWorkPeriod(mixed, 'Œuvre sans date'), 'inconnu');
 assert.strictEqual(countCertifiedByPeriod(mixed, mixed.workCert, 'inconnu', (a, key, value) => value === 'wd'), 1);
 assert.strictEqual(authorCertStatus(mixed, mixed.workCert).status, 'certifie');
+
+const certAliases = {
+  works: ['L’Écriture poétique chinoise', 'Les Ronces'],
+  workCert: { 'ecriture poetique chinoise': 'bnf', ronces: 'gb', disappeared: 'wd' },
+  workCertTrace: { 'ecriture poetique chinoise': { sourceCode: 'bnf', verdict: 'poetic', proofType: 'genre' } }
+};
+assert.strictEqual(findWorkCert(certAliases.workCert, 'L’Écriture poétique chinoise').value, 'bnf');
+assert.strictEqual(findWorkCert(certAliases.workCert, 'LES  RONCES').value, 'gb');
+assert.strictEqual(countCertifiedByPeriod(certAliases, certAliases.workCert, null, (a, key, value) => value === 'gb' || (value === 'bnf' && a.workCertTrace[key].proofType === 'genre')), 2);
+assert.strictEqual(countCertifiedByPeriod(certAliases, certAliases.workCert, null, () => true), 2);
 
 const unknown = {
   works: ['Œuvre sans date'],

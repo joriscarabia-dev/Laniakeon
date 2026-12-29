@@ -100,11 +100,35 @@ async def gh_json(client, token: str, path: str) -> Any:
 
 
 def norm_titre(s: str) -> str:
-    s = unicodedata.normalize("NFKD", str(s or ""))
+    s = str(s or "").lower().replace("œ", "oe").replace("Œ", "OE")
+    s = unicodedata.normalize("NFD", s)
     s = "".join(c for c in s if not unicodedata.combining(c))
-    s = s.lower()
-    s = re.sub(r"[^a-z0-9]+", " ", s)
-    return s.strip()
+    s = re.sub(r"[^a-z0-9]+", " ", s).strip()
+    return re.sub(r"^(le|la|les|l|un|une|du|de la|des|d) ", "", s)
+
+
+def certified_work_count(author: dict) -> int:
+    certifications = {norm_titre(key): value for key, value in (author.get("workCert") or {}).items()}
+    traces = {norm_titre(key): value for key, value in (author.get("workCertTrace") or {}).items()}
+    seen = set()
+    total = 0
+    for work in author.get("works") or []:
+        key = norm_titre(work)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        value = certifications.get(key)
+        if not value:
+            continue
+        if value in {"fiable", "admin", "wd", "ol", "gb"}:
+            total += 1
+            continue
+        if value != "bnf":
+            continue
+        trace = traces.get(key) or {}
+        if trace.get("sourceCode") == "bnf" and trace.get("verdict") == "poetic" and trace.get("proofType") in {"subject", "genre"}:
+            total += 1
+    return total
 
 
 def verifier_base(base: dict) -> list:
@@ -134,11 +158,9 @@ def verifier_base(base: dict) -> list:
         wc = a.get("workCert") or {}
         set_exact = set(works)
         set_norm = {norm_titre(w) for w in works if norm_titre(w)}
+        certifications = {norm_titre(key): value for key, value in wc.items()}
         if (a.get("authorCert") or {}).get("status") == "certifie":
-            certifie = any(
-                (w in wc and wc.get(w)) or (norm_titre(w) in wc and wc.get(norm_titre(w))) for w in works
-            )
-            if not certifie and works:
+            if not certified_work_count(a) and works:
                 cert_sans_oeuvre.append(nom)
         vus = {}
         for w in works:
@@ -147,8 +169,8 @@ def verifier_base(base: dict) -> list:
                 doublons.append(nom + " : " + vus[k] + " / " + w)
             elif k:
                 vus[k] = w
-        for key in wc:
-            if key not in set_exact and key not in set_norm:
+        for key in certifications:
+            if key not in set_norm:
                 orphelins.append(nom + " : " + str(key)[:60])
         for own in a.get("owned") or []:
             if own not in set_exact and norm_titre(own) not in set_norm:
@@ -300,10 +322,7 @@ async def analyser_base_impl() -> dict:
         stats["statuses"][st] = stats["statuses"].get(st, 0) + 1
         works = a.get("works") or []
         stats["works"] += len(works)
-        wc = a.get("workCert") or {}
-        stats["works_certifiees"] += sum(
-            1 for w in works if (w in wc and wc.get(w)) or (norm_titre(w) in wc and wc.get(norm_titre(w)))
-        )
+        stats["works_certifiees"] += certified_work_count(a)
     return {"findings": findings, "stats": stats}
 
 

@@ -89,8 +89,9 @@ naissance ne sert pas à deviner celle de l'œuvre. Le siècle affiché et le fi
 aussi les dates des œuvres ; la date de naissance ne sert qu'en repli lorsqu'aucune œuvre n'a d'année
 connue. Un auteur dont les œuvres couvrent plusieurs siècles apparaît dans chacun de ces siècles.
 
-Les nationalités sont affichées avec leur drapeau **et** leur nom, y compris lorsqu'un auteur en
-a plusieurs. L'application `poesie-xxe` affiche également l'époque de chaque œuvre sur sa fiche.
+Les nationalités sont affichées avec un drapeau emoji uniquement ; le nom du pays reste disponible
+dans l'infobulle et le texte d'accessibilité, y compris lorsqu'un auteur en a plusieurs. L'application
+`poesie-xxe` affiche également l'époque de chaque œuvre sur sa fiche.
 
 L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider un auteur en répondant
 à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction

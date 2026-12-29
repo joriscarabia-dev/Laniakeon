@@ -24,15 +24,15 @@ if errorlevel 1 (
 
 cd /d "%REPO%"
 echo.
-echo  1/3  Mise a jour depuis GitHub...
-git fetch origin >nul 2>&1
-git reset --hard origin/main >nul 2>&1
+echo  1/2  Mise a jour depuis GitHub...
+git pull --ff-only >nul 2>&1
+if errorlevel 1 (
+  echo  Mise a jour impossible : vos modifications locales sont conservees.
+  pause
+  exit /b 1
+)
 
-echo  2/3  Fermeture de l'instance precedente (si presente)...
-taskkill /IM node.exe /F >nul 2>&1
-timeout /t 1 /nobreak >nul
-
-echo  3/3  Lancement du Certificateur...
+echo  2/2  Lancement du Certificateur...
 echo  (la fenetre du logiciel va s'ouvrir ; cette console se ferme seule)
 powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList 'outils\certificateur\interface.js' -WorkingDirectory '%REPO%' -WindowStyle Hidden"
 exit
