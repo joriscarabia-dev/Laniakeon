@@ -17,6 +17,7 @@ const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
 const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, hasReliableWorkCert, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
 const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats, mergeRemovalsData, certificationState, isCertifiedQueueEntry } = require('./pipeline');
+const { getWorkPeriod, syncWorkYears, countCertifiedByPeriod } = require('./periods');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 const { runWithLogChannel, installLogProtocol } = require('./log-channel');
 installLogProtocol();
@@ -273,6 +274,7 @@ function repairBase(base) {
     for (const w of ws) if ((rich.works || []).indexOf(w) < 0) (rich.works = rich.works || []).push(w);
     rich.workCert = Object.assign({}, poor.workCert || {}, rich.workCert || {});
     rich.workCertTrace = Object.assign({}, poor.workCertTrace || {}, rich.workCertTrace || {});
+    rich.workYears = Object.assign({}, poor.workYears || {}, rich.workYears || {});
     rich.owned = [].concat(rich.owned || [], poor.owned || []);
     rich.manualWorks = [].concat(rich.manualWorks || [], poor.manualWorks || []);
     if (!rich.authorCert && poor.authorCert) rich.authorCert = poor.authorCert;
@@ -284,6 +286,11 @@ function repairBase(base) {
     if (!rich.birth && poor.birth) rich.birth = poor.birth;
     if (!rich.death && poor.death) rich.death = poor.death;
     if (!rich.description && poor.description) rich.description = poor.description;
+    if (rich !== prev) {
+      const index = merged.indexOf(prev);
+      if (index >= 0) merged[index] = rich;
+      byName.set(k, rich);
+    }
   }
   if (merged.length !== authors.length) base.authors = merged;
   return rep;
@@ -979,7 +986,8 @@ function applyCertification(a, wdWorks, llmMap, opts) {
       subjects: it.subjects,
       types: it.types,
       deweys: it.deweys,
-      arks: it.arks
+      arks: it.arks,
+      year: it.year
     };
   }
   const manual = new Set(a.manualWorks || []);
@@ -1004,7 +1012,8 @@ function applyCertification(a, wdWorks, llmMap, opts) {
     subjects: entry && Array.isArray(entry.subjects) ? entry.subjects : [],
     types: entry && Array.isArray(entry.types) ? entry.types : [],
     deweys: entry && Array.isArray(entry.deweys) ? entry.deweys : [],
-    arks: entry && Array.isArray(entry.arks) ? entry.arks : []
+    arks: entry && Array.isArray(entry.arks) ? entry.arks : [],
+    year: entry && entry.year || null
   });
   for (const [key, source] of Object.entries(cert)) {
     if (source === 'bnf' && !validBnFTrace(key)) {
@@ -1084,6 +1093,7 @@ function applyCertification(a, wdWorks, llmMap, opts) {
   for (const k of Object.keys(cert)) if (!keptKeys.has(k)) { delete cert[k]; delete certTrace[k]; if (a.workCert) delete a.workCert[k]; }
   for (const k of Object.keys(certTrace)) if (!cert[k]) delete certTrace[k];
   a.workCertTrace = certTrace;
+  syncWorkYears(a, (wdWorks || []).concat(a.researchEvidence || []));
   return { works, cert, certTrace, certified, removed, flagged };
 }
 
@@ -1646,8 +1656,8 @@ function auditAuthors(authors) {
  *                   poétique certifiée — retiré seulement avec --prune-authors ;
  *  - 'inconnu'    : aucune information exploitable en ligne — conservé en l'état, plus jamais retraité.
  */
-function certifiedWorkCount(a, cert) {
-  return Object.entries(cert || {}).filter(([key, value]) => hasReliableWorkCert(a, { [key]: value }) || USER_CERTS.has(value)).length;
+function certifiedWorkCount(a, cert, period) {
+  return countCertifiedByPeriod(a, cert, period, (author, key, value) => hasReliableWorkCert(author, { [key]: value }) || USER_CERTS.has(value));
 }
 
 function poetProof(a, cert) {
@@ -2404,10 +2414,17 @@ function agentNeedsEnrichment(author) {
   return !author.natQid && !(author.natQids || []).length || !author.imageUrl || !author.bio || !author.birth || !author.death || !author.description;
 }
 
+function hasUnknownCertifiedPeriod(author) {
+  return Object.entries(author.workCert || {}).some(([key, value]) =>
+    (hasReliableWorkCert(author, { [key]: value }) || USER_CERTS.has(value)) && getWorkPeriod(author, key) === 'inconnu'
+  );
+}
+
 function agentNeedsCertification(author) {
   const status = author.authorCert && author.authorCert.status;
   if (status === 'ecarte' || status === 'a-verifier') return false;
   if (hasLegacyBnFCertification(author)) return true;
+  if (hasUnknownCertifiedPeriod(author) && author.workTried !== APP_VER) return true;
   if (status === 'inconnu' || author.workTried === APP_VER) return false;
   return needsCertification(author) || !author.authorCert;
 }
@@ -2466,6 +2483,7 @@ async function certifyAgentAuthors(authors, opts) {
   await pool(authors, Math.max(1, Math.min(4, opts.workers || 3)), async author => {
     if (agentAborted(opts)) return;
     const beforeWorks = JSON.stringify(author.works || []);
+    const beforeYears = JSON.stringify(author.workYears || {});
     const beforeCert = Object.assign({}, author.workCert || {});
     const beforeStatus = author.authorCert && author.authorCert.status;
     const beforeSource = author.authorCert && author.authorCert.src;
@@ -2475,7 +2493,7 @@ async function certifyAgentAuthors(authors, opts) {
     author.works = result.works || author.works || [];
     author.workCert = result.cert || author.workCert || {};
     author.workCertTrace = result.certTrace || author.workCertTrace || {};
-    const madeProgress = (result.certified || 0) > 0 || (result.removed || 0) > 0 || countCert(author, author.workCert) > countCert(author, beforeCert) || beforeWorks !== JSON.stringify(author.works);
+    const madeProgress = (result.certified || 0) > 0 || (result.removed || 0) > 0 || countCert(author, author.workCert) > countCert(author, beforeCert) || beforeWorks !== JSON.stringify(author.works) || beforeYears !== JSON.stringify(author.workYears || {});
     if (madeProgress) delete author.workTried;
     else author.workTried = APP_VER;
     const decision = result.authorDecision || authorCertStatus(author, author.workCert);
@@ -2488,7 +2506,7 @@ async function certifyAgentAuthors(authors, opts) {
     stats.removed += result.removed || 0;
     stats.flagged += result.flagged || 0;
     if (beforeStatus !== author.authorCert.status || beforeSource !== author.authorCert.src) stats.statusChanged++;
-    if (beforeWorks !== JSON.stringify(author.works) || JSON.stringify(beforeCert) !== JSON.stringify(author.workCert) || beforeStatus !== author.authorCert.status || beforeSource !== author.authorCert.src) stats.changed++;
+    if (beforeWorks !== JSON.stringify(author.works) || beforeYears !== JSON.stringify(author.workYears || {}) || JSON.stringify(beforeCert) !== JSON.stringify(author.workCert) || beforeStatus !== author.authorCert.status || beforeSource !== author.authorCert.src) stats.changed++;
   });
   return stats;
 }

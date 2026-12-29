@@ -176,19 +176,29 @@ function secondControl(author, result, evidence) {
       delete certTrace[key];
       withdrawn++;
       notes.push({ oeuvre: work, action: 'conservée — à vérifier : certification non confirmée par le second contrôle', source: decision.reason || '' });
-    } else if (decision.cert !== source) {
-      cert[key] = decision.cert;
+    } else {
       const previousTrace = certTrace[key];
-      certTrace[key] = previousTrace && previousTrace.sourceCode === decision.cert ? previousTrace : {
-        source: decision.source || decision.cert,
-        sourceCode: decision.cert,
-        verdict: 'poetic',
-        reason: 'certification confirmée par le second contrôle',
-        proofType: decision.cert === 'bnf' ? 'subject' : 'source',
-        date: new Date().toISOString(),
-        rule: 'second-controle'
-      };
-      notes.push({ oeuvre: work, action: 'certifiée par le second contrôle avec une source fiable', source: decision.source || decision.cert });
+      const year = previousTrace && previousTrace.year || (matchingEvidence(work, evidence).find(item => item && item.year) || {}).year || null;
+      if (decision.cert !== source) {
+        cert[key] = decision.cert;
+        if (previousTrace && previousTrace.sourceCode === decision.cert) {
+          certTrace[key] = year && !previousTrace.year ? Object.assign({}, previousTrace, { year }) : previousTrace;
+        } else {
+          certTrace[key] = {
+            source: decision.source || decision.cert,
+            sourceCode: decision.cert,
+            verdict: 'poetic',
+            reason: 'certification confirmée par le second contrôle',
+            proofType: decision.cert === 'bnf' ? 'subject' : 'source',
+            date: new Date().toISOString(),
+            rule: 'second-controle',
+            year
+          };
+        }
+        notes.push({ oeuvre: work, action: 'certifiée par le second contrôle avec une source fiable', source: decision.source || decision.cert });
+      } else if (year && previousTrace && !previousTrace.year) {
+        certTrace[key] = Object.assign({}, previousTrace, { year });
+      }
     }
   }
   for (const key of Object.keys(certTrace)) if (!cert[key]) delete certTrace[key];

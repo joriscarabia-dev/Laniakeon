@@ -1,3 +1,11 @@
+## V97 — 2026-12-29 03:32 UTC
+- Sépare les périodes des œuvres : `xxe` jusqu’en 2000, `xxi` à partir de 2001 et `inconnu` sans année fiable.
+- Conserve les auteurs poètes même lorsque leurs œuvres certifiées sont du XXIe siècle ; les périodes sont affichées et filtrables sans déduire l’époque de la naissance.
+- Ajoute les compteurs XXe/XXIe/dates inconnues et les années dans les fiches de l’interface et de l’application `poesie-xxe`.
+- Affiche tous les pays de nationalité avec leur drapeau et leur nom, sans limite à trois, dans les deux interfaces.
+- Préserve `workYears` lors des intégrations, des fusions de doublons et du second contrôle ; corrige la fusion des doublons lorsque la nouvelle fiche est la plus riche.
+- Ajoute `test-periods.js` pour Cécile Coulon, les bornes 2000/2001, les dates inconnues et la conservation des métadonnées.
+
 ## V96 — 2026-12-29 03:19 UTC (Jardinier, rapport #8172803909)
 - Ajoute un filtre `subject` optionnel à `bnfAuthorCatalog` pour interroger en une seule requête les œuvres d'un auteur avec un sujet spécifique (ex: poésie)
 - Permet d'éviter les requêtes individuelles inutiles pour les œuvres poétiques déjà identifiées par leur sujet BnF

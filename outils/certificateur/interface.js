@@ -16,6 +16,7 @@ const { URL } = require('url');
 const { sendReport, ghReq, REPO, updateReportStats } = require('./journal');
 const { analyzeInvalidation, authorName, hasReliableWorkCert } = require('./controleur');
 const { queueStats, DEFAULT_QUEUE_FILE, mergeRemovalsData } = require('./pipeline');
+const { getWorkYear, getWorkPeriod, countCertifiedByPeriod, authorPeriod, authorHasPeriod } = require('./periods');
 const { createLogStreamDecoder } = require('./log-channel');
 
 const PORT = 8477;
@@ -176,8 +177,8 @@ function normWorkKey(s) {
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
 }
 
-function certifiedWorkCount(a) {
-  return Object.entries(a && a.workCert || {}).filter(([key, value]) => value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [key]: value })).length;
+function certifiedWorkCount(a, period) {
+  return countCertifiedByPeriod(a, a && a.workCert || {}, period, (author, key, value) => value === 'fiable' || value === 'admin' || hasReliableWorkCert(author, { [key]: value }));
 }
 
 function isBadWikiPage(urlOrTitle) {
@@ -191,7 +192,11 @@ function authorCountries(a) {
   const qids = ((a.natQids || []).concat(a.natQid ? [a.natQid] : []));
   const out = [];
   for (const q of qids) { if (NAT_MAP[q] && out.findIndex(x => x.q === q) < 0) out.push({ q, code: NAT_MAP[q][0], name: NAT_MAP[q][1] }); }
-  return out.slice(0, 3);
+  return out.sort((x, y) => {
+    if (x.q === 'Q142' && y.q !== 'Q142') return -1;
+    if (y.q === 'Q142' && x.q !== 'Q142') return 1;
+    return x.name.localeCompare(y.name, 'fr');
+  });
 }
 
 function authorCentury(a) {
@@ -204,6 +209,7 @@ function searchBase(base, params) {
   const q = normTxt(params.get('q') || '');
   const pays = params.get('pays') || '';
   const statut = params.get('statut') || '';
+  const periode = params.get('periode') || '';
   const siecle = parseInt(params.get('siecle') || '0', 10);
   const offset = Math.max(0, parseInt(params.get('offset') || '0', 10) || 0);
   const PAGE = 50;
@@ -217,6 +223,9 @@ function searchBase(base, params) {
     const ast = (a.authorCert && a.authorCert.status) || 'sans-info';
     if (statut && ast !== statut) continue;
     if (siecle && authorCentury(a) !== siecle) continue;
+    if (periode === 'mixte' || periode === 'inconnu') {
+      if (authorPeriod(a) !== periode) continue;
+    } else if (periode && !authorHasPeriod(a, periode)) continue;
     if (q) {
       const hay = normTxt([a.fullName, a.first, a.last, a.description].filter(Boolean).join(' '));
       if (hay.indexOf(q) < 0) continue;
@@ -238,6 +247,10 @@ function searchBase(base, params) {
       description: (a.description || '').slice(0, 140),
       oeuvres: (a.works || []).length,
       certifiees: certifiedWorkCount(a),
+      certifieesXXe: certifiedWorkCount(a, 'xxe'),
+      certifieesXXI: certifiedWorkCount(a, 'xxi'),
+      certifieesInconnues: certifiedWorkCount(a, 'inconnu'),
+      periode: authorPeriod(a),
       bio: Boolean(a.bio),
       photo: a.imageUrl || null,
       sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]).length,
@@ -799,12 +812,16 @@ const server = http.createServer((req, res) => {
         sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]),
         oeuvres: (a.works || []).length,
         certifiees: certifiedWorkCount(a),
+        certifieesXXe: certifiedWorkCount(a, 'xxe'),
+        certifieesXXI: certifiedWorkCount(a, 'xxi'),
+        certifieesInconnues: certifiedWorkCount(a, 'inconnu'),
+        periode: authorPeriod(a),
         oeuvresListe: (a.works || []).map(t => {
           const key = normWorkKey(t) || normTxt(t);
           const value = cert[key] || cert[normTxt(t)] || null;
           const valid = value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [key]: value }));
           const trace = valid && a.workCertTrace ? a.workCertTrace[key] : null;
-          return { t, c: valid ? value : null, trace: trace || null };
+          return { t, c: valid ? value : null, trace: trace || null, year: getWorkYear(a, t), periode: getWorkPeriod(a, t) };
         })
       };
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -893,15 +910,20 @@ const server = http.createServer((req, res) => {
     loadBase(true).then((base) => {
       const authors = base.authors || [];
       const attente = queueStats();
-      let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0, oeuvresPoetiques = 0;
+      let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0, oeuvresPoetiques = 0, oeuvresXXe = 0, oeuvresXXI = 0, oeuvresInconnues = 0;
       for (const a of authors) {
         const cert = a.workCert || {};
         let certifiedWorks = 0;
         for (const work of (a.works || [])) {
           const key = normWorkKey(work);
-          const value = cert[key] || cert[normTxt(work)];
-          if (value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [key]: value }))) {
+          const certKey = cert[key] ? key : normTxt(work);
+          const value = cert[certKey];
+          if (value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [certKey]: value }))) {
             oeuvresPoetiques++;
+            const period = getWorkPeriod(a, certKey);
+            if (period === 'xxe') oeuvresXXe++;
+            else if (period === 'xxi') oeuvresXXI++;
+            else oeuvresInconnues++;
             certifiedWorks++;
           }
         }
@@ -917,7 +939,7 @@ const server = http.createServer((req, res) => {
         sansVerdict += Math.max(0, nW - certifiedWorks);
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ auteurs: authors.length, oeuvresPoetiques, enAttente: attente.enAttente, certifiesAttente: attente.certifiesAttente, queueFile: DEFAULT_QUEUE_FILE, aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
+      res.end(JSON.stringify({ auteurs: authors.length, oeuvresPoetiques, oeuvresXXe, oeuvresXXI, oeuvresInconnues, enAttente: attente.enAttente, certifiesAttente: attente.certifiesAttente, queueFile: DEFAULT_QUEUE_FILE, aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));
     }).catch((e) => {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Base injoignable : ' + e.message }));

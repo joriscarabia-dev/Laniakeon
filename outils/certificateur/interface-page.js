@@ -49,6 +49,7 @@ module.exports = `<!doctype html>
   .ok { background:#e3f2e8; color:var(--ok); } .warn { background:#faeeda; color:var(--warn); }
   a { color:var(--acc); }
   .muted { color:var(--mut); font-size:13.5px; }
+  .nationalite { display:inline-flex; align-items:center; gap:3px; font-size:12px; color:var(--mut); }
   .invalid-entry { border-top:1px solid #eee7d8; padding:12px 0; }
 </style></head><body><div class="wrap">
   <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
@@ -92,6 +93,9 @@ module.exports = `<!doctype html>
       <div class="stats">
         <div class="stat"><b id="e-auteurs">—</b><span>auteurs dans la base</span></div>
         <div class="stat"><b id="e-oeuvres">—</b><span>œuvres poétiques certifiées</span></div>
+        <div class="stat"><b id="e-oeuvres-xxe">—</b><span>dont XXe siècle</span></div>
+        <div class="stat"><b id="e-oeuvres-xxi">—</b><span>dont XXIe siècle</span></div>
+        <div class="stat"><b id="e-oeuvres-inconnues">—</b><span>date inconnue</span></div>
       </div>
       <p class="muted" style="margin-bottom:0">Compteurs et liste actualisés toutes les 30 secondes depuis la base publiée ; le bouton Rafraîchir force la lecture immédiate.</p>
     </div>
@@ -120,6 +124,13 @@ module.exports = `<!doctype html>
           <option value="a-verifier">⚠️ À vérifier</option>
           <option value="sans-info">— Sans information</option>
           <option value="ecarte">🚫 Écartés</option>
+        </select></div>
+        <div><label>Période des œuvres</label><select id="bperiode">
+          <option value="">Toutes</option>
+          <option value="xxe">XXe siècle</option>
+          <option value="xxi">XXIe siècle</option>
+          <option value="mixte">XXe + XXIe</option>
+          <option value="inconnu">Date inconnue</option>
         </select></div>
       </div>
       <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
@@ -183,6 +194,20 @@ module.exports = `<!doctype html>
 <script>
 const $ = (id) => document.getElementById(id);
 const FLAG = (code) => String.fromCodePoint(...code.split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
+const PERIOD_LABEL = { xxe: 'XXe', xxi: 'XXIe', mixte: 'XXe + XXIe', inconnu: 'date inconnue' };
+const periodLabel = value => PERIOD_LABEL[value] || 'date inconnue';
+const periodHtml = value => '<span class="badge" style="font-size:11px">' + escHtml(periodLabel(value)) + '</span>';
+const countryHtml = country => {
+  const code = String(country.code || '').toUpperCase();
+  const flag = /^[A-Z]{2}$/.test(code) ? FLAG(code) : '';
+  return '<span class="nationalite" title="Nationalité : ' + escHtml(country.name) + '">' + flag + ' <span>' + escHtml(country.name) + '</span></span>';
+};
+const certCounts = author => {
+  const xxe = author.certifieesXXe || 0;
+  const xxi = author.certifieesXXI || 0;
+  const unknown = author.certifieesInconnues == null ? Math.max(0, (author.certifiees || 0) - xxe - xxi) : author.certifieesInconnues;
+  return (author.certifiees || 0) + ' certifiée(s) · ' + xxe + ' XXe · ' + xxi + ' XXIe' + (unknown ? ' · ' + unknown + ' date(s) inconnue(s)' : '');
+};
 const NEWLINE = String.fromCharCode(10);
 let paramsLoaded = false;
 let baseTabActive = false;
@@ -272,11 +297,12 @@ async function doBase(off, fresh) {
     const u = new URL('/api/search', location);
     u.searchParams.set('q', $('bq').value);
     u.searchParams.set('statut', $('bstatut').value);
+    u.searchParams.set('periode', $('bperiode').value);
     u.searchParams.set('all', '1');
     if (fresh) u.searchParams.set('fresh', '1');
     const d = await (await fetch(u)).json();
     if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
-    const sig = d.total + '|' + d.page.map(a => a.id + ':' + a.statut + ':' + a.certifiees).join(',');
+    const sig = d.total + '|' + d.page.map(a => [a.id, a.statut, a.certifiees, a.certifieesXXe, a.certifieesXXI, a.certifieesInconnues, a.periode, (a.pays || []).map(p => p.q || p.code || p.name).join('/')].join(':')).join(',');
     if (sig === doBase.lastSig) return;
     doBase.lastSig = sig;
     const y = window.scrollY;
@@ -284,9 +310,9 @@ async function doBase(off, fresh) {
     html += d.page.map(a => {
       const bl = BSTAT[a.statut] || BSTAT['sans-info'];
       return '<div class="aut-card" data-id="' + escHtml(a.id) + '">' + photoHtml(a.photo, 'aut-photo') +
-        '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">' + escHtml(a.nom) + '</b>' +
-        (a.pays || []).map(c => ' ' + FLAG(c.code)).join('') + '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
-        '<div class="muted">' + (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') + (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') + ' · ' + a.oeuvres + ' œuvre(s), ' + a.certifiees + ' certifiée(s)</div>' +
+        '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">' + escHtml(a.nom) + '</b>' + (a.periode ? periodHtml(a.periode) : '') +
+        (a.pays || []).map(countryHtml).join('') + '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
+        '<div class="muted">' + (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') + (a.siecle ? ' · ' + escHtml(a.siecle) + 'e s.' : '') + ' · ' + a.oeuvres + ' œuvre(s), ' + certCounts(a) + '</div>' +
         (a.description ? '<div class="muted">' + escHtml(a.description) + '</div>' : '') + '</div></div>';
     }).join('');
     $('bres').innerHTML = html;
@@ -307,9 +333,9 @@ async function doFiche(id) {
     const bl = BSTAT[d.statut] || BSTAT['sans-info'];
     let h = '<p><button class="secondary" id="bback">← Retour à la liste</button></p>';
     h += '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">' + photoHtml(d.photo, 'fiche-photo') + '<div style="flex:1;min-width:220px">';
-    h += '<div style="font-size:22px"><b>' + escHtml(d.nom) + '</b>' + (d.pays || []).map(c => ' ' + FLAG(c.code)).join('') + '</div>';
+    h += '<div style="font-size:22px"><b>' + escHtml(d.nom) + '</b> ' + periodHtml(d.periode) + ' ' + (d.pays || []).map(countryHtml).join('') + '</div>';
     h += '<div style="margin-top:4px"><span class="badge ' + bl[1] + '">' + bl[0] + '</span> ' + (d.statutSrc ? '<span class="muted">' + escHtml(d.statutSrc) + '</span>' : '') + '</div>';
-    h += '<div class="muted" style="margin-top:4px">' + (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') + (d.siecle ? ' · ' + escHtml(d.siecle) + 'e s.' : '') + ' · ' + d.oeuvres + ' œuvre(s), ' + d.certifiees + ' certifiée(s)</div>';
+    h += '<div class="muted" style="margin-top:4px">' + (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') + (d.siecle ? ' · ' + escHtml(d.siecle) + 'e s.' : '') + ' · ' + d.oeuvres + ' œuvre(s), ' + certCounts(d) + '</div>';
     if ((d.occupations || []).length) h += '<div class="muted" style="margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
     if (d.description) h += '<div class="muted" style="margin-top:6px">' + escHtml(d.description) + '</div>';
     if (d.wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
@@ -317,7 +343,7 @@ async function doFiche(id) {
     if (d.bio) h += '<div style="margin-top:12px;font-size:14px"><b>Biographie</b><div class="muted" style="margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
     if ((d.oeuvresListe || []).length) {
       h += '<div style="margin-top:12px"><b style="font-size:14.5px">Œuvres (' + d.oeuvresListe.length + ')</b><div class="works-box" style="margin-top:6px"><ul style="margin:0;padding-left:18px;font-size:13.5px">' +
-        d.oeuvresListe.map(w => '<li>' + escHtml(w.t) + (w.c ? ' <span class="muted">(' + (WCERT[w.c] || w.c) + ')</span>' : ' <span class="muted">(❓ non vérifiée)</span>') + workProofHtml(w)).join('') + '</ul></div></div>';
+        d.oeuvresListe.map(w => '<li>' + escHtml(w.t) + (w.year ? ' <span class="muted">(' + escHtml(w.year) + ')</span>' : '') + (w.periode ? ' ' + periodHtml(w.periode) : '') + (w.c ? ' <span class="muted">(' + (WCERT[w.c] || w.c) + ')</span>' : ' <span class="muted">(❓ non vérifiée)</span>') + workProofHtml(w)).join('') + '</ul></div></div>';
     }
     h += '<div class="card" style="margin-top:18px;background:#faf7f0"><h2>Invalider cet auteur</h2><p class="muted">L’invalidation retire la fiche de la base et conserve sa copie dans le journal d’analyse.</p>' +
       '<label>Pourquoi cet auteur doit-il être invalidé ?<textarea id="invalid-raison"></textarea></label>' +
@@ -363,6 +389,8 @@ async function doInvalidations() {
 }
 $('bbtn').addEventListener('click', () => { doBase.lastSig = null; doBase(0, true); });
 $('brefresh').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset, true); });
+$('bstatut').addEventListener('change', () => { doBase.lastSig = null; doBase(0, true); });
+$('bperiode').addEventListener('change', () => { doBase.lastSig = null; doBase(0, true); });
 $('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0, true); });
 $('binvalidations').addEventListener('click', doInvalidations);
 setInterval(() => { if (baseTabActive && !ficheId) doBase(bOffset, true); }, 30000);
@@ -372,6 +400,9 @@ async function refreshEtat() {
     if (d.error) return;
     $('e-auteurs').textContent = d.auteurs == null ? '—' : d.auteurs;
     $('e-oeuvres').textContent = d.oeuvresPoetiques == null ? '—' : d.oeuvresPoetiques;
+    $('e-oeuvres-xxe').textContent = d.oeuvresXXe == null ? '—' : d.oeuvresXXe;
+    $('e-oeuvres-xxi').textContent = d.oeuvresXXI == null ? '—' : d.oeuvresXXI;
+    $('e-oeuvres-inconnues').textContent = d.oeuvresInconnues == null ? '—' : d.oeuvresInconnues;
     $('attente').textContent = 'File locale (' + (d.queueFile || '~/.laniakeon/attente.json') + ') : ' + (d.enAttente || 0) + ' en attente, ' + (d.certifiesAttente || 0) + ' certifié(s) à intégrer';
   } catch (e) {}
 }

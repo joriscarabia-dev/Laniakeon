@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { authorityProof } = require('./authorites');
+const { periodWorkKey } = require('./periods');
 
 const DEFAULT_QUEUE_FILE = path.join(os.homedir(), '.laniakeon', 'attente.json');
 const RELIABLE_CERTS = new Set(['bnf', 'wd', 'ol', 'gb', 'fiable', 'admin']);
@@ -288,6 +289,8 @@ function integrateCertified(base, filePath, markIntegrated, removals, suppliedEn
       merged.workCert = Object.assign({}, candidate.workCert || {}, protectedCert);
       const protectedTrace = Object.fromEntries(Object.entries(existing.workCertTrace || {}).filter(([key]) => protectedCert[key]));
       merged.workCertTrace = Object.assign({}, existing.workCertTrace || {}, candidate.workCertTrace || {}, protectedTrace);
+      const protectedYears = Object.fromEntries(Object.entries(existing.workYears || {}).filter(([title]) => protectedCert[periodWorkKey(title)]));
+      merged.workYears = Object.assign({}, existing.workYears || {}, candidate.workYears || {}, protectedYears);
       if (existing.addedBy === 'admin' || /^u\d+/.test(String(existing.addedBy || ''))) merged.authorCert = existing.authorCert || candidate.authorCert;
       Object.assign(existing, merged);
     } else {

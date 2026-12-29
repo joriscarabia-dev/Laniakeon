@@ -68,7 +68,14 @@ Si GitHub est indisponible, l’interface utilise la copie locale. Une base dist
 jamais une copie locale contenant des auteurs.
 
 Ollama, le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
-d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale.
+d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale. Les œuvres sont
+aussi réparties entre **XXe siècle** (jusqu'en 2000), **XXIe siècle** (à partir de 2001) et
+**date inconnue** ; un filtre permet de retrouver les auteurs correspondants. Une œuvre du XXIe
+siècle ne fait pas exclure son auteur : les deux périodes sont conservées séparément et l'année de
+naissance ne sert pas à deviner celle de l'œuvre.
+
+Les nationalités sont affichées avec leur drapeau **et** leur nom, y compris lorsqu'un auteur en
+a plusieurs. L'application `poesie-xxe` affiche également l'époque de chaque œuvre sur sa fiche.
 
 L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider un auteur en répondant
 à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction
@@ -430,6 +437,7 @@ node outils/certificateur/test-pipeline.js
 node outils/certificateur/test-authorites.js
 node outils/certificateur/test-log-channel.js
 node outils/certificateur/test-preuves.js
+node outils/certificateur/test-periods.js
 ```
 
 ## Performance V73
