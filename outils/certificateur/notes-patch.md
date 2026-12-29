@@ -1,3 +1,10 @@
+## V94 — 2026-12-29 03:00 UTC (Jardinier, rapport #8172407044)
+- Ajout d'une vérification supplémentaire dans `applyCertification` pour supprimer les verdicts orphelins (œuvres absentes de la liste).
+- Nettoyage des incohérences liées aux œuvres non existantes dans les certifications existantes.
+- Conservation du style de code existant sans ajout de commentaires.
+- Correction ciblée pour éviter les références à des œuvres supprimées.
+- Suppression des verdicts orphelins et nettoyage des incohérences dans la certification des auteurs.
+
 ## V93 — 2026-12-29 02:05 UTC (Jardinier, rapport #8171245400)
 - Un auteur marqué 'certifie' doit avoir au moins une œuvre certifiée
 - Ajout d'une vérification dans authorCertStatus pour rétrograder en 'poete' si aucune œuvre n'est certifiée
