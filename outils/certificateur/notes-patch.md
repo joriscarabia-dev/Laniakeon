@@ -1,3 +1,12 @@
+## V101 — 2026-12-29 10:31 UTC
+- La recherche intègre d’abord seulement les candidats déjà certifiés, puis lance immédiatement la découverte Wikidata ; l’enrichissement et le repli web long ne bloquent plus son démarrage.
+- Les lots du second agent pendant la recherche utilisent la certification rapide sans enrichissement ni repli web complet ; ces traitements longs restent au second agent autonome.
+- Clarifie la file : le nombre affiché correspond aux candidats sauvegardés à traiter, pas aux requêtes en cours.
+- Évite les doubles clics sur **Rechercher** : une recherche déjà en file n’interrompt pas une seconde fois le processus en cours.
+- Affiche uniquement l’emoji du drapeau, avec le nom du pays en infobulle et en libellé accessible, dans l’interface et l’APK.
+- Aligne l’APK sur **v88** (`APP_VERSION`, cache, `app-version.json` et `maj/v88.json`).
+- Ajoute les tests de démarrage immédiat de la recherche et d’affichage des drapeaux.
+
 ## V100 — 2026-12-29 10:17 UTC
 - Isole chaque traitement avec un identifiant : les logs, arrêts et sorties d’un ancien processus sont ignorés après le lancement du suivant.
 - N’affiche le résultat d’envoi d’un rapport que s’il appartient encore au traitement affiché ; le rapport de l’agent interrompu ne pollue plus le journal de la recherche.

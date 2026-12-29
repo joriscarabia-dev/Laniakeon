@@ -51,7 +51,8 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
    sans preuve, l’œuvre reste conservée à vérifier.
 
 Le second agent autonome charge également la file `attente.json`, certifie les candidats en attente,
-l'intègre et sauvegarde leur état. Les nouveautés sont prioritaires ; au maximum 20 anciens candidats
+l'intègre et sauvegarde leur état. Le nombre affiché est celui des candidats sauvegardés à traiter,
+pas celui des requêtes actuellement actives. Les nouveautés sont prioritaires ; au maximum 20 anciens candidats
 sont repris par passage de recherche et 20 candidats par passe avec repli complet. Si la passe rapide
 ne trouve aucune preuve fiable, une consultation bornée de BnF, OpenLibrary et Google Books est faite
 pour au maximum 8 œuvres indécises par auteur. Les candidats sans progrès ne sont pas retentés à chaque
@@ -450,6 +451,7 @@ node outils/certificateur/test-log-channel.js
 node outils/certificateur/test-preuves.js
 node outils/certificateur/test-periods.js
 node outils/certificateur/test-reactivite.js
+node outils/certificateur/test-recherche-demoarrage.js
 ```
 
 ## Performance V73

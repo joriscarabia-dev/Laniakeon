@@ -49,7 +49,7 @@ module.exports = `<!doctype html>
   .ok { background:#e3f2e8; color:var(--ok); } .warn { background:#faeeda; color:var(--warn); }
   a { color:var(--acc); }
   .muted { color:var(--mut); font-size:13.5px; }
-  .nationalite { display:inline-flex; align-items:center; gap:3px; font-size:12px; color:var(--mut); }
+  .nationalite { display:inline-flex; align-items:center; gap:3px; font-size:12px; color:var(--mut); font-family:'Noto Color Emoji','Apple Color Emoji','Segoe UI Emoji',sans-serif; }
   .invalid-entry { border-top:1px solid #eee7d8; padding:12px 0; }
 </style></head><body><div class="wrap">
   <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
@@ -207,7 +207,9 @@ const periodHtml = value => '<span class="badge" style="font-size:11px">' + escH
 const countryHtml = country => {
   const code = String(country.code || '').toUpperCase();
   const flag = /^[A-Z]{2}$/.test(code) ? FLAG(code) : '';
-  return '<span class="nationalite" title="Nationalité : ' + escHtml(country.name) + '">' + flag + ' <span>' + escHtml(country.name) + '</span></span>';
+  if (!flag) return '';
+  const label = 'Nationalité : ' + country.name;
+  return '<span class="nationalite" role="img" aria-label="' + escHtml(label) + '" title="' + escHtml(label) + '">' + flag + '</span>';
 };
 const certCounts = author => {
   const xxe = author.certifieesXXe || 0;
@@ -410,7 +412,7 @@ async function refreshEtat() {
     $('e-oeuvres-xxe').textContent = d.oeuvresXXe == null ? '—' : d.oeuvresXXe;
     $('e-oeuvres-xxi').textContent = d.oeuvresXXI == null ? '—' : d.oeuvresXXI;
     $('e-oeuvres-inconnues').textContent = d.oeuvresInconnues == null ? '—' : d.oeuvresInconnues;
-    $('attente').textContent = 'File locale (' + (d.queueFile || '~/.laniakeon/attente.json') + ') : ' + (d.enAttente || 0) + ' en attente, ' + (d.certifiesAttente || 0) + ' certifié(s) à intégrer';
+    $('attente').textContent = 'File locale (' + (d.queueFile || '~/.laniakeon/attente.json') + ') : ' + (d.enAttente || 0) + ' candidat(s) sauvegardé(s), ' + (d.certifiesAttente || 0) + ' certifié(s) à intégrer';
   } catch (e) {}
 }
 refreshEtat();
@@ -438,7 +440,7 @@ function render(s) {
   $('tokforget').style.display = s.token ? '' : 'none';
   $('etat').textContent = s.running ? 'traitement en cours…' : (s.exitCode === 0 ? 'terminé' : (s.exitCode == null ? 'au repos' : 'arrêté (code ' + s.exitCode + ')'));
   $('etat').className = 'badge ' + (s.running ? 'warn' : 'ok');
-  $('go').disabled = s.running && s.job === 'recherche';
+  $('go').disabled = (s.running && s.job === 'recherche') || s.queued;
   $('stop').style.display = s.running ? '' : 'none';
   $('barfill').style.width = s.progress + '%';
   $('pct').textContent = s.total ? s.done + ' / ' + s.total + ' auteurs (' + s.progress + ' %)' : '';

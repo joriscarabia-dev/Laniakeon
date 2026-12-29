@@ -1485,6 +1485,7 @@ async function enrichAuthorAuthorities(authors, opts) {
   if (nNatChunks.length) process.stderr.write('  drapeaux Wikidata : ' + needNat.length + ' fiche(s) en ' + nNatChunks.length + ' lot(s) de 50 (3 en parall\u00e8le)\u2026\n');
   let chunkDone = 0;
   await pool(nNatChunks, 3, async (chunk) => {
+    if (agentAborted(opts)) return;
     chunkDone++;
     if (chunkDone % 10 === 0) process.stderr.write('  drapeaux Wikidata : lot ' + chunkDone + '/' + nNatChunks.length + ' (' + (chunkDone * 50) + ' fiches)\u2026\n');
     try {
@@ -1506,7 +1507,7 @@ async function enrichAuthorAuthorities(authors, opts) {
     let ok = 0, fails = 0, down = false, done = 0;
     if (list.length) process.stderr.write('  drapeaux ' + label + ' : ' + list.length + ' notice(s) \u00e0 lire sur ' + host + ' (3 en parall\u00e8le)\u2026\n');
     await pool(list, 3, async a => {
-      if (down) return;
+      if (down || agentAborted(opts)) return;
       done++;
       if (done % 25 === 0) process.stderr.write('  drapeaux ' + label + ' : ' + done + '/' + list.length + '\u2026\n');
       try {
@@ -1559,13 +1560,14 @@ async function enrichAuthorAuthorities(authors, opts) {
   if (needBio.length) process.stderr.write('  biographies Wikip\u00e9dia : ' + needBio.length + ' fiche(s) (lots de 20)\u2026\n');
   const wikiKey = s => String(s || '').toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   for (const lang of ['fr', 'en']) {
+    if (agentAborted(opts)) break;
     const todo = needBio.filter(a => !a.bio);
     if (!todo.length) break;
-    for (let i = 0; i < todo.length && !bioDown; i += 20) {
+    for (let i = 0; i < todo.length && !bioDown && !agentAborted(opts); i += 20) {
       const group = todo.slice(i, i + 20);
       const titles = group.map(a => (a.wikiTitle || a.fullName || '').trim().replace(/\s+/g, '_')).filter(Boolean);
       let data = null;
-      for (let attempt = 0; attempt < 3 && !data && !bioDown; attempt++) {
+      for (let attempt = 0; attempt < 3 && !data && !bioDown && !agentAborted(opts); attempt++) {
         try {
           const url = 'https://' + lang + '.wikipedia.org/w/api.php?format=json&action=query&redirects=1' +
             '&prop=extracts%7Cpageprops&exintro=1&explaintext=1&exlimit=max&ppprop=disambiguation' +
@@ -2506,7 +2508,7 @@ async function enrichAgentAuthors(authors, opts) {
     try { profileStats = await profiles({ authors }, opts); }
     catch (error) { failed = true; process.stderr.write('Enrichissement des portraits indisponible (' + error.message + ') — certification poursuivie.\n'); }
   }
-  if (opts.enrichAuthorities !== false) {
+  if (opts.enrichAuthorities !== false && !agentAborted(opts)) {
     try { authorityStats = await authorities(authors, opts); }
     catch (error) { failed = true; process.stderr.write('Enrichissement des autorités indisponible (' + error.message + ') — certification poursuivie.\n'); }
   }
@@ -2780,7 +2782,7 @@ async function runRecherche(opts) {
   const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
   const autoIntegrate = opts.autoIntegrate === true || opts.push === true || !!opts.out;
   const initialQueue = queueStats(queueFile);
-  process.stderr.write('File locale : ' + queueFile + ' — ' + initialQueue.enAttente + ' en attente, ' + initialQueue.certifiesAttente + ' certifié(s) à intégrer.\n');
+  process.stderr.write('File locale : ' + queueFile + ' — ' + initialQueue.enAttente + ' candidat(s) sauvegardé(s), ' + initialQueue.certifiesAttente + ' certifié(s) à intégrer.\n');
   const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : (opts.push || opts.download || autoIntegrate ? await ghDownloadRemovals(opts.repo) : null));
   let controllerFailure = null;
   let initialProcessed = new Set();
@@ -2799,9 +2801,9 @@ async function runRecherche(opts) {
     ));
   };
   if (autoIntegrate) {
-    runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration, enrichissement puis certification…\n'));
+    runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration initiale, puis certification des candidats…\n'));
     try {
-      const initialStats = await runAgentCycle(opts, base, removals, {});
+      const initialStats = await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentCertify: false }), base, removals, {});
       initialProcessed = new Set(initialStats.processed || []);
       accumulateAgentTotals(initialStats);
       writeAgentSummary('première passe', initialStats);
@@ -2834,7 +2836,7 @@ async function runRecherche(opts) {
     if (!batch.length) return;
     controllerRunning = true;
     try {
-      const stats = await runAgentCycle(opts, base, removals, {
+      const stats = await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentFallback: false, agentLimit: Math.min(opts.agentLimit || 20, 20) }), base, removals, {
         entries: batch.map(item => item.entry),
         persist: () => persistBatch(batch)
       });
