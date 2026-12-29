@@ -2893,7 +2893,8 @@ async function main() {
   console.log('✔  PASSAGE TERMINÉ');
   console.log('    ' + summary);
   console.log('    ' + statusLine);
-  console.log('    Taux de certification : ' + certificationRate + '% (' + rateSign + rateEvolution + 'pp vs dernier passage) — priorité 1 : piloter ce taux.');
+  const stats = certificationStats(activeTargets, certsBeforePassage);
+  console.log('    Taux de certification : ' + stats.certificationRate + '% (' + (Number(stats.rateEvolution) >= 0 ? '+' : '') + stats.rateEvolution + 'pp vs dernier passage) — priorité 1 : piloter ce taux.');
   if (opts.push) console.log('    La base nettoyée a été publiée — l\'application la récupérera via « Mettre à jour la base ».');
   else if (!opts.out) console.log('    Aperçu uniquement : aucune donnée publiée.');
   console.log(endLine);

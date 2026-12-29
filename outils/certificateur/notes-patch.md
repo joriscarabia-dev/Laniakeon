@@ -1,3 +1,10 @@
+## V87 — 2026-12-29 00:45 UTC (Jardinier, rapport #8169534408)
+- Ajoute le calcul du taux de certification (œuvres certifiées / total) dans le résumé de fin de passage
+- Affiche l'évolution du taux par rapport au dernier passage
+- Met en évidence la priorité 1 : piloter ce taux
+- Utilise la fonction existante `certificationStats` pour garantir la cohérence des données
+- Intègre le taux de certification et son évolution dans le résumé final pour piloter la priorité 1.
+
 ## V86 — 2026-12-28 22:52 UTC
 - Le second agent démarre avec l’interface en boucle de passes espacées de 60 secondes et suit la priorité demandée : invalidations/intégration des auteurs, nationalités/photos/biographies, puis certification ou invalidation rapide des œuvres avec BnF `841`/`841.91`.
 - **Mettre à jour** est supprimé : **Rechercher** intègre et publie automatiquement les candidats certifiés par lots pendant que la découverte continue ; l’arrêt force une dernière passe.
