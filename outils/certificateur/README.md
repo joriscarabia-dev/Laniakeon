@@ -74,7 +74,8 @@ GitHub ; les compteurs et la liste sont aussi actualisés automatiquement toutes
 Si GitHub est indisponible, l’interface utilise la copie locale. Une base distante vide ne remplace
 jamais une copie locale contenant des auteurs.
 
-Ollama, le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
+Ollama, le jeton et l'état sont regroupés dans **Paramètres**. Les options Ollama sont transmises au
+second agent automatique au lancement et après une recherche. Les compteurs indiquent le nombre
 d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale. Les œuvres sont
 aussi réparties entre **XXe siècle** (jusqu'en 2000), **XXIe siècle** (à partir de 2001) et
 **date inconnue** ; un filtre permet de retrouver les auteurs correspondants. Une œuvre du XXIe
@@ -448,6 +449,7 @@ node outils/certificateur/test-authorites.js
 node outils/certificateur/test-log-channel.js
 node outils/certificateur/test-preuves.js
 node outils/certificateur/test-periods.js
+node outils/certificateur/test-reactivite.js
 ```
 
 ## Performance V73
