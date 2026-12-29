@@ -1,3 +1,9 @@
+## V106 — 2026-12-29 15:47 UTC
+- Le chercheur utilise la preuve Wikidata directe lorsqu’elle est fiable, puis lance sinon une certification complète bornée (BnF, OpenLibrary, Google Books, maximum 8 œuvres) avant de transmettre l’auteur.
+- Les œuvres neutres ne sont plus écartées avant ce repli ; seules les contradictions prose explicites restent bloquantes.
+- Les anciennes entrées de la file bénéficient aussi du repli complet. Les auteurs certifiés sont affichés avec ✅ et transmis déjà certifiés à l’intégration.
+- Ajoute les tests « neutre Wikidata puis preuve BnF » et le mode complet de l’arrière-file.
+
 ## V105 — 2026-12-29 13:13 UTC
 - Corrige le lanceur Windows : CMD ne modifie plus lui-même son fichier avec `git pull`, ce qui pouvait corrompre la lecture du script pendant son exécution.
 - Le lanceur ouvre simplement l’interface ; celle-ci conserve `git pull --ff-only` avant le traitement.

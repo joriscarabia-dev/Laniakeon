@@ -177,11 +177,11 @@ async function runParallelResearch(base, opts, handlers) {
   };
   for (const author of handlers.initial || []) await enqueue(author);
 
-  const process = async item => {
+  const process = async (item, fromBacklog) => {
     item.state = 'certification';
     save();
     try {
-      const updated = await handlers.certify(item, save);
+      const updated = await handlers.certify(item, save, { backlog: fromBacklog });
       if (updated && updated !== item) Object.assign(item, updated);
       item.state = certificationState(item);
       if (item.state === 'certifie') {
@@ -212,13 +212,15 @@ async function runParallelResearch(base, opts, handlers) {
     while (true) {
       if (aborted()) return;
       let item = priorityQueue.shift();
+      let fromBacklog = false;
       if (!item && backlogProcessed < backlogLimit && backlog.length) {
         item = backlog.shift();
+        fromBacklog = true;
         backlogProcessed++;
       }
       if (item) {
         active++;
-        await process(item);
+        await process(item, fromBacklog);
         continue;
       }
       if (done && active === 0 && !priorityQueue.length) return;

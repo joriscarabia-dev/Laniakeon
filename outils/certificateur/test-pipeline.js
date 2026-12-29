@@ -113,6 +113,7 @@ async function main() {
     assert.deepStrictEqual(invalidatedBase.authors.map(author => author.wikidataId), ['Q1002'], 'une invalidation bloque aussi le QID sous un autre libellé');
 
     const savedWithoutProof = [];
+    let fullDiscoveryCalls = 0;
     const withoutProofOptions = Object.assign({}, options, {
       decouvrirAnnees: 1,
       pointerFile: path.join(discoveryDir, 'pointeur-sans-preuve.json'),
@@ -121,10 +122,45 @@ async function main() {
         sources: [{ fn: async () => [{ qid: 'Q9001', label: 'Sans Preuve', birth: '1840', death: '1950' }], source: () => 'Test sans preuve' }]
       }],
       wikidataAuthorsWorksBulk: async () => new Map([['Q9001', [{ title: 'Recueil neutre', verdict: 'neutral' }]]]),
+      certifyDiscovery: async (entry, opts) => {
+        fullDiscoveryCalls++;
+        assert.strictEqual(opts.quickOnly, false);
+        return { works: entry.works, cert: {}, certTrace: {}, authorDecision: { status: 'inconnu' } };
+      },
       onCandidate: async entry => { savedWithoutProof.push(entry); return true; }
     });
     assert.strictEqual(await decouvrirAuteurs({ authors: [] }, withoutProofOptions), 0);
+    assert.strictEqual(fullDiscoveryCalls, 1, 'une œuvre neutre doit passer par la certification complète');
     assert.strictEqual(savedWithoutProof.length, 0, 'un profil sans œuvre poétique prouvée ne doit pas être sauvegardé');
+
+    const savedFullProof = [];
+    let fullProofOptionsValid = false;
+    const fullProofOptions = Object.assign({}, options, {
+      decouvrirAnnees: 1,
+      pointerFile: path.join(discoveryDir, 'pointeur-preuve-complete.json'),
+      discoveryPistes: [{
+        key: 'fullProof', unique: true,
+        sources: [{ fn: async () => [{ qid: 'Q9003', label: 'Preuve Complète', birth: '1840', death: '1950' }], source: () => 'Test certification complète' }]
+      }],
+      wikidataAuthorsWorksBulk: async () => new Map([['Q9003', [{ title: 'Recueil à identifier', verdict: 'neutral' }]]]),
+      certifyDiscovery: async (entry, opts) => {
+        fullProofOptionsValid = opts.quickOnly === false && opts.webCap <= 8;
+        return certifyAuthor(entry, Object.assign({}, opts, {
+          sources: {
+            bnfCatalog: async author => [{ title: 'Recueil à identifier', types: ['txt'], subjects: ['Poésie'], authors: [author], deweys: [], arks: [] }],
+            ol: async () => [],
+            gb: async () => []
+          }
+        }));
+      },
+      onCandidate: async entry => { savedFullProof.push(entry); return true; }
+    });
+    assert.strictEqual(await decouvrirAuteurs({ authors: [] }, fullProofOptions), 1);
+    assert.strictEqual(savedFullProof.length, 1, 'une preuve BnF obtenue pendant la découverte doit être transmise immédiatement');
+    assert.strictEqual(savedFullProof[0].state, 'certifie');
+    assert.strictEqual(savedFullProof[0].workCert[normKey('Recueil à identifier')], 'bnf');
+    assert.strictEqual(savedFullProof[0].workCertTrace[normKey('Recueil à identifier')].proofType, 'subject');
+    assert.strictEqual(fullProofOptionsValid, true, 'le repli de découverte doit être complet et borné');
 
     const savedWithProof = [];
     const withProofOptions = Object.assign({}, options, {
@@ -888,24 +924,56 @@ async function main() {
       id: 'old' + index, fullName: 'Ancien ' + index, status: 'library', works: ['Poemes'], state: 'attente'
     })));
     const events = [];
+    const backlogModes = [];
     const result = await runParallelResearch({ authors: [] }, {
       attenteFile: queueFile, researchQueueLimit: 1, workers: 1, workTriedVersion: '97'
     }, {
       discover: async (base, opts) => {
         await opts.onCandidate({ id: 'fresh', fullName: 'Fresh', status: 'library', works: ['Poemes'] });
       },
-      certify: async author => {
+      certify: async (author, progress, meta) => {
         events.push(author.id);
+        backlogModes.push(!!(meta && meta.backlog));
         author.authorCert = { status: 'certifie' };
         author.workCert = { poemes: 'wd' };
         return author;
       }
     });
     assert.deepStrictEqual(events, ['fresh', 'old0'], 'les nouveautés doivent passer avant l’arrière-file bornée');
+    assert.deepStrictEqual(backlogModes, [false, true], 'seuls les anciens candidats de la file doivent utiliser le repli complet');
     assert.strictEqual(result.certified.length, 2);
     assert.strictEqual(result.pending, 2);
   } finally {
     fs.rmSync(researchBacklogDir, { recursive: true, force: true });
+  }
+
+  const backlogOptionsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-backlog-options-'));
+  try {
+    const baseFile = path.join(backlogOptionsDir, 'base.json');
+    const queueFile = path.join(backlogOptionsDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    saveQueue(queueFile, [{ id: 'old', fullName: 'Ancien Candidat', status: 'library', works: ['Poemes'], state: 'attente' }]);
+    let receivedOptions;
+    await runRecherche({
+      in: baseFile,
+      decouvrir: false,
+      attenteFile: queueFile,
+      workers: 1,
+      certifyResearch: async (author, opts) => {
+        receivedOptions = opts;
+        const key = normKey(author.works[0]);
+        return {
+          works: author.works,
+          cert: { [key]: 'wd' },
+          certTrace: { [key]: { sourceCode: 'wd', verdict: 'poetic', proofType: 'source' } },
+          authorDecision: { status: 'certifie', src: 'test' }
+        };
+      }
+    });
+    assert.strictEqual(receivedOptions.quickOnly, false, 'un ancien candidat de la file doit recevoir la certification complète');
+    assert.strictEqual(receivedOptions.webCap, 8, 'le repli de l’arrière-file doit rester borné');
+  } finally {
+    fs.rmSync(backlogOptionsDir, { recursive: true, force: true });
   }
 
   const agentQueueDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-queue-'));
