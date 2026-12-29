@@ -24,15 +24,8 @@ if errorlevel 1 (
 
 cd /d "%REPO%"
 echo.
-echo  1/2  Mise a jour depuis GitHub...
-git pull --ff-only >nul 2>&1
-if errorlevel 1 (
-  echo  Mise a jour impossible : vos modifications locales sont conservees.
-  pause
-  exit /b 1
-)
-
-echo  2/2  Lancement du Certificateur...
+echo  Lancement du Certificateur...
+echo  (la mise a jour Git est faite par le certificateur avant le traitement)
 echo  (la fenetre du logiciel va s'ouvrir ; cette console se ferme seule)
 powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList 'outils\certificateur\interface.js' -WorkingDirectory '%REPO%' -WindowStyle Hidden"
 exit
