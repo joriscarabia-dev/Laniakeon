@@ -46,8 +46,9 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
 
 1. appliquer les invalidations analysées et intégrer les auteurs certifiés ;
 2. compléter les nationalités, photos et biographies ;
-3. certifier les œuvres avec les preuves disponibles, notamment BnF Dewey `841`/`841.91`,
-   et invalider les romans ou autres documents non poétiques. Sans preuve, l’œuvre reste conservée à vérifier.
+3. certifier les œuvres avec une preuve explicite, notamment un sujet BnF `606`/`608` poétique,
+   et invalider les romans ou autres documents non poétiques. Dewey `841`/`841.91` et le titre sont seulement des indices ;
+   sans preuve, l’œuvre reste conservée à vérifier.
 
 L'écran principal ne propose que **Rechercher** et **Arrêter**. **Rechercher** explore en continu
 les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Chaque candidat
@@ -230,7 +231,10 @@ base ») pour chercher dans la dernière version.
 
 | BnF / Wikidata | Titre | Décision |
 |---|---|---|
-| type = poésie | peu importe | **certifiée** (tampon `bnf`/`wd`) |
+| sujet BnF `606`/`608` explicitement poétique | peu importe | **certifiée** (tampon `bnf`, avec trace de la preuve) |
+| type = poésie Wikidata | peu importe | **certifiée** (tampon `wd`) |
+| Dewey `841`/`841.91` seul ou titre poétique seul | — | **à vérifier** : aucun tampon de certification |
+| sujet BnF essai/philosophie/critique | — | **à vérifier**, jamais certifiée sur le mot « poétique » du titre |
 | type = prose | hors poésie | **retirée** (double signal) |
 | type = prose | titre neutre | conservée (le doute profite à la poésie) |
 | LLM dit « poesie » | source fiable absente | **à vérifier** : le second contrôle retire le tampon `llm` sans supprimer l'œuvre |
@@ -283,6 +287,9 @@ Pour chaque œuvre **encore indécise** après Wikidata et le LLM, l'outil inter
 trois catalogues en ligne (requêtes espacées, pas de saturation des services) :
 
 - **Catalogue BnF (API SRU)** — si une notice correspond à l'auteur et au titre :
+  - sujet `606`/`608` explicitement *poésie/poème* → **certifiée**, avec la notice, les sujets et l'ARK dans `workCertTrace` ;
+  - sujet essai, philosophie ou critique → **conservée à vérifier**, même si le titre contient « poétique » ;
+  - Dewey `841`/`841.91` ou titre poétique sans sujet explicite → **indice seulement**, jamais une certification ;
   - document **musical** (partition, musique enregistrée), image, carte, vidéo… →
     l'œuvre est **retirée** (preuve matérielle d'un type hors poésie) ;
   - **texte imprimé** sans genre précisé → l'œuvre est **conservée** (le journal
@@ -336,11 +343,12 @@ traités, et la base avance toute seule.
 
 ## Preuves BnF, VIAF et LoC (lecture locale)
 
-- Les notices BnF lues aux champs MARC `080`, `082`, `606` et `608` exposent leurs codes Dewey.
-  `841.91` et le préfixe large `841` sont reconnus comme indices de poésie française pour les œuvres ;
-  les exclusions de supports musicaux, sonores ou iconographiques restent prioritaires.
-  Pendant **Rechercher**, si aucun indice fiable ne suffit encore, le catalogue BnF de l’auteur est consulté
-  pour ce second contrôle : un Dewey `841`/`841.91` peut alors certifier l’œuvre (`bnf`) et fournir la preuve d’auteur.
+- Les notices BnF lues aux champs MARC `080`, `082`, `606` et `608` exposent leurs codes Dewey et leurs sujets.
+  `841.91` et le préfixe large `841` sont reconnus comme **indices** de poésie française, jamais comme certification seule.
+  Une œuvre n'obtient le tampon `bnf` que si un sujet `606`/`608` est explicitement poétique et sans contradiction essayiste/philosophique ;
+  sa trace conserve la raison, la date, la règle, les sujets, les types, les Dewey et l'ARK disponibles.
+  Les exclusions de supports musicaux, sonores ou iconographiques restent prioritaires.
+  Pendant **Rechercher**, le catalogue BnF de l'auteur peut être consulté pour ce second contrôle, mais Dewey seul ne certifie ni l'œuvre ni l'auteur.
 - Les mentions VIAF `Occupation` et le champ MARC `300` sont lus, y compris les accents décomposés.
   Une occupation explicite `poet`/`poète` certifie **l’auteur** ; une occupation non poétique claire,
   sans mention de poète, permet un écartement rapide. LoC JSON-LD est pris en charge de la même façon.
@@ -384,13 +392,15 @@ reprend là où il s'était arrêté.
 
 ## Second contrôle et invalidations
 
-Le contrôleur relit les certifications avant publication. Les tampons `bnf`, `wd`, `ol` et `gb`
-sont acceptés comme sources fiables ; `fiable` et `admin` restent des protections utilisateur.
+Le contrôleur relit les certifications avant publication. Les tampons `wd`, `ol` et `gb`
+sont acceptés comme sources fiables ; `bnf` exige en plus une trace de sujet poétique explicite.
+`fiable` et `admin` restent des protections utilisateur. Les anciennes certifications `bnf` sans trace
+sont retirées du statut certifié et conservées à vérifier lors du réexamen.
 Un tampon `llm` sans confirmation fiable est retiré, mais l'œuvre est conservée à vérifier.
 Le second contrôle peut aussi reclasser un auteur dont la certification ne repose plus sur aucune
 preuve fiable. Une preuve d’auteur VIAF, BnF ou LoC est conservée séparément des tampons d’œuvres ;
-elle ne vaut pas certification de toutes les œuvres. `--sans-controle` existe uniquement pour
-diagnostiquer l'ancien comportement.
+pour BnF, seule une occupation de poète explicite suffit, pas un Dewey. Elle ne vaut pas certification
+de toutes les œuvres. `--sans-controle` existe uniquement pour diagnostiquer l'ancien comportement.
 
 Depuis la fiche d'un auteur, **Invalider cet auteur** demande :
 
@@ -400,7 +410,9 @@ Depuis la fiche d'un auteur, **Invalider cet auteur** demande :
 
 La fiche est archivée dans `removals.json → invalidations`, puis retirée de `base.json`. Le journal
 `ecartes` bloque aussi sa réintégration automatique. Une invalidation manuelle n'est pas réintégrée
-par `--reprise`. Les champs `categorie`, `correction` et `statut` permettent de suivre l'analyse ;
+par `--reprise`. Avant chaque publication, le journal distant le plus récent est fusionné avec la copie
+locale : une publication partielle ne peut plus effacer une invalidation manuelle ou son analyse.
+Les champs `categorie`, `correction` et `statut` permettent de suivre l'analyse ;
 les invalidations sans analyse restent marquées `a-analyser`.
 
 ## Tests
@@ -412,6 +424,7 @@ node outils/certificateur/test-journal.js
 node outils/certificateur/test-pipeline.js
 node outils/certificateur/test-authorites.js
 node outils/certificateur/test-log-channel.js
+node outils/certificateur/test-preuves.js
 ```
 
 ## Performance V73
@@ -456,8 +469,9 @@ Le bouton **Rechercher** (ou `--recherche` en CLI) lance deux mécanismes en par
 
 Les candidats sont stockés dans `~/.laniakeon/attente.json` avec les états `attente`,
 `certification`, `certifie`, `ecarte` ou `integre`. Avec publication automatique, le second agent
-intègre par lots pendant la recherche chaque candidat certifié par une source fiable d’œuvre (`bnf`, `wd`, `ol`, `gb`, `fiable`
-ou `admin`) ou par une preuve d’auteur VIAF/BnF/LoC, puis effectue son second contrôle.
+intègre par lots pendant la recherche chaque candidat certifié par une source fiable d’œuvre (`wd`, `ol`, `gb`, `fiable`
+ou `admin`, ou `bnf` avec trace de sujet poétique) ou par une preuve d’auteur VIAF/LoC ou BnF avec occupation explicite,
+puis effectue son second contrôle.
 Il préserve les œuvres possédées, manuelles et les certifications `fiable`/`admin`. Un verdict LLM
 seul ne suffit pas. Les invalidations manuelles bloquent aussi la réintégration depuis la file.
 Sans `--push` ni `--out`, le CLI conserve le comportement d’aperçu : la file est remplie sans publication.

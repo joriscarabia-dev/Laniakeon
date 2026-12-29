@@ -14,8 +14,8 @@ const path = require('path');
 const os = require('os');
 const { URL } = require('url');
 const { sendReport, ghReq, REPO } = require('./journal');
-const { analyzeInvalidation, authorName } = require('./controleur');
-const { queueStats, DEFAULT_QUEUE_FILE } = require('./pipeline');
+const { analyzeInvalidation, authorName, hasReliableWorkCert } = require('./controleur');
+const { queueStats, DEFAULT_QUEUE_FILE, mergeRemovalsData } = require('./pipeline');
 const { createLogStreamDecoder } = require('./log-channel');
 
 const PORT = 8477;
@@ -176,6 +176,10 @@ function normWorkKey(s) {
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
 }
 
+function certifiedWorkCount(a) {
+  return Object.entries(a && a.workCert || {}).filter(([key, value]) => value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [key]: value })).length;
+}
+
 function isBadWikiPage(urlOrTitle) {
   let t = String(urlOrTitle || '');
   try { t = decodeURIComponent(t); } catch (e) { /* décodage impossible */ }
@@ -233,7 +237,7 @@ function searchBase(base, params) {
       pays: authorCountries(a),
       description: (a.description || '').slice(0, 140),
       oeuvres: (a.works || []).length,
-      certifiees: Object.keys(a.workCert || {}).length,
+      certifiees: certifiedWorkCount(a),
       bio: Boolean(a.bio),
       photo: a.imageUrl || null,
       sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]).length,
@@ -789,8 +793,14 @@ const server = http.createServer((req, res) => {
         statutSrc: (a.authorCert && a.authorCert.src) || '',
         sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]),
         oeuvres: (a.works || []).length,
-        certifiees: Object.keys(cert).length,
-        oeuvresListe: (a.works || []).map(t => ({ t, c: cert[normWorkKey(t)] || cert[normTxt(t)] || null }))
+        certifiees: certifiedWorkCount(a),
+        oeuvresListe: (a.works || []).map(t => {
+          const key = normWorkKey(t) || normTxt(t);
+          const value = cert[key] || cert[normTxt(t)] || null;
+          const valid = value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [key]: value }));
+          const trace = valid && a.workCertTrace ? a.workCertTrace[key] : null;
+          return { t, c: valid ? value : null, trace: trace || null };
+        })
       };
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(fiche));
@@ -853,7 +863,12 @@ const server = http.createServer((req, res) => {
         writeJson(LOCAL_REMOVALS, removals);
         let published = false;
         if (ghToken()) {
-          await putRemoteJson('poesie-xxe/data/removals.json', removals, 'Certificateur — invalidation analysée de ' + authorName(author));
+          let latestRemovals = emptyRemovals();
+          try { latestRemovals = normalizeRemovals(await remoteJson('poesie-xxe/data/removals.json')); }
+          catch (error) { if (!/HTTP 404/.test(error.message)) throw error; }
+          const publishedRemovals = mergeRemovalsData(latestRemovals, removals);
+          writeJson(LOCAL_REMOVALS, publishedRemovals);
+          await putRemoteJson('poesie-xxe/data/removals.json', publishedRemovals, 'Certificateur — invalidation analysée de ' + authorName(author));
           await putRemoteJson('poesie-xxe/data/base.json', base, 'Certificateur — retrait de l’auteur invalidé ' + authorName(author));
           published = true;
         }
@@ -876,7 +891,15 @@ const server = http.createServer((req, res) => {
       let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0, oeuvresPoetiques = 0;
       for (const a of authors) {
         const cert = a.workCert || {};
-        for (const work of (a.works || [])) if (cert[normWorkKey(work)] || cert[normTxt(work)]) oeuvresPoetiques++;
+        let certifiedWorks = 0;
+        for (const work of (a.works || [])) {
+          const key = normWorkKey(work);
+          const value = cert[key] || cert[normTxt(work)];
+          if (value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [key]: value }))) {
+            oeuvresPoetiques++;
+            certifiedWorks++;
+          }
+        }
         if (a.status !== 'library' || !(a.works || []).length) continue;
         const st = a.authorCert && a.authorCert.status;
         if (!st) aTraiter++;
@@ -886,7 +909,7 @@ const server = http.createServer((req, res) => {
         else if (st === 'inconnu') inconnus++;
         else if (st === 'a-verifier') aVerif++;
         const nW = (a.works || []).length - (a.manualWorks || []).length - (a.owned || []).length;
-        sansVerdict += Math.max(0, nW - Object.keys(cert).length);
+        sansVerdict += Math.max(0, nW - certifiedWorks);
       }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ auteurs: authors.length, oeuvresPoetiques, enAttente: attente.enAttente, certifiesAttente: attente.certifiesAttente, queueFile: DEFAULT_QUEUE_FILE, aTraiter, certifies, poetes, ecartes, inconnus, aVerif, sansVerdict }));

@@ -262,9 +262,9 @@ async function main() {
     });
     const queued = JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors[0];
     assert.strictEqual(catalogCalls, 1, 'le second contrôle BnF doit être consulté pour un candidat sans preuve fiable');
-    assert.strictEqual(queued.state, 'certifie');
-    assert.strictEqual(queued.workCert.recueil, 'bnf', 'Dewey 841.91 doit certifier l’œuvre');
-    assert.strictEqual(queued.authorCert.status, 'certifie');
+    assert.strictEqual(queued.state, 'attente');
+    assert.strictEqual(queued.workCert.recueil, undefined, 'Dewey 841.91 seul ne doit pas certifier l’œuvre');
+    assert.notStrictEqual(queued.authorCert.status, 'certifie');
 
     const authorProof = await certifyAuthor({
       fullName: 'Poète Dewey', wikidataId: 'Qdewey2', works: ['Titre introuvable'], poetProfile: true,
@@ -275,8 +275,8 @@ async function main() {
         bnfCatalog: async author => [{ title: 'Autre titre', types: ['txt'], subjects: [], authors: [author], deweys: ['841'] }]
       }
     });
-    assert.strictEqual(authorProof.authorDecision.status, 'certifie', 'Dewey 841 doit aussi certifier l’auteur sans correspondance exacte de titre');
-    assert.strictEqual(authorProof.authorDecision.proof.source, 'bnf');
+    assert.notStrictEqual(authorProof.authorDecision.status, 'certifie', 'Dewey 841 seul ne doit pas certifier l’auteur');
+    assert.notStrictEqual(authorProof.authorDecision.proof && authorProof.authorDecision.proof.proofType, 'dewey');
 
     let unnecessaryCalls = 0;
     const reliable = await certifyAuthor({
@@ -355,7 +355,7 @@ async function main() {
       wikidataId: 'Qbulk' + index,
       status: 'library',
       works: ['Poèmes'],
-      workCert: { poemes: 'bnf' },
+      workCert: { poemes: 'wd' },
       authorCert: { status: 'certifie' },
       state: 'certifie'
     })));
@@ -454,9 +454,9 @@ async function main() {
     });
     const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
     const author = output.authors[0];
-    assert.strictEqual(author.workCert.recueil, 'bnf', 'Dewey 841.91 doit certifier l’œuvre par le second agent');
+    assert.strictEqual(author.workCert.recueil, undefined, 'Dewey 841.91 seul ne doit pas certifier l’œuvre par le second agent');
     assert.ok(!author.works.includes('Roman'), 'le roman doit être invalidé par le second agent');
-    assert.strictEqual(author.authorCert.status, 'certifie');
+    assert.notStrictEqual(author.authorCert.status, 'certifie');
   } finally {
     fs.rmSync(agentDeweyDir, { recursive: true, force: true });
   }

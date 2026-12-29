@@ -1,3 +1,11 @@
+## V91 — 2026-12-29 01:34 UTC
+- La certification BnF des œuvres exige un sujet `606`/`608` explicitement poétique ; Dewey `841`/`841.91`, le titre et les mentions d'essai ou de philosophie ne certifient plus à eux seuls.
+- Ajoute `workCertTrace` par œuvre normalisée : source, raison, preuve, date, règle, sujets, types, Dewey et ARK disponibles. La fiche de l'interface affiche cette preuve et ne compte que les certifications valides.
+- Les anciennes certifications BnF sans trace sont réexaminées et conservées à vérifier ; les certifications `fiable` et `admin` restent protégées.
+- Une occupation BnF de poète explicite peut certifier un auteur ; un Dewey seul le laisse au statut d'indice/à confirmer.
+- Fusionne le journal distant et local avant publication pour préserver les invalidations manuelles et leurs analyses, y compris le cas François Cheng.
+- Ajoute les tests de non-régression Bachelard/Cheng, les traces, la file d'attente et la fusion des invalidations.
+
 ## V90 — 2026-12-29 01:07 UTC
 - Sépare les journaux en deux panneaux : **Chercheur** à gauche et **Certificateur / enrichissement** à droite, avec un canal de log interne propre à chaque agent.
 - Le bouton **Rafraîchir** et les actualisations automatiques lisent désormais la base publiée distante quand le jeton est disponible, avec repli local si GitHub est lent.

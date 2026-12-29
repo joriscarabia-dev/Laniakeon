@@ -10,7 +10,12 @@ const RELIABLE_CERTS = new Set(['bnf', 'wd', 'ol', 'gb', 'fiable', 'admin']);
 const RELIABLE_AUTHOR_SOURCES = new Set(['bnf', 'viaf', 'loc']);
 
 function hasReliableCertification(author) {
-  return Object.values(author && author.workCert || {}).some(value => RELIABLE_CERTS.has(value));
+  return Object.entries(author && author.workCert || {}).some(([key, value]) => {
+    if (!RELIABLE_CERTS.has(value)) return false;
+    if (value !== 'bnf') return true;
+    const trace = author.workCertTrace && author.workCertTrace[key];
+    return !!trace && trace.proofType === 'subject' && trace.sourceCode === 'bnf' && trace.verdict === 'poetic';
+  });
 }
 
 function hasReliableAuthorProof(author) {
@@ -20,7 +25,9 @@ function hasReliableAuthorProof(author) {
   const stored = [author.authorProof, author.authorCert && author.authorCert.proof];
   return stored.some(proof => {
     if (!proof) return false;
-    if (typeof proof === 'string') return /viaf|bnf/i.test(proof);
+    if (typeof proof === 'string') return /viaf|loc/i.test(proof) || (/bnf/i.test(proof) && !/dewey|\b841(?:\.\d+)?\b/i.test(proof) && /po[eéè]te|poet|occupation/i.test(proof));
+    if (proof.proofType === 'dewey') return false;
+    if (proof.source === 'bnf' && proof.proofType !== 'occupation') return false;
     return proof.type === 'author' && RELIABLE_AUTHOR_SOURCES.has(proof.source);
   });
 }
@@ -30,6 +37,31 @@ function certificationState(author) {
   if (status === 'certifie' && (hasReliableCertification(author) || hasReliableAuthorProof(author))) return 'certifie';
   if (status === 'ecarte') return 'ecarte';
   return 'attente';
+}
+
+function mergeRemovalsData(remote, outgoing) {
+  const before = remote || {};
+  const after = outgoing || {};
+  const keys = ['ecartes', 'oeuvres', 'reprisesAuteurs', 'reprisesOeuvres', 'invalidations'];
+  const merged = Object.assign({}, before, after);
+  for (const key of keys) {
+    const current = Array.isArray(after[key]) ? after[key] : [];
+    const previous = Array.isArray(before[key]) ? before[key] : [];
+    const seen = new Set();
+    merged[key] = [];
+    for (const entry of current.concat(previous)) {
+      const fullName = entry && (entry.nom || entry.auteur || entry.fiche && entry.fiche.fullName);
+      const name = nameKeyOf({ fullName });
+      const identity = key === 'invalidations'
+        ? name + '|' + String(entry && entry.date || '') + '|' + String(entry && (entry.raison || entry.pourquoi) || '')
+        : JSON.stringify(entry);
+      if (seen.has(identity)) continue;
+      seen.add(identity);
+      merged[key].push(entry);
+    }
+  }
+  merged.maj = after.maj || before.maj;
+  return merged;
 }
 
 function isCertifiedQueueEntry(author) {
@@ -250,6 +282,8 @@ function integrateCertified(base, filePath, markIntegrated, removals, suppliedEn
       merged.owned = Array.from(new Set((existing.owned || []).concat(candidate.owned || [])));
       merged.manualWorks = Array.from(new Set((existing.manualWorks || []).concat(candidate.manualWorks || [])));
       merged.workCert = Object.assign({}, candidate.workCert || {}, protectedCert);
+      const protectedTrace = Object.fromEntries(Object.entries(existing.workCertTrace || {}).filter(([key]) => protectedCert[key]));
+      merged.workCertTrace = Object.assign({}, existing.workCertTrace || {}, candidate.workCertTrace || {}, protectedTrace);
       if (existing.addedBy === 'admin' || /^u\d+/.test(String(existing.addedBy || ''))) merged.authorCert = existing.authorCert || candidate.authorCert;
       Object.assign(existing, merged);
     } else {
@@ -300,6 +334,7 @@ module.exports = {
   hasReliableCertification,
   hasReliableAuthorProof,
   certificationState,
+  mergeRemovalsData,
   isCertifiedQueueEntry,
   runParallelResearch,
   integrateCertified,

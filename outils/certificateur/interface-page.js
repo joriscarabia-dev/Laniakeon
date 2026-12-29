@@ -242,6 +242,13 @@ const BSTAT = {
   'a-verifier': ['⚠️ À vérifier', 'warn'], 'sans-info': ['— Sans information', ''], ecarte: ['🚫 Écarté', 'warn']
 };
 const WCERT = { bnf: '✅ BnF', wd: '✅ Wikidata', ol: '✅ OpenLibrary', gb: '✅ Google Books', llm: 'Indice Ollama', admin: '✅ Admin', fiable: '✅ Référence fiable' };
+function workProofHtml(work) {
+  if (!work.trace) return '';
+  const trace = work.trace;
+  const reason = trace.reason || trace.source || 'certification enregistrée';
+  const notice = trace.arks && trace.arks.length ? ' — ' + trace.arks.join(', ') : '';
+  return '<div class="muted" style="font-size:12px;margin-left:18px">Preuve : ' + escHtml(reason + notice) + (trace.date ? ' (' + escHtml(trace.date) + ')' : '') + '</div>';
+}
 function photoHtml(src, cls) {
   if (src) return '<div class="' + cls + '" style="overflow:hidden;display:flex;align-items:center;justify-content:center"><img src="' + escHtml(src) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()"></div>';
   return '<div class="' + cls + '" style="display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px">👤</div>';
@@ -310,7 +317,7 @@ async function doFiche(id) {
     if (d.bio) h += '<div style="margin-top:12px;font-size:14px"><b>Biographie</b><div class="muted" style="margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
     if ((d.oeuvresListe || []).length) {
       h += '<div style="margin-top:12px"><b style="font-size:14.5px">Œuvres (' + d.oeuvresListe.length + ')</b><div class="works-box" style="margin-top:6px"><ul style="margin:0;padding-left:18px;font-size:13.5px">' +
-        d.oeuvresListe.map(w => '<li>' + escHtml(w.t) + (w.c ? ' <span class="muted">(' + (WCERT[w.c] || w.c) + ')</span>' : ' <span class="muted">(❓ non vérifiée)</span>')).join('') + '</ul></div></div>';
+        d.oeuvresListe.map(w => '<li>' + escHtml(w.t) + (w.c ? ' <span class="muted">(' + (WCERT[w.c] || w.c) + ')</span>' : ' <span class="muted">(❓ non vérifiée)</span>') + workProofHtml(w)).join('') + '</ul></div></div>';
     }
     h += '<div class="card" style="margin-top:18px;background:#faf7f0"><h2>Invalider cet auteur</h2><p class="muted">L’invalidation retire la fiche de la base et conserve sa copie dans le journal d’analyse.</p>' +
       '<label>Pourquoi cet auteur doit-il être invalidé ?<textarea id="invalid-raison"></textarea></label>' +

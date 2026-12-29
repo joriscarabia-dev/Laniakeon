@@ -21,13 +21,14 @@ function bnfRecord(tag, code, type) {
 
 const rec916 = parseBnfTypes(bnfRecord('080', '841.91'));
 assert.deepStrictEqual(rec916[0].deweys, ['841.91']);
-assert.strictEqual(bnfWorkVerdict(rec916, 'Recueil').verdict, 'poetic');
-assert.strictEqual(bnfWorkVerdict(rec916, 'Recueil').src, 'BnF : Dewey 841.91');
+assert.strictEqual(bnfWorkVerdict(rec916, 'Recueil').verdict, 'texte');
+assert.ok(bnfWorkVerdict(rec916, 'Recueil').src.includes('indice seulement'));
 const rec841 = parseBnfTypes(bnfRecord('082', '841'));
-assert.strictEqual(bnfWorkVerdict(rec841, 'Recueil').verdict, 'poetic');
-assert.strictEqual(bnfWorkVerdict(rec841, 'Recueil').src, 'BnF : Dewey 841');
-const recSubject = parseBnfTypes(bnfRecord('606', '841.91'));
+assert.strictEqual(bnfWorkVerdict(rec841, 'Recueil').verdict, 'texte');
+assert.ok(bnfWorkVerdict(rec841, 'Recueil').src.includes('indice seulement'));
+const recSubject = parseBnfTypes(bnfRecord('606', 'Poésie'));
 assert.strictEqual(bnfWorkVerdict(recSubject, 'Recueil').verdict, 'poetic');
+assert.strictEqual(bnfWorkVerdict(recSubject, 'Recueil').proofType, 'subject');
 assert.strictEqual(bnfWorkVerdict(parseBnfTypes(bnfRecord('080', '842')), 'Recueil').verdict, 'texte');
 assert.strictEqual(bnfWorkVerdict(parseBnfTypes(bnfRecord('080', '8410')), 'Recueil').verdict, 'texte');
 assert.strictEqual(bnfWorkVerdict(parseBnfTypes(bnfRecord('080', '841.91', 'ntm')), 'Recueil').verdict, 'prose');
@@ -46,6 +47,8 @@ assert.strictEqual(quickAuthorDecision({ viafRecord: viafMarc }).proof.source, '
 assert.strictEqual(quickAuthorDecision({ viafRecord: 'Occupation : journaliste' }).status, 'ecarte');
 assert.strictEqual(secondAuthor({ viafRecord: viafHtml, authorCert: { status: 'certifie' } }, {}).status, 'certifie');
 assert.strictEqual(authorityProof({ viafRecord: viafMarc }).proof.source, 'viaf');
+const viafEssay = authorityProof({ viafRecord: 'Occupation : La Poétique de l’espace — essai' });
+assert.notStrictEqual(viafEssay && viafEssay.status, 'certifie');
 assert.strictEqual(parseViafAuthor({ occupations: ['poète'] }).poet, true);
 const locPoet = [{ '@type': ['http://www.loc.gov/mads/rdf/v1#Occupation'], 'http://www.w3.org/2000/01/rdf-schema#label': [{ '@value': 'Poet' }] }];
 assert.strictEqual(parseLocAuthor(locPoet).poet, true);
@@ -56,9 +59,17 @@ assert.strictEqual(parseLocAuthor(['Journalist']).nonPoet, true);
 assert.strictEqual(quickAuthorDecision({ locOccupations: ['Journalist'] }).status, 'ecarte');
 
 const bnfAuthor = { bnfAuthorRecord: bnfRecord('080', '841') };
-assert.strictEqual(authorCertStatus(bnfAuthor, {}).status, 'certifie');
-assert.strictEqual(authorCertStatus(bnfAuthor, {}).proof.source, 'bnf');
-assert.strictEqual(parseBnfAuthor('<rdf:RDF><rdf:Description rdf:about="http://www.idref.fr/841.91"/></rdf:RDF>').poet, true);
+assert.notStrictEqual(authorCertStatus(bnfAuthor, {}).status, 'certifie');
+assert.strictEqual(authorityProof(bnfAuthor).status, 'poete');
+assert.strictEqual(authorityProof(bnfAuthor).proof.proofType, 'dewey');
+assert.strictEqual(authorityProof({ bnfEvidence: { deweys: ['841.91'] } }).status, 'poete');
+const bnfPoetAuthor = { bnfAuthorRecord: bnfRecord('300', 'poète') };
+assert.strictEqual(authorityProof(bnfPoetAuthor).status, 'certifie');
+assert.strictEqual(authorityProof(bnfPoetAuthor).proof.proofType, 'occupation');
+const bnfEssayAuthor = { bnfAuthorRecord: bnfRecord('300', 'La Poétique de l’espace — essai') };
+const essayAuthorProof = authorityProof(bnfEssayAuthor);
+assert.notStrictEqual(essayAuthorProof && essayAuthorProof.status, 'certifie');
+assert.strictEqual(parseBnfAuthor('<rdf:RDF><rdf:Description rdf:about="http://www.idref.fr/841.91"/></rdf:RDF>').deweyPoet, true);
 
 async function main() {
   const originalFetch = global.fetch;

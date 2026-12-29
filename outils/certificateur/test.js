@@ -33,10 +33,10 @@ T(MARC_CODE_TO_QID.inexistant === undefined, 'code inconnu → pas de drapeau (j
 
 /* authorCertStatus : statuts d'auteurs */
 T(authorCertStatus({ works: ['X'], workCert: { x: 'wd' } }, { x: 'wd' }).status === 'certifie', 'œuvre poésie certifiée → auteur certifié');
-T(authorCertStatus({ bio: 'Poète et écrivain français' }, {}).status === 'certifie', 'bio poète → auteur certifié (sans œuvre trouvée)');
+T(authorCertStatus({ bio: 'Poète et écrivain français' }, {}).status === 'poete', 'bio poète → poète confirmé, œuvre encore à certifier');
 T(authorCertStatus({ description: 'Journaliste au Figaro' }, {}).status === 'ecarte', 'journaliste sans œuvre poétique → écarté');
-T(authorCertStatus({ description: 'Journaliste', bio: 'Journaliste, puis poète' }, {}).status === 'certifie', 'journaliste devenu poète (bio) → certifié');
-T(authorCertStatus({ description: 'Journaliste', workCert: { y: 'bnf' } }, { y: 'bnf' }).status === 'certifie', 'journaliste avec œuvre de poésie certifiée → certifié');
+T(authorCertStatus({ description: 'Journaliste', bio: 'Journaliste, puis poète' }, {}).status === 'poete', 'journaliste devenu poète (bio) → poète confirmé, sans certification d’œuvre');
+T(authorCertStatus({ description: 'Journaliste', workCert: { y: 'wd' } }, { y: 'wd' }).status === 'certifie', 'journaliste avec œuvre de poésie certifiée → certifié');
 T(authorCertStatus({}, {}).status === 'inconnu', 'aucune information en ligne → inconnu (conservé)');
 T(authorCertStatus({ bnfArk: 'cb123', description: 'Homme de lettres' }, {}).status === 'inconnu', 'sources sans preuve poétique → inconnu (conservé)');
 T(authorCertStatus({ addedBy: 'u003', description: 'Membre du comité Foire aux vins' }, {}).status === 'a-verifier', 'ajout user sans preuve → à vérifier (jamais écarté)');
@@ -132,9 +132,9 @@ T(suspectAuthor({ description: 'poète et romancier' }) === false, 'poète et ro
 T(suspectAuthor({ description: 'acteur de cinéma' }) === true, 'acteur → suspect');
 T(nonPoetReason({ description: 'journaliste et photographe' }) === 'journaliste, photographe', 'motif détaillé pour le journal');
 T(poetProof({ works: [], description: 'écrivain français' }, {}) === null, 'bio « écrivain » seul : plus de certification');
-T(poetProof({ works: [], description: 'poétesse et romancière' }, {}).status === 'certifie', 'bio « poétesse » : certification');
+T(poetProof({ works: [], description: 'poétesse et romancière' }, {}).status === 'poete', 'bio « poétesse » : poète confirmé, certification d’œuvre requise');
 T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'journaliste et écrivain français' }, {}).status === 'ecarte', 'statut persisté : écarté avec motif');
-T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'poète et romancier' }, {}).status === 'certifie', 'statut persisté : certifié');
+T(authorCertStatus({ works: ['Recueil'], addedBy: 'admin', description: 'poète et romancier' }, {}).status === 'poete', 'statut persisté : poète confirmé sans œuvre certifiée');
 
 /* Modes de recherche */
 T(parseArgs(['node', 'x', '--continu']).continu === undefined, 'ancien mode continu supprimé');
@@ -167,8 +167,8 @@ const xmlSoirsReel = '<srw:records>' +
   '</srw:records>';
 const recsSoirsReel = parseBnfTypes(xmlSoirsReel);
 T(recsSoirsReel.length === 2 && /po\u00e9sie/.test(recsSoirsReel[0].title), 'titre 245 complet : $e et $g inclus dans le titre');
-T(bnfWorkVerdict(recsSoirsReel, 'Soirs').verdict === 'poetic', '« Soirs » réel : partitions dont le titre dit « poésie » → certifiée (fini le faux positif)');
-T(bnfWorkVerdict(recsSoirsReel, 'Soirs').src.indexOf('signal\u00e9') > 0, 'source : partition d\u2019un texte signalé « poésie »');
+T(bnfWorkVerdict(recsSoirsReel, 'Soirs').verdict === 'texte', '« Soirs » réel : le titre « poésie » seul ne certifie pas la partition');
+T(bnfWorkVerdict(recsSoirsReel, 'Soirs').src.indexOf('indice seulement') > 0, 'source : indice de titre conservé pour vérification');
 const xmlGuillaumeTell = '<srw:records>' +
   '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Guillaume Tell</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">ntm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
   '<srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Th\u00e9\u00e2tre de la monnaie</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">prm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record>' +
@@ -255,7 +255,7 @@ const rStale = applyCertification(aStale, [{ title: 'Sonate n°1', verdict: 'pro
 T(rStale.works.length === 0, 'orphelines : œuvre prose retirée');
 T(Object.keys(rStale.cert).length === 0, 'orphelines : certifications d\u2019œuvres absentes/retirées effacées');
 T(authorCertStatus(aStale, rStale.cert).status !== 'certifie', 'orphelines : auteur sans œuvre certifiée réelle n\u2019est plus « certifié »');
-const aGarde = { first: 'Poète', last: 'Fragile', status: 'library', works: ['Fleurs'], workCert: { fleurs: 'bnf', 'sonate perdue': 'bnf' } };
+const aGarde = { first: 'Poète', last: 'Fragile', status: 'library', works: ['Fleurs'], workCert: { fleurs: 'bnf', 'sonate perdue': 'bnf' }, workCertTrace: { fleurs: { proofType: 'subject', sourceCode: 'bnf', verdict: 'poetic' } } };
 const rGarde = applyCertification(aGarde, [{ title: 'Fleurs', verdict: 'neutral' }], null, {});
 T(rGarde.cert['fleurs'] === 'bnf', 'orphelines : le verdict d\u2019une œuvre toujours présente est conservé');
 T(rGarde.cert['sonate perdue'] === undefined, 'orphelines : seul le verdict orphelin est effacé');

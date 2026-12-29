@@ -1,6 +1,7 @@
 'use strict';
 
 const POET_RE = /(?:\bpo[eéè]t\w*\b|\bpoet(?:s)?\b|\bpo[eéè]sie\b|\bpoetry\b|\bpoems?\b)/i;
+const OCCUPATION_POET_RE = /\b(?:po[eéè]t(?:e|es|esse)?|poet(?:s)?|po[eéè]sie|poetry|po[eéè]mes?)\b/i;
 const NON_POET_RE = /\b(journaliste|journalist|reporter|historien|historienne|historian|dessinateur|dessinatrice|designer|romancier|romancière|novelist|essayiste|essayist|peintre|painter|sculpteur|sculptor|graveur|acteur|actrice|actor|actress|comédien|comédienne|musicien|musicienne|musician|compositeur|compositrice|composer|pianiste|pianist|organiste|homme politique|femme politique|politician|mathématicien|mathematician|médecin|doctor|chirurgien|surgeon|ingénieur|engineer|juriste|lawyer|photographe|photographer|réalisateur|réalisatrice|filmmaker)\b/i;
 
 function decodeEntities(value) {
@@ -222,14 +223,20 @@ function authorityEvidence(author) {
   return result;
 }
 
+function hasExplicitPoetOccupation(evidence) {
+  return !!evidence && (evidence.occupations.some(occupation => OCCUPATION_POET_RE.test(occupation)) || (!!evidence.poet && !evidence.text && !evidence.deweyPoet));
+}
+
 function authorityProof(author) {
   const evidence = authorityEvidence(author);
-  if (evidence.viaf.poet) return { status: 'certifie', source: 'viaf', src: 'VIAF : occupation poet/poète', proof: { type: 'author', source: 'viaf' } };
+  if (hasExplicitPoetOccupation(evidence.viaf)) return { status: 'certifie', source: 'viaf', src: 'VIAF : occupation poet/poète', proof: { type: 'author', source: 'viaf', proofType: 'occupation' } };
   if (evidence.bnf.poet) {
     const code = evidence.bnf.deweys.find(isFrenchLiteratureDewey);
-    return { status: 'certifie', source: 'bnf', src: code ? 'BnF auteur : Dewey ' + code : 'BnF auteur : mention poète', proof: { type: 'author', source: 'bnf' } };
+    const explicitPoet = hasExplicitPoetOccupation(evidence.bnf);
+    if (explicitPoet) return { status: 'certifie', source: 'bnf', src: 'BnF auteur : occupation de poète explicite', proof: { type: 'author', source: 'bnf', proofType: 'occupation' } };
+    if (code) return { status: 'poete', source: 'bnf', src: 'BnF auteur : Dewey ' + code + ' — indice seulement, occupation poétique requise', proof: { type: 'author', source: 'bnf', proofType: 'dewey' } };
   }
-  if (evidence.loc.poet) return { status: 'certifie', source: 'loc', src: 'LoC : occupation poet/poète', proof: { type: 'author', source: 'loc' } };
+  if (hasExplicitPoetOccupation(evidence.loc)) return { status: 'certifie', source: 'loc', src: 'LoC : occupation poet/poète', proof: { type: 'author', source: 'loc', proofType: 'occupation' } };
   if (evidence.viaf.nonPoet) return { status: 'ecarte', source: 'viaf', src: 'VIAF : occupations non poétiques sans mention de poète', proof: { type: 'author', source: 'viaf' } };
   if (evidence.bnf.nonPoet) return { status: 'ecarte', source: 'bnf', src: 'BnF auteur : occupations non poétiques sans mention de poète', proof: { type: 'author', source: 'bnf' } };
   if (evidence.loc.nonPoet) return { status: 'ecarte', source: 'loc', src: 'LoC : occupations non poétiques sans mention de poète', proof: { type: 'author', source: 'loc' } };
