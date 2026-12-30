@@ -2838,6 +2838,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     const priorityAuthors = Array.from(new Set(entryAuthors.concat(baseAuthors)));
     const certificationAuthors = priorityAuthors.filter(author => {
       if (pendingEntries.some(entry => agentMatchesEntry(author, entry))) return false;
+      if (!agentNeedsCertification(author)) return false;
       const entryMatch = actionableEntries.some(entry => agentMatchesEntry(author, entry));
       const baseOnly = options.includeBase && !entryMatch && baseAuthors.includes(author);
       if (baseOnly) return agentNeedsCertification(author);
@@ -2845,11 +2846,9 @@ async function runAgentCycleImpl(opts, base, removals, context) {
       if (options.includeBase && previouslyCertifiedMatch && !existingAuthors.has(author)) return false;
       return existingAuthors.has(author) || previouslyCertifiedMatch;
     });
-    for (const author of priorityAuthors) delete author.enrichTried;
-    for (const author of certificationAuthors) delete author.workTried;
     const enrichPriorityAuthors = async () => {
       if (options.agentEnrich === false || agentAborted(options)) return;
-      const enriched = await enrichAgentAuthors(priorityAuthors.filter(author => base.authors.includes(author)), options);
+      const enriched = await enrichAgentAuthors(priorityAuthors.filter(author => base.authors.includes(author) && agentNeedsEnrichment(author)), options);
       stats.enriched = enriched.changed;
       stats.changed += enriched.changed;
       if (enriched.changed) dirty = true;
@@ -2883,13 +2882,13 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     stats.integrated = integrateCertified(base, options.attenteFile, false, journal);
     dirty = dirty || stats.invalidated > 0 || stats.integrated > 0;
     await checkpoint();
-    if (options.agentEnrich !== false && !agentAborted(options)) {
+    if (options.includeBase !== false && options.agentEnrich !== false && !agentAborted(options)) {
       const enriched = await enrichAgentAuthors(agentTargets(base, agentNeedsEnrichment, options.enrichLimit || options.bioCap || 300), options);
       stats.enriched = enriched.changed;
       stats.changed += enriched.changed;
       if (enriched.changed) dirty = true;
     }
-    if (options.agentCertify !== false && !agentAborted(options)) {
+    if (options.includeBase !== false && options.agentCertify !== false && !agentAborted(options)) {
       const targets = agentTargets(base, agentNeedsCertification, options.agentLimit || 200);
       const certification = await certifyAgentAuthors(targets, certificationOptions);
       accumulate(certification);
@@ -2916,7 +2915,7 @@ async function runSecondAgent(opts) {
     const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : await ghDownloadRemovals(opts.repo));
     const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
     const entries = loadQueue(queueFile);
-    const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: true }), base, removals, {
+    const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: opts.includeBase !== false && !opts.agentQueueOnly }), base, removals, {
       entries,
       persist: () => saveQueue(queueFile, entries)
     });
@@ -3134,6 +3133,7 @@ function parseArgs(argv) {
     else if (a === '--research-queue-limit') o.researchQueueLimit = parseInt(argv[++i], 10) || 20;
     else if (a === '--enrich-limit') o.enrichLimit = parseInt(argv[++i], 10) || 300;
     else if (a === '--agent-full') o.agentFull = true;
+    else if (a === '--agent-queue-only') o.agentQueueOnly = true;
     else if (a === '--agent-continuous') o.agentContinuous = true;
     else if (a === '--agent-interval') o.agentInterval = parseInt(argv[++i], 10) || 60000;
     else if (a === '--integrer-attente') o.integrerAttente = true;

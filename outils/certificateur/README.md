@@ -50,8 +50,9 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
    et invalider les romans ou autres documents non poétiques. Dewey `841`/`841.91` et le titre sont seulement des indices ;
    sans preuve, l’œuvre reste conservée à vérifier.
 
-Le second agent autonome charge également la file `attente.json`, intègre les auteurs certifiés et poursuit
-leur enrichissement et leur second contrôle. Les nouveautés sont certifiées immédiatement par le chercheur :
+Le second agent automatique charge la file `attente.json`, intègre les auteurs certifiés et poursuit
+leur enrichissement et leur second contrôle sans retraiter toute la base à chaque lancement. Le mode
+complet `--agent` reste disponible en ligne de commande. Les nouveautés sont certifiées immédiatement par le chercheur :
 la preuve Wikidata directe est utilisée si elle est fiable, sinon une certification complète bornée consulte
 BnF, OpenLibrary et Google Books pour au maximum 8 œuvres indécises. Seules les fiches avec une preuve
 fiable sont transmises à l’intégration ; les cas sans preuve ne sont pas ajoutés comme candidats.
@@ -163,6 +164,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--research-queue-limit N` | nombre maximal d’anciennes entrées de file reprises par passage de recherche avec certification complète (défaut 20 ; les nouveautés sont prioritaires) |
 | `--enrich-limit N` | nombre maximal de fiches enrichies par passe (défaut 300) |
 | `--agent-full` | avec `--agent`, autorise les recherches web complètes au lieu de la passe rapide bornée |
+| `--agent-queue-only` | avec `--agent`, limite le second agent à la file et aux fiches associées, sans retraiter toute la base |
 | `--agent-continuous` | avec `--agent`, répète les passes jusqu’à l’arrêt ; l’interface l’active au lancement |
 | `--agent-interval N` | délai entre deux passes automatiques en millisecondes (défaut 60000) |
 | `--decouvrir-annees N` | avec `--recherche`, borne l’exploration à N années au lieu de continuer jusqu’à l’arrêt |

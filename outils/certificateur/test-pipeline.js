@@ -1082,6 +1082,62 @@ async function main() {
     fs.rmSync(agentFallbackDir, { recursive: true, force: true });
   }
 
+  {
+    const currentVersion = fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8').trim();
+    const author = { id: 'repeat', fullName: 'Fiche Répétée', wikidataId: 'Qrepeat', status: 'library', works: ['Poemes'] };
+    const base = { authors: [author] };
+    const entries = [{ id: 'repeat-entry', fullName: 'Fiche Répétée', wikidataId: 'Qrepeat', state: 'attente', workTried: currentVersion }];
+    let enrichCalls = 0;
+    let certifyCalls = 0;
+    const options = {
+      includeBase: true,
+      agentFallback: false,
+      workers: 1,
+      enrichProfiles: async () => { enrichCalls++; return {}; },
+      enrichAuthorities: async () => { enrichCalls++; return {}; },
+      certifyAgent: async author => {
+        certifyCalls++;
+        return { works: author.works, cert: {}, certTrace: {}, authorDecision: { status: 'inconnu', src: 'fixture' } };
+      }
+    };
+    const context = { entries };
+    const removals = { ecartes: [], invalidations: [] };
+    await runAgentCycle(options, base, removals, context);
+    await runAgentCycle(options, base, removals, context);
+    assert.strictEqual(enrichCalls, 2, 'une fiche déjà enrichie ne doit pas être retraitées à la passe suivante');
+    assert.strictEqual(certifyCalls, 1, 'une certification sans progrès ne doit pas être relancée à la passe suivante');
+  }
+
+  const queueOnlyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-queue-only-'));
+  try {
+    const baseFile = path.join(queueOnlyDir, 'base.json');
+    const outputFile = path.join(queueOnlyDir, 'out.json');
+    const queueFile = path.join(queueOnlyDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [{ id: 'base-only', fullName: 'Fiche Base', status: 'library', works: ['Poemes'] }] }));
+    saveQueue(queueFile, []);
+    let enrichCalls = 0;
+    let certifyCalls = 0;
+    await runSecondAgent({
+      in: baseFile,
+      out: outputFile,
+      attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] },
+      agentQueueOnly: true,
+      workers: 1,
+      enrichProfiles: async () => { enrichCalls++; return {}; },
+      enrichAuthorities: async () => { enrichCalls++; return {}; },
+      certifyAgent: async author => {
+        certifyCalls++;
+        return { works: author.works, cert: {}, certTrace: {}, authorDecision: { status: 'inconnu' } };
+      }
+    });
+    assert.strictEqual(enrichCalls, 0, 'le mode file uniquement ne doit pas enrichir toute la base');
+    assert.strictEqual(certifyCalls, 0, 'le mode file uniquement ne doit pas certifier toute la base');
+    assert.strictEqual(parseArgs(['node', 'x', '--agent-queue-only']).agentQueueOnly, true);
+  } finally {
+    fs.rmSync(queueOnlyDir, { recursive: true, force: true });
+  }
+
   const agentRetryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-retry-'));
   try {
     const baseFile = path.join(agentRetryDir, 'base.json');

@@ -1,3 +1,9 @@
+## V107 — 2026-12-30 16:00 UTC
+- Le second agent automatique utilise `--agent-queue-only` : il traite la file et les fiches associées sans retraiter toute la base à chaque lancement.
+- Les marqueurs `enrichTried` et `workTried` ne sont plus effacés de force ; une fiche déjà traitée sans nouveauté n'est pas relancée à chaque passe.
+- Le canal des journaux est fixé au démarrage de chaque processus : le chercheur et le certificateur ne se mélangent plus lorsque les tâches se succèdent.
+- Ajoute les tests anti-répétition, de file uniquement et de routage des journaux.
+
 ## V106 — 2026-12-29 15:47 UTC
 - Le chercheur utilise la preuve Wikidata directe lorsqu’elle est fiable, puis lance sinon une certification complète bornée (BnF, OpenLibrary, Google Books, maximum 8 œuvres) avant de transmettre l’auteur.
 - Les œuvres neutres ne sont plus écartées avant ce repli ; seules les contradictions prose explicites restent bloquantes.

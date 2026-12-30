@@ -72,7 +72,7 @@ module.exports = `<!doctype html>
   <div id="tab-main">
     <div class="card">
       <h2>Rechercher et certifier</h2>
-      <p class="muted">Le second agent démarre avec le logiciel : il intègre et invalide les auteurs, enrichit les fiches, puis certifie ou invalide les œuvres. Rechercher explore en continu de nouveaux auteurs et leurs œuvres ; chaque candidat certifié est intégré et publié automatiquement, puis revérifié par le second agent, sans bouton supplémentaire. Arrêter conserve la file et termine la passe en cours.</p>
+      <p class="muted">Le second agent démarre avec le logiciel : il traite la file, intègre et invalide les auteurs, enrichit les fiches associées, puis certifie ou invalide les œuvres sans retraiter toute la base à chaque lancement. Rechercher explore en continu de nouveaux auteurs et leurs œuvres ; chaque candidat certifié est intégré et publié automatiquement, puis revérifié par le second agent, sans bouton supplémentaire. Arrêter conserve la file et termine la passe en cours.</p>
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px">
         <button id="go">Rechercher</button>
         <button id="stop" class="stop" style="display:none">Arrêter</button>

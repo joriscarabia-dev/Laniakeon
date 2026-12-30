@@ -556,6 +556,7 @@ function startJob(opts) {
     args = ['certificateur.js', '--download'];
   }
   if (opts.agent) args.push('--agent');
+  if (opts.agentQueueOnly) args.push('--agent-queue-only');
   if (opts.agentContinuous) args.push('--agent-continuous');
   if (opts.agentInterval) args.push('--agent-interval', String(+opts.agentInterval || 60000));
   if (opts.autoIntegrate) args.push('--auto-integrate');
@@ -602,7 +603,8 @@ function startJob(opts) {
     if (err || !jobMeta || jobMeta.id !== currentJobId) return;
     const processChild = spawn(process.execPath, args, { cwd: DIR, env: childEnv(), windowsHide: true });
     child = processChild;
-    const logDecoder = createLogStreamDecoder(() => state.job === 'integration' ? 'agent' : 'research');
+    const defaultLogChannel = !opts.recherche && (opts.agent || opts.integrerAttente || opts.reprise) ? 'agent' : 'research';
+    const logDecoder = createLogStreamDecoder(defaultLogChannel);
     const onData = stream => d => {
       if (child !== processChild || !jobMeta || jobMeta.id !== currentJobId) return;
       for (const entry of logDecoder.push(stream, d.toString('utf8'))) pushLog(entry.line, entry.channel);
@@ -702,7 +704,7 @@ function normalizeAutomaticAgentOptions(opts) {
 function automaticAgentJobOptions(opts) {
   const push = Boolean(ghToken());
   return Object.assign({
-    integrerAttente: true, agent: true, agentContinuous: true, agentInterval: 60000, autoIntegrate: true, bioCap: 50
+    integrerAttente: true, agent: true, agentContinuous: true, agentInterval: 60000, autoIntegrate: true, bioCap: 50, agentQueueOnly: true
   }, normalizeAutomaticAgentOptions(opts), { push, out: push ? null : AGENT_LOCAL_BASE });
 }
 function startAutomaticAgent(opts) {
