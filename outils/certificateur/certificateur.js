@@ -54,12 +54,18 @@ function isPoetryWork(w) {
   return true;
 }
 
-function workVerdict(labels) {
+function workSignals(labels) {
   const parts = (labels || []).filter(Boolean).map(l => String(l).toLowerCase())
     .filter(l => l !== 'version, édition ou traduction' && l !== 'version, edition ou traduction');
   const t = parts.join(' ');
-  if (WORK_POETRY_RE.test(t)) return 'poetic';
-  if (WORK_PROSE_RE.test(t)) return 'prose';
+  return { poetic: WORK_POETRY_RE.test(t), prose: WORK_PROSE_RE.test(t) };
+}
+
+function workVerdict(labels) {
+  const signals = workSignals(labels);
+  if (signals.poetic && signals.prose) return 'neutral';
+  if (signals.poetic) return 'poetic';
+  if (signals.prose) return 'prose';
   return 'neutral';
 }
 
@@ -468,8 +474,9 @@ function parseWikidataWorksRows(rows, requestedQids) {
   for (const qid of ids) {
     const works = [];
     for (const cur of (byAuthor.get(qid) || new Map()).values()) {
+      const signals = workSignals(cur.labels);
       let verdict = workVerdict(cur.labels);
-      if (verdict === 'neutral') verdict = descVerdict(cur.descs) || 'neutral';
+      if (verdict === 'neutral' && !(signals.poetic && signals.prose)) verdict = descVerdict(cur.descs) || 'neutral';
       works.push({ title: cur.title, verdict, lang: cur.lang, year: cur.year });
     }
     works.autLabel = labels.get(qid) || null;
@@ -561,9 +568,13 @@ const WD_PROSE_DESC_RE = /(\broman\b|\bnovels?\b|\bessai\b|\bessays?\b|biographi
 function descVerdict(descs) {
   const t = (descs || []).join(' ').toLowerCase();
   if (!t) return null;
-  if (WD_POETRY_DESC_RE.test(t) && !/(symphonique|symphonic|choral)/i.test(t)) return 'poetic';
-  if (WD_THEATRE_DESC_RE.test(t)) return 'theatre';
-  if (WD_PROSE_DESC_RE.test(t)) return 'prose';
+  const poetic = WD_POETRY_DESC_RE.test(t) && !/(symphonique|symphonic|choral)/i.test(t);
+  const theatre = WD_THEATRE_DESC_RE.test(t);
+  const prose = WD_PROSE_DESC_RE.test(t);
+  if (poetic && (theatre || prose)) return null;
+  if (poetic) return 'poetic';
+  if (theatre) return 'theatre';
+  if (prose) return 'prose';
   return null;
 }
 
@@ -2155,6 +2166,7 @@ async function decPoetsFrenchTwentieth(year, opts) {
     ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
     ' OPTIONAL { ?item wdt:P570 ?death . }' +
     ' { ?item wdt:P27 wd:Q142 } UNION { ?item wdt:P19 ?pob . ?pob wdt:P17 wd:Q142 }' +
+    ' UNION { ?item wdt:P1412 wd:Q150 } UNION { ?item wdt:P103 wd:Q150 }' +
     ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
     ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
     ' BIND(COALESCE(?lfr, ?len, ?item) AS ?label)' +

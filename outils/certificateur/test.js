@@ -23,6 +23,8 @@ T(editionKey('Le Cœur de la forêt (2e édition)') === editionKey('le coeur de 
 T(workVerdict(['recueil de poèmes']) === 'poetic', 'verdict poetic');
 T(workVerdict(['roman', 'écrivain']) === 'prose', 'verdict prose');
 T(workVerdict(['personne']) === 'neutral', 'verdict neutral');
+T(workVerdict(['recueil de poèmes', 'anthologie']) === 'neutral', 'poésie et anthologie contradictoires → à vérifier');
+T(workVerdict(['roman', 'poésie']) === 'neutral', 'roman et poésie contradictoires → à vérifier');
 
 /* parseBnfCountry : pays associé à la personne dans le RDF data.bnf.fr (codes MARC) */
 T(parseBnfCountry('<rdagroup2elements:countryAssociatedWithThePerson rdf:resource="http://id.loc.gov/vocabulary/countries/fr"/>') === 'fr', 'code pays MARC extrait (fr)');
