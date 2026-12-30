@@ -1,3 +1,10 @@
+## V108 — 2026-12-30 22:06 UTC
+- La découverte Wikidata élargit les poètes du XXe siècle aux personnes de langue française (`P1412`) ou de langue maternelle française (`P103`), sans exiger la nationalité ou le lieu de naissance français.
+- Les métadonnées poétiques contradictoires avec la prose, le théâtre ou l'anthologie deviennent neutres : elles ne certifient plus automatiquement une œuvre, y compris lorsque la description est poétique.
+- La même garde contre les genres contradictoires est appliquée dans la PWA, passée en **v90** (`APP_VERSION`, cache, `app-version.json` et `maj/v90.json`).
+- Ajoute `propositions-poetes.md` avec quatre candidats conservateurs (Nelligan, Senghor, Césaire, Chedid), leurs QID et leurs sources, sans modifier la base réelle.
+- Ajoute les tests de conflit de genres et de la nouvelle requête de découverte.
+
 ## V107 — 2026-12-30 16:00 UTC
 - Le second agent automatique utilise `--agent-queue-only` : il traite la file et les fiches associées sans retraiter toute la base à chaque lancement.
 - Les marqueurs `enrichTried` et `workTried` ne sont plus effacés de force ; une fiche déjà traitée sans nouveauté n'est pas relancée à chaque passe.

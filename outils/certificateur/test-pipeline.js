@@ -67,6 +67,8 @@ async function main() {
     assert.deepStrictEqual(discovered, []);
     assert.ok(discoveryQuery.includes('FILTER(YEAR(?birth) = 1880)'), 'la recherche continue doit cibler une année');
     assert.ok(!discoveryQuery.includes('YEAR(?birth) >='), 'la requête annuelle ne doit pas utiliser le filtre large');
+    assert.ok(discoveryQuery.includes('wdt:P1412 wd:Q150'), 'la langue française doit élargir la découverte');
+    assert.ok(discoveryQuery.includes('wdt:P103 wd:Q150'), 'la langue maternelle française doit aussi être prise en compte');
 
     const base = { authors: [] };
     const rows = [
@@ -871,6 +873,11 @@ async function main() {
   assert.strictEqual(parsedRows.get('Q1')[0].verdict, 'poetic');
   assert.strictEqual(parsedRows.get('Q2')[0].verdict, 'prose');
   assert.strictEqual(parsedRows.get('Q1').autLabel, 'Auteur Un');
+  const ambiguousRows = parseWikidataWorksRows([
+    { author: { value: 'http://www.wikidata.org/entity/Q9999' }, work: { value: 'http://www.wikidata.org/entity/W1' }, workLabel: { value: 'Anthologie ambiguous' }, gLabel: { value: 'Poésie' }, cLabel: { value: 'Anthologie' }, desc: { value: 'recueil de poèmes' } },
+    { author: { value: 'http://www.wikidata.org/entity/Q9999' }, work: { value: 'http://www.wikidata.org/entity/W2' }, workLabel: { value: 'Texte ambigu' }, desc: { value: 'recueil de poèmes et roman' } }
+  ], ['Q9999']);
+  assert.deepStrictEqual(ambiguousRows.get('Q9999').map(work => work.verdict), ['neutral', 'neutral'], 'les genres contradictoires ne doivent pas certifier automatiquement');
   let bulkRequests = 0;
   const bulkWorks = await wikidataAuthorsWorksBulk(['Q1', 'Q2'], {
     apiJSON: async () => { bulkRequests++; return { results: { bindings: sparqlRows } }; }

@@ -539,7 +539,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v89';
+const APP_VERSION = 'v90';
 const BUILD_DATE = '29/12/2026';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -2547,8 +2547,11 @@ function workVerdict(labels) {
   const parts = (labels || []).filter(Boolean).map(l => String(l).toLowerCase())
     .filter(l => l !== 'version, édition ou traduction' && l !== 'version, edition ou traduction');
   const t = parts.join(' ');
-  if (WORK_POETRY_RE.test(t)) return 'poetic';
-  if (WORK_PROSE_RE.test(t)) return 'prose';
+  const poetic = WORK_POETRY_RE.test(t);
+  const prose = WORK_PROSE_RE.test(t);
+  if (poetic && prose) return 'neutral';
+  if (poetic) return 'poetic';
+  if (prose) return 'prose';
   return 'neutral';
 }
 
