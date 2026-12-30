@@ -439,6 +439,35 @@ async function main() {
     assert.strictEqual(queueStats(bulkFile).certifiesAttente, 237);
     assert.strictEqual(finalizeIntegration(bulkFile), 237);
     assert.strictEqual(queueStats(bulkFile).certifiesAttente, 0);
+
+    const mergeBase = { authors: [{
+      id: 'merge-existing', fullName: 'Fusion Exemple', wikidataId: 'Qmerge', status: 'library',
+      works: ['Poème existant', 'Ancien'],
+      workCert: { [normKey('Poème existant')]: 'wd', [normKey('Ancien')]: 'wd' },
+      workCertTrace: {
+        [normKey('Poème existant')]: { sourceCode: 'wd', verdict: 'poetic' },
+        [normKey('Ancien')]: { sourceCode: 'wd', verdict: 'poetic' }
+      },
+      workYears: { [normKey('Poème existant')]: 1950, [normKey('Ancien')]: 1940 },
+      authorCert: { status: 'certifie' }
+    }] };
+    const mergeCandidate = {
+      id: 'merge-candidate', fullName: 'Fusion Exemple', wikidataId: 'Qmerge', status: 'library',
+      works: ['Poème existant', 'Autre'],
+      workCert: { [normKey('Poème existant')]: 'llm', [normKey('Autre')]: 'wd' },
+      workYears: { [normKey('Poème existant')]: 2001 },
+      authorCert: { status: 'certifie' }, state: 'certifie'
+    };
+    assert.strictEqual(integrateCertified(mergeBase, path.join(integrationDir, 'merge-queue.json'), false, { ecartes: [], invalidations: [] }, [mergeCandidate]), 1);
+    const merged = mergeBase.authors[0];
+    assert.deepStrictEqual(merged.works, ['Poème existant', 'Ancien', 'Autre'], 'la fusion ne doit pas perdre les œuvres existantes');
+    assert.strictEqual(merged.workCert[normKey('Poème existant')], 'wd', 'une certification fiable existante ne doit pas être remplacée par LLM');
+    assert.strictEqual(merged.workCert[normKey('Ancien')], 'wd', 'une certification absente du candidat doit être conservée');
+    assert.strictEqual(merged.workCert[normKey('Autre')], 'wd', 'la nouvelle certification du candidat doit être ajoutée');
+    assert.ok(merged.workCertTrace[normKey('Poème existant')]);
+    assert.ok(merged.workCertTrace[normKey('Ancien')]);
+    assert.strictEqual(merged.workYears[normKey('Poème existant')], 1950, 'l’année d’une certification protégée doit être conservée');
+    assert.strictEqual(merged.workYears[normKey('Ancien')], 1940);
   } finally {
     fs.rmSync(integrationDir, { recursive: true, force: true });
   }

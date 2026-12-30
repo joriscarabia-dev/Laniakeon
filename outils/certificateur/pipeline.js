@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { authorityProof } = require('./authorites');
+const { hasReliableWorkCert } = require('./controleur');
 const { periodWorkKey } = require('./periods');
 
 const DEFAULT_QUEUE_FILE = path.join(os.homedir(), '.laniakeon', 'attente.json');
@@ -298,17 +299,38 @@ function integrateCertified(base, filePath, markIntegrated, removals, suppliedEn
       ? byQid.get(qid) || (nameMatch && (!nameMatch.wikidataId || nameMatch.wikidataId === candidate.wikidataId) ? nameMatch : null)
       : nameMatch;
     if (existing) {
-      const protectedCert = Object.fromEntries(Object.entries(existing.workCert || {}).filter(([, value]) => value === 'fiable' || value === 'admin'));
+      const existingCert = existing.workCert || {};
+      const candidateCert = candidate.workCert || {};
+      const protectedCert = Object.fromEntries(Object.entries(existingCert).filter(([key, value]) =>
+        value === 'fiable' || value === 'admin' || hasReliableWorkCert(existing, { [key]: value })
+      ));
+      const protectedWorkKeys = new Set(Object.keys(protectedCert).map(periodWorkKey));
       const merged = Object.assign({}, existing, candidate);
       merged.id = existing.id;
       merged.status = existing.status;
       merged.addedBy = existing.addedBy;
+      merged.works = [];
+      const seenWorks = new Set();
+      for (const work of (existing.works || []).concat(candidate.works || [])) {
+        const key = periodWorkKey(work);
+        if (!key || seenWorks.has(key)) continue;
+        seenWorks.add(key);
+        merged.works.push(work);
+      }
       merged.owned = Array.from(new Set((existing.owned || []).concat(candidate.owned || [])));
       merged.manualWorks = Array.from(new Set((existing.manualWorks || []).concat(candidate.manualWorks || [])));
-      merged.workCert = Object.assign({}, candidate.workCert || {}, protectedCert);
-      const protectedTrace = Object.fromEntries(Object.entries(existing.workCertTrace || {}).filter(([key]) => protectedCert[key]));
+      merged.workCert = Object.assign({}, existingCert, candidateCert);
+      for (const key of Object.keys(candidateCert)) {
+        if (protectedWorkKeys.has(periodWorkKey(key))) delete merged.workCert[key];
+      }
+      Object.assign(merged.workCert, protectedCert);
+      const protectedTrace = Object.fromEntries(Object.entries(existing.workCertTrace || {}).filter(([key]) => protectedWorkKeys.has(periodWorkKey(key))));
       merged.workCertTrace = Object.assign({}, existing.workCertTrace || {}, candidate.workCertTrace || {}, protectedTrace);
-      const protectedYears = Object.fromEntries(Object.entries(existing.workYears || {}).filter(([title]) => protectedCert[periodWorkKey(title)]));
+      const mergedCertKeys = new Set(Object.keys(merged.workCert).map(periodWorkKey));
+      for (const key of Object.keys(merged.workCertTrace)) {
+        if (!mergedCertKeys.has(periodWorkKey(key))) delete merged.workCertTrace[key];
+      }
+      const protectedYears = Object.fromEntries(Object.entries(existing.workYears || {}).filter(([title]) => protectedWorkKeys.has(periodWorkKey(title))));
       merged.workYears = Object.assign({}, existing.workYears || {}, candidate.workYears || {}, protectedYears);
       if (existing.addedBy === 'admin' || /^u\d+/.test(String(existing.addedBy || ''))) merged.authorCert = existing.authorCert || candidate.authorCert;
       Object.assign(existing, merged);

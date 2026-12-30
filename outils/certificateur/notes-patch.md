@@ -1,3 +1,9 @@
+## V109 — 2026-12-30 23:00 UTC
+- La fusion des candidats de file unionne les œuvres existantes et nouvelles sans doublons normalisés, au lieu de remplacer la liste existante.
+- Les certifications fiables existantes, leurs traces et leurs années protégées sont conservées ; une certification LLM ne peut plus effacer une preuve `wd`, `bnf` ou autre source fiable.
+- Les traces orphelines sont nettoyées pendant la fusion et l’interface utilise le chemin de base réellement actif pour les invalidations et la sauvegarde de mise à jour.
+- Ajoute une fixture de fusion avec œuvres partielles, certification LLM contradictoire et années datées, ainsi que les contrôles des chemins de sauvegarde.
+
 ## V108 — 2026-12-30 22:06 UTC
 - La découverte Wikidata élargit les poètes du XXe siècle aux personnes de langue française (`P1412`) ou de langue maternelle française (`P103`), sans exiger la nationalité ou le lieu de naissance français.
 - Les métadonnées poétiques contradictoires avec la prose, le théâtre ou l'anthologie deviennent neutres : elles ne certifient plus automatiquement une œuvre, y compris lorsque la description est poétique.

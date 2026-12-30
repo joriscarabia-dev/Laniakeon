@@ -69,6 +69,9 @@ const NAT_MAP = {
 const LOCAL_BASE = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'base.json');
 const AGENT_LOCAL_BASE = path.join(os.homedir(), '.laniakeon', 'base-agent.json');
 const LOCAL_REMOVALS = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'removals.json');
+function activeLocalBasePath() {
+  return !ghToken() && fs.existsSync(AGENT_LOCAL_BASE) ? AGENT_LOCAL_BASE : LOCAL_BASE;
+}
 function emptyRemovals() {
   return { ecartes: [], oeuvres: [], reprisesAuteurs: [], reprisesOeuvres: [], invalidations: [] };
 }
@@ -138,11 +141,7 @@ async function fetchRemoteBase() {
 }
 
 async function readLocalBase() {
-  if (!ghToken()) {
-    try { return JSON.parse(fs.readFileSync(AGENT_LOCAL_BASE, 'utf8')); }
-    catch (e) { if (e.code !== 'ENOENT') throw new Error('lecture de la copie locale du second agent : ' + e.message); }
-  }
-  try { return JSON.parse(fs.readFileSync(LOCAL_BASE, 'utf8')); }
+  try { return JSON.parse(fs.readFileSync(activeLocalBasePath(), 'utf8')); }
   catch (e) {
     if (e.code === 'ENOENT') return null;
     throw new Error('lecture de la base locale : ' + e.message);
@@ -476,9 +475,9 @@ function selfUpdateAndRestart() {
   if (updateCheckTimer) { clearTimeout(updateCheckTimer); updateCheckTimer = null; }
   pushLog('\ud83d\udd04 Nouvelle version du certificateur disponible \u2014 mise \u00e0 jour et relancement\u2026');
   broadcast({ type: 'state', state: publicState() });
-  const basePath = path.join(DIR, 'base.json');
-  const backup = path.join(DIR, 'base.json.sauvegarde-maj');
-  try { fs.copyFileSync(basePath, backup); } catch (e) { /* pas encore de base */ }
+  const basePath = activeLocalBasePath();
+  const backup = path.join(os.homedir(), '.laniakeon', 'base.json.sauvegarde-maj');
+  try { fs.mkdirSync(path.dirname(backup), { recursive: true }); fs.copyFileSync(basePath, backup); } catch (e) { /* pas encore de base */ }
   const step = (args, cb) => {
     const g = spawn('git', args, { windowsHide: true });
     g.on('error', () => cb(new Error('git indisponible')));
@@ -943,7 +942,7 @@ const server = http.createServer((req, res) => {
         };
         removals.ecartes = [ecartEntry].concat(removals.ecartes.filter(x => !sameAuthor(x))).slice(0, 2000);
         base.authors.splice(index, 1);
-        writeJson(LOCAL_BASE, base);
+        writeJson(activeLocalBasePath(), base);
         writeJson(LOCAL_REMOVALS, removals);
         let published = false;
         if (ghToken()) {
