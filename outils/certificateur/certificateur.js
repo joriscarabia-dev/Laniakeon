@@ -16,7 +16,7 @@ const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
 const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, hasReliableWorkCert, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
 const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats, mergeRemovalsData, certificationState, isCertifiedQueueEntry, loadQueue, saveQueue } = require('./pipeline');
-const { getWorkPeriod, syncWorkYears, countCertifiedByPeriod } = require('./periods');
+const { getWorkPeriod, getWorkYear, syncWorkYears, countCertifiedByPeriod } = require('./periods');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 const { runWithLogChannel, installLogProtocol } = require('./log-channel');
 installLogProtocol();
@@ -847,8 +847,15 @@ function parseBnfTypes(xml) {
       const c = /code="a">([^<]*)</.exec(f[1]);
       if (c) authors.push(c[1]);
     }
+    const publicationYears = [];
+    const pubRe = /tag="(?:260|264)"[^>]*>([\s\S]*?)<\/mxc:datafield>/g;
+    while ((f = pubRe.exec(rec))) {
+      const c = /code="c"[^>]*>([^<]*)</.exec(f[1]);
+      const year = c && yearOf(c[1]);
+      if (year) publicationYears.push(year);
+    }
     const ark = /ark:\/12148\/[A-Za-z0-9]+/.exec(rec);
-    if (title) out.push({ title, types, subjects, authors, genres, deweys: extractDeweyCodes(rec), ark: ark ? ark[0] : '' });
+    if (title) out.push({ title, types, subjects, authors, genres, deweys: extractDeweyCodes(rec), ark: ark ? ark[0] : '', year: publicationYears[0] || null });
   }
   return out;
 }
@@ -897,7 +904,8 @@ function bnfVerdictResult(verdict, src, proofType, matched, reason) {
     const ark = record.ark || record.recordIdentifier || record.id;
     if (ark && !arks.includes(ark)) arks.push(ark);
   }
-  return { verdict, src, proofType, reason: reason || src, subjects, types, deweys, arks, genres };
+  const year = (matched || []).map(record => record && record.year).find(Boolean) || null;
+  return { verdict, src, proofType, reason: reason || src, subjects, types, deweys, arks, genres, year };
 }
 
 function bnfRecordTitles(record) {
@@ -1043,7 +1051,8 @@ async function bnfQuickEvidenceAsync(records, works, author, opts) {
       types: verdict.types,
       deweys: verdict.deweys,
       arks: verdict.arks,
-      genres: verdict.genres
+      genres: verdict.genres,
+      year: verdict.year || item.year || null
     });
   }
   return quick;
@@ -1068,7 +1077,8 @@ function bnfQuickEvidence(records, works, author) {
       types: verdict.types,
       deweys: verdict.deweys,
       arks: verdict.arks,
-      genres: verdict.genres
+      genres: verdict.genres,
+      year: verdict.year || null
     });
   }
   return { evidence, deweys: Array.from(deweys) };
@@ -1106,7 +1116,11 @@ async function bnfAuthorCatalog(author, opts) {
 function parseOlDocs(txt) {
   let data;
   try { data = JSON.parse(txt); } catch (e) { return []; }
-  return ((data && data.docs) || []).map(d => ({ title: d.title || '', subjects: d.subject || [] }));
+  return ((data && data.docs) || []).map(d => ({
+    title: d.title || '',
+    subjects: d.subject || [],
+    year: d.first_publish_year || (Array.isArray(d.publish_year) ? d.publish_year[0] : null) || null
+  }));
 }
 
 const OL_POETRY_RE = /^(poetry|poem|poems|po[eé]sie|po[eé]sies|french poetry|verse)/i;
@@ -1116,14 +1130,14 @@ const OL_PROSE_RE = /^(novel|novels|roman|romans|fiction|theater|drama|th[eé][�
 function olWorkVerdict(docs, workTitle) {
   const rec = (docs || []).find(d => titleMatches(d.title, workTitle) && (d.subjects || []).length);
   if (!rec) return null;
-  if (rec.subjects.some(su => OL_POETRY_RE.test(su))) return { verdict: 'poetic', src: 'OpenLibrary' };
-  if (rec.subjects.some(su => OL_PROSE_RE.test(su))) return { verdict: 'prose', src: 'OpenLibrary' };
+  if (rec.subjects.some(su => OL_POETRY_RE.test(su))) return { verdict: 'poetic', src: 'OpenLibrary', year: rec.year || null };
+  if (rec.subjects.some(su => OL_PROSE_RE.test(su))) return { verdict: 'prose', src: 'OpenLibrary', year: rec.year || null };
   return null;
 }
 
 async function olWorkLookup(title, author) {
   const q = 'author=' + encodeURIComponent(author) + '&title=' + encodeURIComponent(String(title).slice(0, 80));
-  const txt = await httpText('https://openlibrary.org/search.json?' + q + '&fields=title,subject&limit=3', 'ol');
+  const txt = await httpText('https://openlibrary.org/search.json?' + q + '&fields=title,subject,first_publish_year,publish_year&limit=3', 'ol');
   return parseOlDocs(txt);
 }
 
@@ -1138,11 +1152,12 @@ function googleBooksVerdict(items, workTitle, authorName) {
     return titleMatches(vi.title, workTitle) && (vi.categories || []).length && authorCompatible(vi.authors, authorName);
   });
   if (!rec) return null;
+  const year = yearOf(rec.volumeInfo.publishedDate);
   const cats = rec.volumeInfo.categories || [];
   const pc = cats.find(c => GB_POETRY_RE.test(c));
-  if (pc) return { verdict: 'poetic', src: 'Google Books : ' + pc };
+  if (pc) return { verdict: 'poetic', src: 'Google Books : ' + pc, year };
   const pcx = cats.find(c => GB_PROSE_RE.test(c));
-  if (pcx) return { verdict: 'prose', src: 'Google Books : ' + pcx };
+  if (pcx) return { verdict: 'prose', src: 'Google Books : ' + pcx, year };
   return null;
 }
 let gbRunCount = 0, gbCapWarned = false;
@@ -1445,18 +1460,19 @@ async function certifyAuthor(a, opts) {
         types: bv.types,
         deweys: bv.deweys,
         arks: bv.arks,
-        genres: bv.genres
+        genres: bv.genres,
+        year: bv.year || null
       };
       process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = ' + bv.src.replace('BnF : ', '') + ' \u2014 certifi\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       return;
     }
     if (bv && bv.verdict === 'prose') {
-      extraByIndex[workIndex] = { title: w, verdict: 'prose', src: bv.src, proofType: bv.proofType, reason: bv.reason, subjects: bv.subjects, types: bv.types, deweys: bv.deweys, arks: bv.arks, genres: bv.genres };
+      extraByIndex[workIndex] = { title: w, verdict: 'prose', src: bv.src, proofType: bv.proofType, reason: bv.reason, subjects: bv.subjects, types: bv.types, deweys: bv.deweys, arks: bv.arks, genres: bv.genres, year: bv.year || null };
       process.stderr.write('  ' + authorName(a) + ' : BnF \u2192 \u00ab ' + w + ' \u00bb = ' + bv.src.replace('BnF : ', '') + (fromCache ? ' [cache]' : '') + '\n');
       return;
     }
     if (bv && bv.verdict === 'theatre') {
-      extraByIndex[workIndex] = { title: w, verdict: 'theatre', src: bv.src, proofType: bv.proofType, reason: bv.reason, subjects: bv.subjects, types: bv.types, deweys: bv.deweys, arks: bv.arks, genres: bv.genres };
+      extraByIndex[workIndex] = { title: w, verdict: 'theatre', src: bv.src, proofType: bv.proofType, reason: bv.reason, subjects: bv.subjects, types: bv.types, deweys: bv.deweys, arks: bv.arks, genres: bv.genres, year: bv.year || null };
       process.stderr.write('  ' + authorName(a) + ' : BnF \\u2192 \\u00ab ' + w + ' \\u00bb = th\\u00e9\\u00e2tre \\u2014 conserv\\u00e9e' + (fromCache ? ' [cache]' : '') + '\\n');
       return;
     }
@@ -1464,17 +1480,17 @@ async function certifyAuthor(a, opts) {
       if (ov.verdict === 'prose' && theatre) {
         process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = prose, pi\u00e8ce de th\u00e9\u00e2tre \u2014 conserv\u00e9e' + (fromCache ? ' [cache]' : '') + '\n');
       } else {
-        extraByIndex[workIndex] = { title: w, verdict: ov.verdict, src: ov.src };
+        extraByIndex[workIndex] = { title: w, verdict: ov.verdict, src: ov.src, year: ov.year || null };
         process.stderr.write('  ' + authorName(a) + ' : OpenLibrary \u2192 \u00ab ' + w + ' \u00bb = ' + (ov.verdict === 'poetic' ? 'po\u00e9sie' : 'prose') + (fromCache ? ' [cache]' : '') + '\n');
       }
     } else if (gv) {
       if (gv.verdict === 'poetic') {
-        extraByIndex[workIndex] = { title: w, verdict: 'poetic', src: gv.src };
+        extraByIndex[workIndex] = { title: w, verdict: 'poetic', src: gv.src, year: gv.year || null };
         process.stderr.write('  ' + authorName(a) + ' : Google Books \\u2192 \\u00ab ' + w + ' \\u00bb = ' + gv.src.replace('Google Books : ', '') + ' \\u2014 certifi\\u00e9e' + (fromCache ? ' [cache]' : '') + '\\n');
       } else if (theatre) {
         process.stderr.write('  ' + authorName(a) + ' : \\u00ab ' + w + ' \\u00bb pi\\u00e8ce de th\\u00e9\\u00e2tre \\u2014 conserv\\u00e9e (r\\u00e8gle du projet)' + (fromCache ? ' [cache]' : '') + '\\n');
       } else {
-        extraByIndex[workIndex] = { title: w, verdict: 'prose', src: gv.src };
+        extraByIndex[workIndex] = { title: w, verdict: 'prose', src: gv.src, year: gv.year || null };
         process.stderr.write('  ' + authorName(a) + ' : Google Books \\u2192 \\u00ab ' + w + ' \\u00bb = ' + gv.src.replace('Google Books : ', '') + ' \\u2014 hors po\\u00e9sie' + (fromCache ? ' [cache]' : '') + '\\n');
       }
     } else if (bv && bv.verdict === 'texte') {
@@ -2661,6 +2677,91 @@ function agentTargets(base, predicate, limit, entries) {
   return authors.slice(0, Math.max(1, limit || 200));
 }
 
+function hasMissingWorkDates(author) {
+  return (author.works || []).some(work => !getWorkYear(author, work));
+}
+
+function workDatesMarker(author) {
+  return APP_VER + ':' + (author.works || []).map(work => normWorkKey(work)).sort().join('|');
+}
+
+function agentNeedsWorkDates(author) {
+  return hasMissingWorkDates(author) && author.workDatesTried !== workDatesMarker(author);
+}
+
+async function enrichAuthorWorkDates(author, opts) {
+  const options = opts || {};
+  const sources = options.sources || {};
+  const budget = options.workDateBudget || { remaining: 0 };
+  let changed = 0, attempted = false, failed = false;
+  const datedCount = () => (author.works || []).filter(work => getWorkYear(author, work)).length;
+  const missing = () => (author.works || []).filter(work => !getWorkYear(author, work));
+  const apply = entries => {
+    const before = datedCount();
+    syncWorkYears(author, entries || []);
+    changed += Math.max(0, datedCount() - before);
+  };
+  apply(author.researchEvidence || []);
+  if (!missing().length) return { changed, attempted, failed };
+  if (author.wikidataId) {
+    attempted = true;
+    try {
+      const load = sources.wikidataAuthorWorks || options.wikidataAuthorWorks || wikidataAuthorWorks;
+      apply(await load(author.wikidataId, options));
+    } catch (e) { failed = true; }
+  }
+  if (missing().length) {
+    attempted = true;
+    try {
+      const load = sources.bnfCatalog || bnfAuthorCatalog;
+      const records = await load(authorName(author), options);
+      apply((records || []).map(record => ({ title: record && record.title, year: record && record.year })));
+    } catch (e) { failed = true; }
+  }
+  const targets = missing().slice(0, Math.max(0, budget.remaining));
+  await pool(targets, Math.max(1, Math.min(3, options.sourceWorkers || 3)), async work => {
+    if (agentAborted(options) || budget.remaining <= 0) return;
+    budget.remaining--;
+    let year = null;
+    try {
+      const load = sources.ol || olWorkLookup;
+      const docs = await load(work, authorName(author));
+      const record = (docs || []).find(item => item && titleMatches(item.title, work));
+      year = record && (record.year || record.firstPublishYear || (Array.isArray(record.publishYears) ? record.publishYears[0] : null));
+    } catch (e) {}
+    if (!year) {
+      try {
+        const load = sources.gb || googleBooksLookup;
+        const items = await load(work, authorName(author));
+        const record = (items || []).find(item => {
+          const info = item && item.volumeInfo || {};
+          return info.title && titleMatches(info.title, work) && authorCompatible(info.authors, authorName(author));
+        });
+        year = record && yearOf(record.volumeInfo.publishedDate);
+      } catch (e) {}
+    }
+    if (year) apply([{ title: work, year }]);
+  });
+  return { changed, attempted, failed };
+}
+
+async function enrichWorkDates(authors, opts) {
+  const options = opts || {};
+  const stats = { changed: 0, attempted: false, failed: false };
+  const budget = options.workDateBudget || {
+    remaining: options.workDateCap == null ? 50 : Math.max(0, parseInt(options.workDateCap, 10) || 0)
+  };
+  await pool(authors || [], 3, async author => {
+    if (!agentNeedsWorkDates(author)) return;
+    const result = await enrichAuthorWorkDates(author, Object.assign({}, options, { workDateBudget: budget }));
+    stats.changed += result.changed;
+    stats.attempted = stats.attempted || result.attempted;
+    stats.failed = stats.failed || result.failed;
+    if (result.attempted && !result.failed) author.workDatesTried = workDatesMarker(author);
+  });
+  return stats;
+}
+
 async function enrichAgentAuthors(authors, opts) {
   if (!authors.length) return { changed: 0 };
   const profiles = opts.enrichProfiles || enrichAuthorProfiles;
@@ -2676,11 +2777,21 @@ async function enrichAgentAuthors(authors, opts) {
     try { authorityStats = await authorities(authors, opts); }
     catch (error) { failed = true; process.stderr.write('Enrichissement des autorités indisponible (' + error.message + ') — certification poursuivie.\n'); }
   }
+  let dateStats = { changed: 0, attempted: false, failed: false };
+  if (opts.enrichWorkDates === true) {
+    try {
+      dateStats = await enrichWorkDates(authors, opts);
+      if (dateStats.attempted) process.stderr.write('  dates des œuvres : ' + dateStats.changed + ' date(s) ajoutée(s)…\n');
+    } catch (error) {
+      failed = true;
+      process.stderr.write('Enrichissement des dates d’œuvres indisponible (' + error.message + ') — certification poursuivie.\n');
+    }
+  }
   if (!failed) for (const author of authors) author.enrichTried = APP_VER;
   const p = profileStats || {};
   const a = authorityStats || {};
-  const changed = (p.photos || 0) + (p.dates || 0) + (p.qids || 0) + (p.descs || 0) + (a.natFlags || 0) + (a.nBio || 0);
-  return { changed, profiles: p, authorities: a };
+  const changed = (p.photos || 0) + (p.dates || 0) + (p.qids || 0) + (p.descs || 0) + (a.natFlags || 0) + (a.nBio || 0) + dateStats.changed;
+  return { changed, profiles: p, authorities: a, workDates: dateStats };
 }
 
 function reliableCertificationResult(author, result) {
@@ -2750,6 +2861,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
   const journal = Object.assign({}, removals || {}, normalizeRemovalsData(removals));
   const stats = { invalidated: 0, excluded: 0, pruned: 0, integrated: 0, enriched: 0, certified: 0, removed: 0, flagged: 0, statusChanged: 0, changed: 0, finalized: 0, published: false, written: false, processed: [], excludedAuthors: [] };
   const entries = ctx.entries;
+  const needsEnrichment = author => agentNeedsEnrichment(author) || (options.enrichWorkDates === true && agentNeedsWorkDates(author));
   let dirty = false;
   const persist = async () => {
     if (options.dryRun || (!options.push && !options.out)) {
@@ -2844,7 +2956,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     const entryAuthors = agentTargets(base, null, options.enrichLimit || options.bioCap || 300, entries)
       .filter(author => actionableEntries.some(entry => agentMatchesEntry(author, entry)));
     const baseAuthors = options.includeBase ? Array.from(new Set([
-      ...agentTargets(base, agentNeedsEnrichment, options.enrichLimit || options.bioCap || 300),
+      ...agentTargets(base, needsEnrichment, options.enrichLimit || options.bioCap || 300),
       ...agentTargets(base, agentNeedsCertification, options.agentLimit || 200)
     ])) : [];
     const priorityAuthors = Array.from(new Set(entryAuthors.concat(baseAuthors)));
@@ -2860,7 +2972,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     });
     const enrichPriorityAuthors = async () => {
       if (options.agentEnrich === false || agentAborted(options)) return;
-      const enriched = await enrichAgentAuthors(priorityAuthors.filter(author => base.authors.includes(author) && agentNeedsEnrichment(author)), options);
+      const enriched = await enrichAgentAuthors(priorityAuthors.filter(author => base.authors.includes(author) && needsEnrichment(author)), options);
       stats.enriched = enriched.changed;
       stats.changed += enriched.changed;
       if (enriched.changed) dirty = true;
@@ -2895,7 +3007,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     dirty = dirty || stats.invalidated > 0 || stats.integrated > 0;
     await checkpoint();
     if (options.includeBase !== false && options.agentEnrich !== false && !agentAborted(options)) {
-      const enriched = await enrichAgentAuthors(agentTargets(base, agentNeedsEnrichment, options.enrichLimit || options.bioCap || 300), options);
+      const enriched = await enrichAgentAuthors(agentTargets(base, needsEnrichment, options.enrichLimit || options.bioCap || 300), options);
       stats.enriched = enriched.changed;
       stats.changed += enriched.changed;
       if (enriched.changed) dirty = true;
@@ -3115,7 +3227,7 @@ async function runIntegration(opts) {
 /* ================= Main ================= */
 
 function parseArgs(argv) {
-  const o = { workers: 3, sourceWorkers: 3, bulkSize: 10, limit: 0, sleep: 0 };
+  const o = { workers: 3, sourceWorkers: 3, bulkSize: 10, limit: 0, sleep: 0, enrichWorkDates: true, workDateCap: 50 };
   for (let i = 2; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--repo') o.repo = argv[++i];
@@ -3151,6 +3263,8 @@ function parseArgs(argv) {
     else if (a === '--integrer-attente') o.integrerAttente = true;
     else if (a === '--decouvrir') o.decouvrir = true;
     else if (a === '--enrichir') o.enrichir = true;
+    else if (a === '--sans-dates-oeuvres') o.enrichWorkDates = false;
+    else if (a === '--work-date-cap') o.workDateCap = Math.max(0, parseInt(argv[++i], 10) || 0);
     else if (a === '--decouvrir-annees') o.decouvrirAnnees = parseInt(argv[++i], 10) || 3;
     else if (a === '--decouvrir-annee') o.decouvrirAnnee = parseInt(argv[++i], 10) || 0;
   }
@@ -3487,4 +3601,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };

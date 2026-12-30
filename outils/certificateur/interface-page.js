@@ -309,7 +309,7 @@ async function doBase(off, fresh) {
       return '<div class="aut-card" data-id="' + escHtml(a.id) + '">' + photoHtml(a.photo, 'aut-photo') +
         '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">' + escHtml(a.nom) + '</b>' + (a.periode ? periodHtml(a.periode) : '') +
         (a.pays || []).map(countryHtml).join('') + '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
-        '<div class="muted">' + (a.naissance ? escHtml(a.naissance) + '–' + escHtml(a.deces || '?') : '') + (siecleLabel(a) ? ' · ' + escHtml(siecleLabel(a)) : '') + ' · ' + a.oeuvres + ' œuvre(s), ' + certCounts(a) + '</div>' +
+        '<div class="muted">' + (siecleLabel(a) ? escHtml(siecleLabel(a)) + ' · ' : '') + a.oeuvres + ' œuvre(s), ' + certCounts(a) + '</div>' +
         (a.description ? '<div class="muted">' + escHtml(a.description) + '</div>' : '') + '</div></div>';
     }).join('');
     $('bres').innerHTML = html;

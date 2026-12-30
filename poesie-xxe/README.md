@@ -11,7 +11,9 @@ données restent sur votre appareil (stockage local du navigateur).
   étiquette de langue (FR / AR). Un filtre de langue (« Toutes langues / Français / Arabes /
   Autres ») permet de ne voir qu'un groupe. Un bouton
   « ☕ Enrichir toute la base » lance la recherche de bios & œuvres pour tous les auteurs,
-  avec progression et arrêt au toucher.
+  avec progression et arrêt au toucher. Les dates de naissance restent sur la fiche détaillée et ne
+  sont pas répétées dans les cartes compactes ; les nationalités sont affichées en drapeaux emoji,
+  avec le nom du pays en infobulle et en libellé accessible.
 - **Périodes et nationalités** : chaque fiche d’auteur affiche tous les pays de nationalité avec
   un drapeau emoji uniquement ; le nom du pays reste disponible dans l’infobulle et le texte
   d’accessibilité. Sur la fiche d’une œuvre, l’année et la période sont indiquées

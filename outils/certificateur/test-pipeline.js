@@ -5,7 +5,8 @@ const os = require('os');
 const path = require('path');
 const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
 const { quickAuthorDecision, normKey } = require('./controleur');
-const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, runSecondAgent, runAgentCycle, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth } = require('./certificateur');
+const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, runSecondAgent, runAgentCycle, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth, enrichAgentAuthors } = require('./certificateur');
+const { getWorkYear } = require('./periods');
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-pipeline-'));
@@ -867,6 +868,9 @@ async function main() {
   assert.strictEqual(parseArgs(['node', 'x', '--auto-integrate']).autoIntegrate, true);
   assert.strictEqual(parseArgs(['node', 'x', '--agent-continuous']).agentContinuous, true);
   assert.strictEqual(parseArgs(['node', 'x', '--agent-interval', '1000']).agentInterval, 1000);
+  assert.strictEqual(parseArgs(['node', 'x']).enrichWorkDates, true, 'les dates des œuvres sont enrichies par défaut dans le CLI');
+  assert.strictEqual(parseArgs(['node', 'x', '--sans-dates-oeuvres']).enrichWorkDates, false);
+  assert.strictEqual(parseArgs(['node', 'x', '--work-date-cap', '0']).workDateCap, 0);
   assert.strictEqual(parseArgs(['node', 'x', '--local-base', 'local.json']).localBase, 'local.json');
   let quickAfterConflict = false;
   await certifyAuthor({
@@ -1197,6 +1201,56 @@ async function main() {
   } finally {
     fs.rmSync(agentRetryDir, { recursive: true, force: true });
   }
+
+  const certificationDateAuthor = { fullName: 'Date Test', works: ['Recueil'], workCert: {}, authorCert: { status: 'poete' } };
+  await certifyAuthor(certificationDateAuthor, {
+    quickOnly: false, secondControl: false, webCap: 1,
+    sources: {
+      bnfCatalog: async () => [{ title: 'Recueil', types: ['txt'], subjects: ['Poésie'], authors: ['Date Test'], year: 2001 }],
+      ol: async () => [], gb: async () => []
+    }
+  });
+  assert.strictEqual(getWorkYear(certificationDateAuthor, 'Recueil'), 2001, 'la certification doit aussi enregistrer la date de l’œuvre');
+
+  const dateAuthor = {
+    fullName: 'Date Test', wikidataId: 'Qdate', status: 'library',
+    works: ['Recueil Wikidata', 'Recueil BnF', 'Recueil OpenLibrary', 'Recueil Google', 'Recueil Inconnu'],
+    workCert: {}, authorCert: { status: 'certifie' }
+  };
+  const dateCalls = { wd: 0, bnf: 0, ol: 0, gb: 0 };
+  const dateOptions = {
+    enrichWorkDates: true, enrichProfiles: false, enrichAuthorities: false, workDateCap: 10,
+    sources: {
+      wikidataAuthorWorks: async () => { dateCalls.wd++; return [{ title: 'Recueil Wikidata', year: 2001 }]; },
+      bnfCatalog: async () => { dateCalls.bnf++; return [{ title: 'Recueil BnF', year: 1999 }]; },
+      ol: async title => {
+        dateCalls.ol++;
+        return title === 'Recueil OpenLibrary' ? [{ title, year: 2020 }] : [];
+      },
+      gb: async title => {
+        dateCalls.gb++;
+        return title === 'Recueil Google' ? [{ volumeInfo: { title, authors: ['Date Test'], publishedDate: '1950-05-01' } }] : [];
+      }
+    }
+  };
+  const firstDateStats = await enrichAgentAuthors([dateAuthor], dateOptions);
+  assert.strictEqual(firstDateStats.workDates.changed, 4, 'les quatre sources de dates doivent être utilisées');
+  assert.strictEqual(getWorkYear(dateAuthor, 'Recueil Wikidata'), 2001);
+  assert.strictEqual(getWorkYear(dateAuthor, 'Recueil BnF'), 1999);
+  assert.strictEqual(getWorkYear(dateAuthor, 'Recueil OpenLibrary'), 2020);
+  assert.strictEqual(getWorkYear(dateAuthor, 'Recueil Google'), 1950);
+  assert.strictEqual(getWorkYear(dateAuthor, 'Recueil Inconnu'), null);
+  assert.strictEqual(dateCalls.ol, 3, 'OpenLibrary ne doit être appelée que pour les dates encore manquantes');
+  assert.strictEqual(dateCalls.gb, 2, 'Google Books ne doit servir qu’en repli');
+  assert.ok(dateAuthor.workDatesTried, 'la passe de dates doit être mémorisée');
+  const callsAfterFirstDatePass = JSON.stringify(dateCalls);
+  await enrichAgentAuthors([dateAuthor], dateOptions);
+  assert.strictEqual(JSON.stringify(dateCalls), callsAfterFirstDatePass, 'une œuvre sans date ne doit pas relancer les sources à chaque passe');
+  const previousDateMarker = dateAuthor.workDatesTried;
+  dateAuthor.works.push('Nouvelle œuvre');
+  await enrichAgentAuthors([dateAuthor], dateOptions);
+  assert.notStrictEqual(dateAuthor.workDatesTried, previousDateMarker, 'une nouvelle œuvre doit invalider le marqueur des dates');
+  assert.strictEqual(dateCalls.wd, 2, 'la nouvelle œuvre doit déclencher une nouvelle recherche de dates');
 
   console.log('Tests du pipeline et de la certification rapide : OK');
 }

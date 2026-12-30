@@ -145,12 +145,16 @@ assert.ok(page.includes('id="e-oeuvres-xxe"'));
 assert.ok(page.includes('id="e-oeuvres-xxi"'));
 assert.ok(page.includes('countryHtml'));
 assert.ok(page.includes('siecleLabel'));
+assert.ok(!page.includes('(a.naissance ? escHtml(a.naissance)'), 'la liste compacte ne doit pas afficher les dates de naissance');
+assert.ok(page.includes('role="img" aria-label='), 'les drapeaux de la liste doivent avoir un libellé accessible');
 const apk = fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'index.html'), 'utf8');
+assert.ok(!apk.includes("          '<div class=\"dates\">' + esc(datesLabel(a)) + '</div>' +"), 'la liste PWA ne doit pas afficher les dates de naissance');
 assert.ok(!apk.includes('qids.slice(0, 3)'));
 assert.ok(apk.includes('WORK_PERIOD_LABEL'));
 assert.ok(apk.includes('authorCenturiesOf'));
 assert.ok(apk.includes('authorHasCenturyOf'));
 assert.ok(!apk.includes("n.flag + ' ' + esc(n.name)"));
 assert.ok(apk.includes('tag gold flag'));
+assert.ok(apk.includes('role="img" aria-label='), 'les drapeaux PWA doivent avoir un libellé accessible');
 
 console.log('Tests des périodes et des nationalités : OK');
