@@ -91,10 +91,10 @@ vm.runInContext(flagDeclaration + '\n' + countryDeclaration + '\nthis.flagHtml =
 assert.strictEqual(flagContext.flagHtml.replace(/<[^>]*>/g, ''), '🇫🇷');
 const apk = fs.readFileSync(__dirname + '/../../poesie-xxe/index.html', 'utf8');
 assert.ok(!apk.includes("n.flag + ' ' + esc(n.name)"));
-assert.ok(apk.includes("const APP_VERSION = 'v90';"));
-assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v90"));
-assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v90"}');
-assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v90.json'));
+assert.ok(apk.includes("const APP_VERSION = 'v91';"));
+assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v91"));
+assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v91"}');
+assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v91.json'));
 
 const apkWorkVerdict = apk.match(/function workVerdict\(labels\) \{[\s\S]*?\n\}/)[0];
 const apkWorkRes = apk.match(/const WORK_(?:PROSE|POETRY)_RE =[^\n]+/g).join('\n');

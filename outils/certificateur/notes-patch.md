@@ -1,3 +1,10 @@
+## V110 — 2026-12-30 23:57 UTC
+- L’agent 2 enrichit les dates des œuvres via Wikidata, BnF, OpenLibrary et Google Books, avec un budget borné et un marqueur qui suit la liste des œuvres.
+- Les années BnF (`260`/`264`), OpenLibrary et Google Books sont propagées aux verdicts et à `workYears`, sans modifier les règles de certification.
+- Les cartes compactes de bureau et de PWA n’affichent plus les dates de naissance ; les fiches détaillées les conservent.
+- Les nationalités restent des drapeaux emoji avec le nom du pays en infobulle et en libellé accessible ; la PWA passe en **v91**.
+- Ajoute les options CLI `--sans-dates-oeuvres` et `--work-date-cap N`, ainsi que les tests des sources et de la non-répétition.
+
 ## V109 — 2026-12-30 23:00 UTC
 - La fusion des candidats de file unionne les œuvres existantes et nouvelles sans doublons normalisés, au lieu de remplacer la liste existante.
 - Les certifications fiables existantes, leurs traces et leurs années protégées sont conservées ; une certification LLM ne peut plus effacer une preuve `wd`, `bnf` ou autre source fiable.

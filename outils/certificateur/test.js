@@ -111,11 +111,18 @@ T(titleMatches("Au jardin de l’infante", 'Au Jardin de l’Infante') === true,
 T(titleMatches('Germinal', 'Poèmes saturniens') === false, 'titres différents non appariés');
 const xmlBnf = '<srw:records><srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Clair de lune</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">prm</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record></srw:records>';
 const recsBnf = parseBnfTypes(xmlBnf);
+const xmlDatedBnf = '<srw:records><srw:record><srw:recordData><mxc:record><mxc:datafield tag="245"><mxc:subfield code="a">Clair de lune</mxc:subfield></mxc:datafield><mxc:datafield tag="051"><mxc:subfield code="a">prm</mxc:subfield></mxc:datafield><mxc:datafield tag="260"><mxc:subfield code="c">1956</mxc:subfield></mxc:datafield></mxc:record></srw:recordData></srw:record></srw:records>';
+const recsDatedBnf = parseBnfTypes(xmlDatedBnf);
+T(recsDatedBnf[0] && Number(recsDatedBnf[0].year) === 1956, 'BnF : année de publication extraite');
+T(Number(bnfWorkVerdict(recsDatedBnf, 'Clair de lune').year) === 1956, 'BnF : année propagée au verdict');
 T(recsBnf.length === 1 && recsBnf[0].types[0] === 'prm', 'parseBnfTypes : type 051 extrait');
 T(bnfWorkVerdict(recsBnf, 'Clair de lune').verdict === 'prose' && bnfWorkVerdict(recsBnf, 'Clair de lune').src.indexOf('musique') >= 0, 'BnF : partition/musique → hors poésie');
 T(bnfWorkVerdict([{ title: 'Au jardin de l’infante', types: ['txt'] }], 'Au jardin de l’infante').verdict === 'texte', 'BnF : imprimé connu, genre non précisé');
 T(bnfWorkVerdict(recsBnf, 'Autre chose') === null, 'BnF : titre non apparié → aucun verdict');
 const olDocs = parseOlDocs(JSON.stringify({ docs: [{ title: 'Poèmes saturniens', subject: ['French Poets', 'Poetry'] }, { title: 'Germinal', subject: ['Novels'] }] }));
+const olDated = parseOlDocs(JSON.stringify({ docs: [{ title: 'Poèmes datés', subject: ['Poetry'], first_publish_year: 2001 }] }));
+T(olDated[0].year === 2001, 'OpenLibrary : première année de publication extraite');
+T(olWorkVerdict(olDated, 'Poèmes datés').year === 2001, 'OpenLibrary : année propagée au verdict');
 T(olWorkVerdict(olDocs, 'Poèmes saturniens').verdict === 'poetic', 'OpenLibrary : sujet Poetry → poésie');
 T(olWorkVerdict(olDocs, 'Germinal').verdict === 'prose', 'OpenLibrary : sujet Novels → prose');
 T(olWorkVerdict(olDocs, 'Titre inconnu') === null, 'OpenLibrary : sans sujet ni correspondance → aucun verdict');
@@ -267,8 +274,9 @@ console.log(ok + ' tests OK');
 
 /* V68 : Google Books (3e source de genre) + garde d'identité Wikidata */
 const { googleBooksVerdict, wikidataIdentityConflict } = require('./certificateur.js');
-const gbPoem = googleBooksVerdict([{ volumeInfo: { title: 'Poèmes juifs', authors: ['Edmond Fleg'], categories: ['Poetry'] } }], 'Poèmes juifs', 'Edmond Fleg');
+const gbPoem = googleBooksVerdict([{ volumeInfo: { title: 'Poèmes juifs', authors: ['Edmond Fleg'], categories: ['Poetry'], publishedDate: '1956-04-01' } }], 'Poèmes juifs', 'Edmond Fleg');
 T(gbPoem && gbPoem.verdict === 'poetic' && gbPoem.src.indexOf('Google Books') === 0, 'Google Books : catégorie Poetry → certifiée');
+T(gbPoem && Number(gbPoem.year) === 1956, 'Google Books : date de publication propagée');
 const gbProse = googleBooksVerdict([{ volumeInfo: { title: 'Le matérialisme et la science', authors: ['Maurice Fournier'], categories: ['Science'] } }], 'Le matérialisme et la science', 'Maurice Fournier');
 T(gbProse && gbProse.verdict === 'prose', 'Google Books : catégorie Science → prose');
 const gbTitre = googleBooksVerdict([{ volumeInfo: { title: 'Autre chose entirely', categories: ['Poetry'] } }], 'Poèmes juifs', 'Edmond Fleg');

@@ -51,7 +51,9 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
    sans preuve, l’œuvre reste conservée à vérifier.
 
 Le second agent automatique charge la file `attente.json`, intègre les auteurs certifiés et poursuit
-leur enrichissement et leur second contrôle sans retraiter toute la base à chaque lancement. Le mode
+leur enrichissement et leur second contrôle sans retraiter toute la base à chaque lancement. Il recherche
+également les dates de publication des œuvres via Wikidata, BnF, OpenLibrary et Google Books, avec un
+budget borné et sans relancer les titres déjà traités. Le mode
 complet `--agent` reste disponible en ligne de commande. Les nouveautés sont certifiées immédiatement par le chercheur :
 la preuve Wikidata directe est utilisée si elle est fiable, sinon une certification complète bornée consulte
 BnF, OpenLibrary et Google Books pour au maximum 8 œuvres indécises. Seules les fiches avec une preuve
@@ -163,6 +165,8 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--agent-limit N` | nombre maximal d’auteurs certifiés par passe du second agent (défaut 200) |
 | `--research-queue-limit N` | nombre maximal d’anciennes entrées de file reprises par passage de recherche avec certification complète (défaut 20 ; les nouveautés sont prioritaires) |
 | `--enrich-limit N` | nombre maximal de fiches enrichies par passe (défaut 300) |
+| `--work-date-cap N` | nombre maximal de recherches OpenLibrary/Google Books de dates par passe (défaut 50) |
+| `--sans-dates-oeuvres` | désactive l’enrichissement des dates d’œuvres de l’agent 2 |
 | `--agent-full` | avec `--agent`, autorise les recherches web complètes au lieu de la passe rapide bornée |
 | `--agent-queue-only` | avec `--agent`, limite le second agent à la file et aux fiches associées, sans retraiter toute la base |
 | `--agent-continuous` | avec `--agent`, répète les passes jusqu’à l’arrêt ; l’interface l’active au lancement |
