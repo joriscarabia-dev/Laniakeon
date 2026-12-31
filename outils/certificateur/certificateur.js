@@ -2375,6 +2375,7 @@ function isTwentiethCentury(row) {
 async function decouvrirAuteurs(base, opts) {
   const yearMode = opts.recherche === true;
   const continuous = yearMode && opts.decouvrirAnnees == null;
+  const workDateBudget = opts.workDateBudget || { remaining: opts.workDateCap == null ? 50 : Math.max(0, parseInt(opts.workDateCap, 10) || 0) };
   const pointerFile = opts.pointerFile || decPointeurPath();
   const pointeur = decLoadPointeur(pointerFile);
   const annees = Math.max(1, parseInt(opts.decouvrirAnnees, 10) || 3);
@@ -2523,6 +2524,7 @@ async function decouvrirAuteurs(base, opts) {
                 seenQ.add(row.qid); seenN.add(nameKey); return;
               }
               stampAuthorCert(entry, decision);
+              await enrichResearchWorkDates(entry, Object.assign({}, opts, { workDateBudget }));
               process.stderr.write('  ✅ ' + authorName(entry) + ' : ' + certifiedWorkCount(entry, entry.workCert) + ' œuvre(s) certifiée(s) — certification immédiate\n');
               if (opts.onCandidate) entry.state = 'certifie';
               if (row.natQid) entry.natQid = row.natQid;
@@ -2760,6 +2762,22 @@ async function enrichWorkDates(authors, opts) {
     if (result.attempted && !result.failed) author.workDatesTried = workDatesMarker(author);
   });
   return stats;
+}
+
+async function enrichResearchWorkDates(author, opts) {
+  const options = Object.assign({}, opts || {});
+  if (!author || options.enrichWorkDates !== true || !agentNeedsWorkDates(author)) return { changed: 0, attempted: false, failed: false };
+  if (!options.workDateBudget) {
+    options.workDateBudget = { remaining: options.workDateCap == null ? 50 : Math.max(0, parseInt(options.workDateCap, 10) || 0) };
+  }
+  try {
+    const result = await enrichWorkDates([author], options);
+    if (result.changed) process.stderr.write('  ' + authorName(author) + ' : dates des œuvres — +' + result.changed + ' date(s) ajoutée(s)\n');
+    return result;
+  } catch (error) {
+    process.stderr.write('  ' + authorName(author) + ' : dates des œuvres indisponibles (' + error.message + ') — certification conservée\n');
+    return { changed: 0, attempted: true, failed: true };
+  }
 }
 
 async function enrichAgentAuthors(authors, opts) {
@@ -3078,7 +3096,7 @@ async function runRecherche(opts) {
   if (autoIntegrate) {
     runWithLogChannel('agent', () => process.stderr.write('Second agent : intégration initiale, puis certification et enrichissement…\n'));
     try {
-      const initialStats = await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentCertify: false }), base, removals, {});
+      const initialStats = await runAgentCycle(Object.assign({}, opts, { includeBase: false, agentEnrich: false, agentCertify: false }), base, removals, {});
       initialProcessed = new Set(initialStats.processed || []);
       accumulateAgentTotals(initialStats);
       writeAgentSummary('première passe', initialStats);
@@ -3111,7 +3129,7 @@ async function runRecherche(opts) {
     if (!batch.length) return;
     controllerRunning = true;
     try {
-      const stats = await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentFallback: false, agentLimit: Math.min(opts.agentLimit || 20, 20) }), base, removals, {
+      const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: false, agentEnrich: false, agentFallback: false, agentLimit: Math.min(opts.agentLimit || 20, 20) }), base, removals, {
         entries: batch.map(item => item.entry),
         persist: () => persistBatch(batch)
       });
@@ -3147,7 +3165,10 @@ async function runRecherche(opts) {
     }
   };
   process.stderr.write('Recherche : initialisation de la file et de la découverte…\n');
-  const researchOpts = Object.assign({}, opts, { workTriedVersion: APP_VER });
+  const researchOpts = Object.assign({}, opts, {
+    workTriedVersion: APP_VER,
+    workDateBudget: opts.workDateBudget || { remaining: opts.workDateCap == null ? 50 : Math.max(0, parseInt(opts.workDateCap, 10) || 0) }
+  });
   if (removals) researchOpts.removals = removals;
   let result;
   let researchError = null;
@@ -3170,6 +3191,7 @@ async function runRecherche(opts) {
         author.workCertTrace = certification.certTrace || author.workCertTrace || {};
         const decision = certification.authorDecision || authorCertStatus(author, certification.cert);
         stampAuthorCert(author, decision);
+        if (decision.status === 'certifie') await enrichResearchWorkDates(author, researchOpts);
         if (decision.status === 'certifie') process.stderr.write('  ✅ ' + authorName(author) + ' : ' + certifiedWorkCount(author, certification.cert) + ' œuvre(s) certifiée(s) — candidat certifié\n');
         return author;
       }),
@@ -3182,7 +3204,7 @@ async function runRecherche(opts) {
     try { await drainController(); }
     catch (error) { controllerFailure = controllerFailure || error; }
     try {
-      const finalStats = await runAgentCycle(Object.assign({}, opts, { agentEnrich: false, agentCertify: false }), base, removals, {});
+      const finalStats = await runAgentCycle(Object.assign({}, opts, { includeBase: false, agentEnrich: false, agentCertify: false }), base, removals, {});
       accumulateAgentTotals(finalStats);
     } catch (error) { controllerFailure = controllerFailure || error; }
     writeAgentSummary('bilan', agentTotals);
@@ -3601,4 +3623,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, enrichResearchWorkDates, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };

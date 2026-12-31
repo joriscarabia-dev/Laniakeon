@@ -1252,6 +1252,75 @@ async function main() {
   assert.notStrictEqual(dateAuthor.workDatesTried, previousDateMarker, 'une nouvelle œuvre doit invalider le marqueur des dates');
   assert.strictEqual(dateCalls.wd, 2, 'la nouvelle œuvre doit déclencher une nouvelle recherche de dates');
 
+  const researchDateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-research-dates-'));
+  try {
+    const baseFile = path.join(researchDateDir, 'base.json');
+    const queueFile = path.join(researchDateDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [{
+      id: 'research-date', fullName: 'Chercheur Dates', wikidataId: 'Qresearchdate', status: 'library',
+      works: ['Recueil'], researchEvidence: []
+    }] }));
+    let wikidataDateCalls = 0;
+    await runRecherche({
+      in: baseFile,
+      decouvrir: false,
+      attenteFile: queueFile,
+      workers: 1,
+      enrichWorkDates: true,
+      workDateCap: 5,
+      certifyResearch: async author => {
+        const key = normKey(author.works[0]);
+        return {
+          works: author.works,
+          cert: { [key]: 'wd' },
+          certTrace: { [key]: { sourceCode: 'wd', verdict: 'poetic', proofType: 'source' } },
+          authorDecision: { status: 'certifie', src: 'fixture' }
+        };
+      },
+      sources: {
+        wikidataAuthorWorks: async () => {
+          wikidataDateCalls++;
+          return [{ title: 'Recueil', year: 2001 }];
+        },
+        bnfCatalog: async () => [],
+        ol: async () => [],
+        gb: async () => []
+      }
+    });
+    const queued = JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors[0];
+    assert.strictEqual(getWorkYear(queued, 'Recueil'), 2001, 'le chercheur doit enregistrer la date après sa certification');
+    assert.strictEqual(wikidataDateCalls, 1, 'la date déjà trouvée ne doit pas déclencher une seconde requête');
+    assert.ok(queued.workDatesTried, 'le marqueur doit éviter une nouvelle passe de dates du second agent');
+  } finally {
+    fs.rmSync(researchDateDir, { recursive: true, force: true });
+  }
+
+  {
+    const base = { authors: [
+      { id: 'base-only', fullName: 'Fiche Hors Lot', status: 'library', works: ['Poemes'], workCert: {} },
+      { id: 'associated', fullName: 'Fiche Associée', wikidataId: 'Qassociated', status: 'library', works: ['Recueil'], workCert: {} }
+    ] };
+    const entries = [{ id: 'candidate', fullName: 'Fiche Associée', wikidataId: 'Qassociated', status: 'library', works: ['Recueil'], state: 'attente' }];
+    const certified = [];
+    await runAgentCycle({
+      includeBase: false,
+      agentEnrich: false,
+      agentFallback: false,
+      workers: 1,
+      certifyAgent: async author => {
+        certified.push(author.id || author.fullName);
+        return {
+          works: author.works,
+          cert: { [normKey(author.works[0])]: 'wd' },
+          certTrace: {},
+          authorDecision: { status: 'certifie', src: 'fixture' }
+        };
+      }
+    }, base, { ecartes: [], invalidations: [] }, { entries });
+    assert.deepStrictEqual(certified, ['candidate'], 'le second agent ne doit pas certifier une fiche hors du lot pendant la recherche');
+    assert.strictEqual(base.authors[0].workCert.poemes, undefined);
+  }
+
   console.log('Tests du pipeline et de la certification rapide : OK');
 }
 
