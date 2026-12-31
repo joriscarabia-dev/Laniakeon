@@ -2431,6 +2431,7 @@ async function decouvrirAuteurs(base, opts) {
     let y = parseInt(opts.decouvrirAnnee, 10) || parseInt(pointeur[piste.key], 10) || WD_FIRST_YEAR;
     if (isNaN(y) || y < WD_FIRST_YEAR || y > WD_LAST_YEAR) y = WD_FIRST_YEAR;
     const iterations = piste.unique ? 1 : continuous ? Infinity : annees;
+    let continuousCompleted = false;
     for (let i = 0; i < iterations && (piste.unique || continuous || y <= WD_LAST_YEAR); i++) {
       if (decAborted(opts)) break;
       refreshLocalRemovals();
@@ -2564,13 +2565,20 @@ async function decouvrirAuteurs(base, opts) {
         });
       }
       if (!piste.unique && !decAborted(opts) && !failed) {
-        pointeur[piste.key] = year >= WD_LAST_YEAR ? WD_FIRST_YEAR : year + 1;
+        if (continuous && year >= WD_LAST_YEAR) {
+          pointeur[piste.key] = WD_FIRST_YEAR;
+          decSavePointeur(pointeur, pointerFile);
+          continuousCompleted = true;
+          break;
+        }
+        pointeur[piste.key] = year + 1;
         y = pointeur[piste.key];
         decSavePointeur(pointeur, pointerFile);
       }
       const pause = failed ? 2000 : year >= WD_LAST_YEAR ? DISCOVERY_CYCLE_GAP : (opts.discoveryGap == null ? 500 : opts.discoveryGap);
       if (continuous && !decAborted(opts)) await decPause(opts, pause);
     }
+    if (continuousCompleted) process.stderr.write('Découverte : passe annuelle ' + piste.key + ' terminée (1830–2000), sans reprise automatique.\n');
     if (piste.unique && !decAborted(opts)) {
       pointeur[piste.key] = WD_LAST_YEAR;
       decSavePointeur(pointeur, pointerFile);

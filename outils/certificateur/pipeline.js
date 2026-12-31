@@ -34,9 +34,17 @@ function hasReliableAuthorProof(author) {
   });
 }
 
+function hasExplicitAdminProof(author) {
+  const proofs = [author && author.authorProof, author && author.authorCert && author.authorCert.proof];
+  return proofs.some(proof => proof && proof.type === 'user' && proof.source === 'admin');
+}
+
 function certificationState(author) {
   const status = author && author.authorCert && author.authorCert.status;
-  if (status === 'certifie' && (hasReliableCertification(author) || hasReliableAuthorProof(author))) return 'certifie';
+  if (status === 'certifie') {
+    if (author && author.addedBy === 'certificateur' && !hasReliableCertification(author) && !hasExplicitAdminProof(author)) return 'attente';
+    if (hasReliableCertification(author) || hasReliableAuthorProof(author) || hasExplicitAdminProof(author)) return 'certifie';
+  }
   if (status === 'ecarte') return 'ecarte';
   return 'attente';
 }

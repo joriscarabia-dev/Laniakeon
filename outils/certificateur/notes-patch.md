@@ -1,3 +1,11 @@
+## V119 — 2026-12-31 21:09 UTC
+- Corrige la boucle du chercheur en mode continu : après l’année 2000, la passe annuelle se termine au lieu de repartir automatiquement de 1830 et de rejouer les mêmes requêtes Wikidata.
+- Une nouvelle recherche manuelle peut toujours recommencer une passe ; l’arrêt et la reprise conservent le pointeur existant.
+- Empêche les candidates de découverte (`addedBy: certificateur`) d’être intégrées sur une preuve d’auteur VIAF/BnF/LoC seule, sans œuvre poétique certifiée ni validation admin explicite.
+- Les candidates sans preuve restent en file d’attente ; une œuvre fiable ou une validation admin explicite reste intégrable, et les règles VIAF hors découverte sont inchangées.
+- Ajoute `test-robustesse.js` pour la fin de passe 1999–2000, le blocage des intégrations sans preuve et les exceptions admin/œuvre fiable.
+- La PWA reste en **v94** ; aucune donnée réelle `base.json`, `removals.json` ou file `attente.json` n’est modifiée.
+
 ## V118 — 2026-12-31 19:18 UTC
 - Ajoute la recherche des revues et magazines poétiques dont la période chevauche le XXe siècle, distincte des poètes, des œuvres et des comptes rendus.
 - Le module `revues.js` interroge Wikidata avec une requête bornée à 1 000 résultats, exige une date de création et un indice poétique explicite, déduplique les QID et propose une recherche insensible aux accents.
