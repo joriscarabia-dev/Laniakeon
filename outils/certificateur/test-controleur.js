@@ -5,7 +5,7 @@ const vm = require('vm');
 const {
   integrationDecision, quickAuthorDecision, secondWork, secondControl, secondAuthor, analyzeInvalidation, normKey
 } = require('./controleur');
-const { parseArgs, planReprise } = require('./certificateur');
+const { parseArgs, planReprise, authorCertStatus } = require('./certificateur');
 const page = require('./interface-page');
 
 assert.strictEqual(integrationDecision({ fullName: 'Poète Test' }, [{ title: 'Recueil', verdict: 'poetic' }]).integrate, true);
@@ -33,6 +33,14 @@ assert.strictEqual(secondAuthor({ description: 'compositeur', authorCert: { stat
 assert.strictEqual(secondAuthor({ description: 'compositeur', poetProfile: true, authorCert: { status: 'certifie' } }, {}).status, 'ecarte');
 assert.strictEqual(secondAuthor({ description: 'poète', wikidataId: 'Q1', authorCert: { status: 'certifie' } }, {}).status, 'poete');
 assert.strictEqual(secondAuthor({ poetProfile: true, wikidataId: 'Q1', authorCert: { status: 'certifie' } }, {}).status, 'poete');
+const manualAdminAuthor = {
+  addedBy: 'admin',
+  description: 'Journaliste',
+  authorCert: { status: 'certifie', src: 'ajout admin', proof: { type: 'user', source: 'admin' } }
+};
+assert.strictEqual(authorCertStatus(manualAdminAuthor, {}).status, 'certifie');
+assert.strictEqual(secondAuthor(manualAdminAuthor, {}).status, 'certifie');
+assert.strictEqual(quickAuthorDecision(manualAdminAuthor).status, 'certifie');
 
 const invalidation = analyzeInvalidation({ nom: 'Exemple', raison: 'Homonymie avec un autre poète', erreur: 'Mauvaise identité Wikidata', analyse: 'Le QID était incorrect.' });
 assert.strictEqual(invalidation.categorie, 'homonymie');
@@ -91,10 +99,44 @@ vm.runInContext(flagDeclaration + '\n' + countryDeclaration + '\nthis.flagHtml =
 assert.strictEqual(flagContext.flagHtml.replace(/<[^>]*>/g, ''), '🇫🇷');
 const apk = fs.readFileSync(__dirname + '/../../poesie-xxe/index.html', 'utf8');
 assert.ok(!apk.includes("n.flag + ' ' + esc(n.name)"));
-assert.ok(apk.includes("const APP_VERSION = 'v91';"));
-assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v91"));
-assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v91"}');
-assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v91.json'));
+assert.ok(apk.includes("const APP_VERSION = 'v92';"));
+assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v92"));
+assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v92"}');
+assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v92.json'));
+assert.ok(!page.includes('id="e-oeuvres-xxe"'));
+assert.ok(!page.includes('id="e-oeuvres-xxi"'));
+assert.ok(page.includes('id="bperiode"'));
+
+const adminFunctionSource = ['isAdminUser', 'certifyAdminAuthor', 'prepareManualAuthor', 'certifyAdminWork']
+  .map(name => {
+    const start = apk.indexOf('function ' + name + '(');
+    const end = apk.indexOf('\n}', start);
+    assert.ok(start >= 0 && end > start, name + ' doit être presente dans la PWA');
+    return apk.slice(start, end + 2);
+  }).join('\n');
+const adminContext = {
+  ghPinMem: 'pin',
+  user: null,
+  currentUser: () => adminContext.user,
+  normWorkKey: value => String(value).toLowerCase()
+};
+vm.createContext(adminContext);
+vm.runInContext(adminFunctionSource + '\n' +
+  'this.adminAuthor = { first: "Admin", last: "Test" };' +
+  'this.adminAdded = prepareManualAuthor(this.adminAuthor);' +
+  'this.adminWork = {}; certifyAdminWork(this.adminWork, "Recueil admin");' +
+  'ghPinMem = null; this.user = { id: "u001" };' +
+  'this.userAuthor = { first: "User" }; this.userAdded = prepareManualAuthor(this.userAuthor);', adminContext);
+assert.strictEqual(adminContext.adminAdded, true);
+assert.strictEqual(adminContext.adminAuthor.addedBy, 'admin');
+assert.strictEqual(adminContext.adminAuthor.authorCert.status, 'certifie');
+assert.strictEqual(adminContext.adminAuthor.authorCert.proof.source, 'admin');
+assert.strictEqual(Object.values(adminContext.adminWork.workCert)[0], 'admin');
+assert.strictEqual(adminContext.adminWork.authorCert.status, 'certifie');
+assert.strictEqual(Object.values(adminContext.adminWork.workCertTrace)[0].proofType, 'user');
+assert.strictEqual(adminContext.userAdded, false);
+assert.strictEqual(adminContext.userAuthor.addedBy, 'u001');
+assert.strictEqual(adminContext.userAuthor.authorCert, undefined);
 
 const apkWorkVerdict = apk.match(/function workVerdict\(labels\) \{[\s\S]*?\n\}/)[0];
 const apkWorkRes = apk.match(/const WORK_(?:PROSE|POETRY)_RE =[^\n]+/g).join('\n');

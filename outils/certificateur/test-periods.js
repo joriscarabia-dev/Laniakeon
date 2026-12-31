@@ -141,8 +141,8 @@ assert.strictEqual(sameSource.certTrace.ronces.year, 2018);
 
 const page = require('./interface-page');
 assert.ok(page.includes('id="bperiode"'));
-assert.ok(page.includes('id="e-oeuvres-xxe"'));
-assert.ok(page.includes('id="e-oeuvres-xxi"'));
+assert.ok(!page.includes('id="e-oeuvres-xxe"'));
+assert.ok(!page.includes('id="e-oeuvres-xxi"'));
 assert.ok(page.includes('countryHtml'));
 assert.ok(page.includes('siecleLabel'));
 assert.ok(!page.includes('(a.naissance ? escHtml(a.naissance)'), 'la liste compacte ne doit pas afficher les dates de naissance');

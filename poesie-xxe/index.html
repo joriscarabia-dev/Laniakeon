@@ -539,7 +539,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v91';
+const APP_VERSION = 'v92';
 const BUILD_DATE = '29/12/2026';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -1415,11 +1415,15 @@ $('btn-add').addEventListener('click', () => {
   const last = $('in-last').value.trim();
   if (!first && !last) { toast('Indiquez au moins un prénom ou un nom.'); return; }
   if (findExisting(first + ' ' + last)) { toast('Cet auteur est déjà dans votre base.'); return; }
-  db.authors.push({ id: uid(), first, last, status: 'library', addedAt: Date.now(), addedBy: (currentUser() || {}).id || 'invite' });
+  const entry = { id: uid(), first, last, status: 'library', addedAt: Date.now() };
+  const admin = prepareManualAuthor(entry);
+  db.authors.push(entry);
   save();
   $('in-first').value = ''; $('in-last').value = '';
   renderLibrary();
-  toast(first + ' ' + last + ' ajouté à votre base.');
+  toast(admin
+    ? first + ' ' + last + ' ajouté et certifié d’office par l’administrateur.'
+    : first + ' ' + last + ' ajouté à votre base.');
 });
 
 function parseNotice(text) {
@@ -1444,7 +1448,8 @@ async function addFromNotice(raw) {
   if (n.type === 'wiki') {
     const existing = findExisting(n.id);
     if (existing) { enqueueEnrich(existing.id); toast('\u00ab ' + n.id + ' \u00bb d\u00e9j\u00e0 pr\u00e9sent — enrichissement relanc\u00e9.'); return; }
-    const entry = { id: uid(), first: '', last: '', fullName: n.id, wikiTitle: n.id, status: 'library', addedAt: Date.now(), addedBy: (currentUser() || {}).id || 'invite' };
+    const entry = { id: uid(), first: '', last: '', fullName: n.id, wikiTitle: n.id, status: 'library', addedAt: Date.now() };
+    prepareManualAuthor(entry);
     db.authors.push(entry);
     save(); renderLibrary();
     enqueueEnrich(entry.id);
@@ -1485,7 +1490,8 @@ async function addFromNotice(raw) {
     toast('« ' + displayName(existing) + ' » d\u00e9j\u00e0 pr\u00e9sent — enrichissement relanc\u00e9 avec la notice.');
     return;
   }
-  const entry = { id: uid(), first: '', last: '', fullName: name, status: 'library', addedAt: Date.now(), langNote: 'fr', addedBy: (currentUser() || {}).id || 'invite' };
+  const entry = { id: uid(), first: '', last: '', fullName: name, status: 'library', addedAt: Date.now(), langNote: 'fr' };
+  prepareManualAuthor(entry);
   if (qid) entry.wikidataId = qid;
   if (facts) applyFacts(entry, facts);
   if (n.type === 'viaf') entry.viafId = entry.viafId || n.id;
@@ -1989,7 +1995,7 @@ async function ghUnlock() {
   $('btn-gh-unlock').classList.add('hidden');
   if (ghTokenMem) $('in-gh-token').placeholder = 'jeton m\u00e9moris\u00e9 (chiffr\u00e9) \u2014 laisser tel quel ou remplacer';
   ghInitInputs();
-  toast('Sauvegarde d\u00e9verrouill\u00e9e.');
+  toast('Sauvegarde déverrouillée — mode administrateur actif : les auteurs et œuvres ajoutés seront certifiés d’office.');
 }
 
 function ghStatus(text) {
@@ -3632,16 +3638,13 @@ function renderDetail(id) {
     a.works = a.works || [];
     if (a.works.indexOf(title) < 0) a.works.push(title);
     if (year) { a.workYears = a.workYears || {}; a.workYears[title] = year; }
-    const u = currentUser();
-    if (u && u.id === 'admin') {
-      a.workCert = a.workCert || {};
-      a.workCert[normWorkKey(title)] = 'admin';
-      a.authorCert = { status: 'certifie', src: '\u0153uvre(s) ajout\u00e9e(s) par l\u2019admin', date: new Date().toISOString() };
-      a.repriseAnalyses = Date.now();
+    const admin = isAdminUser();
+    if (admin) {
+      certifyAdminWork(a, title);
     }
     save();
     renderDetail(id);
-    toast(u && u.id === 'admin'
+    toast(admin
       ? '\u00ab ' + title + ' \u00bb ajout\u00e9e et certifi\u00e9e d\u2019office \u2014 le certificateur compl\u00e9tera la fiche (bio, drapeau, langue, autres \u0153uvres).'
       : '\u00ab ' + title + ' \u00bb ajout\u00e9e \u2014 elle sera conserv\u00e9e lors des actualisations.');
   };
@@ -5063,6 +5066,48 @@ function nextUserId(users) {
 
 function currentUser() {
   try { return JSON.parse(localStorage.getItem('poesie_xxe_user') || 'null'); } catch (e) { return null; }
+}
+
+function isAdminUser() {
+  const u = currentUser();
+  return !!(u && u.id === 'admin') || !!ghPinMem;
+}
+
+function certifyAdminAuthor(a, source) {
+  a.authorCert = {
+    status: 'certifie',
+    src: source || 'certification manuelle de l’administrateur',
+    date: new Date().toISOString(),
+    proof: { type: 'user', source: 'admin' }
+  };
+}
+
+function prepareManualAuthor(a) {
+  const admin = isAdminUser();
+  const u = currentUser();
+  a.addedBy = admin ? 'admin' : (u && u.id) || 'invite';
+  if (admin) certifyAdminAuthor(a, 'auteur ajouté et certifié d’office par l’admin');
+  return admin;
+}
+
+function certifyAdminWork(a, title) {
+  const key = normWorkKey(title);
+  const date = new Date().toISOString();
+  a.workCert = a.workCert || {};
+  a.workCert[key] = 'admin';
+  a.workCertTrace = a.workCertTrace || {};
+  if (!a.workCertTrace[key]) {
+    a.workCertTrace[key] = {
+      source: 'Admin',
+      sourceCode: 'admin',
+      verdict: 'poetic',
+      reason: 'certification manuelle de l’administrateur',
+      proofType: 'user',
+      date
+    };
+  }
+  certifyAdminAuthor(a, 'œuvre(s) ajoutées par l’admin');
+  a.repriseAnalyses = Date.now();
 }
 
 function saveTargetPath() {
