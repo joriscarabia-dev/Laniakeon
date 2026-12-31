@@ -436,6 +436,12 @@ s'interrompt de lui-même en quelques secondes avec un message clair au lieu de
 bloquer. Relancez plus tard : les auteurs déjà traités sont sautés, le passage
 reprend là où il s'était arrêté.
 
+### Fiabilisation de la recherche et de l’intégration
+
+En mode continu, le chercheur parcourt les années de 1830 à 2000 une seule fois puis s’arrête ; il ne repart pas automatiquement de 1830 et ne rejoue pas les mêmes requêtes Wikidata. Une nouvelle recherche manuelle reste possible.
+
+Les candidates issues de la découverte (`addedBy: certificateur`) ne sont plus intégrées sur une preuve d’auteur VIAF, BnF ou LoC seule : elles attendent une œuvre poétique certifiée par une source fiable ou une validation admin explicite. Cette garde ne change pas les règles VIAF hors découverte ni les ajouts manuels protégés.
+
 ## Second contrôle et invalidations
 
 Le contrôleur relit les certifications avant publication. Les tampons `wd`, `ol` et `gb`
@@ -475,6 +481,7 @@ node outils/certificateur/test-periods.js
 node outils/certificateur/test-reactivite.js
 node outils/certificateur/test-recherche-demoarrage.js
 node outils/certificateur/test-revues.js
+node outils/certificateur/test-robustesse.js
 ```
 
 ## Performance V73
