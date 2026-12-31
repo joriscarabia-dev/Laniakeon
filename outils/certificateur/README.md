@@ -80,9 +80,18 @@ GitHub ; les compteurs et la liste sont aussi actualisés automatiquement toutes
 Si GitHub est indisponible, l’interface utilise la copie locale. Une base distante vide ne remplace
 jamais une copie locale contenant des auteurs. Avant `git pull --ff-only`, le logiciel met les modifications
 locales de côté puis les réapplique automatiquement. Si `removals.json` a aussi été modifié sur GitHub, les
-entrées des deux versions sont fusionnées au lieu de bloquer la mise à jour. En cas de conflit sur un autre
-fichier, la version distante est restaurée et les modifications locales restent conservées dans le stash
-indiqué dans le journal, sans être effacées.
+entrées des deux versions sont fusionnées au lieu de bloquer la mise à jour. Si un conflit `removals.json`
+est déjà présent, la récupération lit les versions indexées par Git (étapes 2 et 3) et fusionne aussi ces
+deux versions, y compris lorsque le JSON est encodé en UTF-16 par Windows. En cas de conflit sur un autre
+fichier, la version distante est restaurée et les modifications
+locales restent conservées dans le stash indiqué dans le journal, sans être effacées.
+
+Pour réparer une installation bloquée depuis un CMD, la commande suivante effectue la récupération puis la
+mise à jour, sans effacer le stash de sauvegarde :
+
+```cmd
+node "%USERPROFILE%\Documents\Laniakeon\outils\certificateur\git-update.js" "%USERPROFILE%\Documents\Laniakeon"
+```
 
 Le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
 d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale. Les œuvres sont
