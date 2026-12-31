@@ -1,3 +1,9 @@
+## V113 — 2026-12-31 13:40 UTC
+- La récupération reconnaît un conflit `removals.json` déjà présent et fusionne les versions indexées Git étapes 2 et 3, sans relire les marqueurs de conflit ; les JSON UTF-8 et UTF-16 sont pris en charge.
+- Ajoute la commande CLI `node outils/certificateur/git-update.js <dossier>` pour réparer puis mettre à jour une installation bloquée.
+- Le test reproduit la séquence `stash push`, `pull`, `stash pop` en conflit, puis vérifie la fusion et la conservation du stash de sauvegarde.
+- La PWA reste en v91 ; aucune donnée réelle n'est modifiée par les tests.
+
 ## V112 — 2026-12-31 13:08 UTC
 - La mise à jour met les modifications locales de côté avant `git pull --ff-only`, puis les réapplique automatiquement.
 - Si `removals.json` est modifié localement et sur GitHub, les entrées des deux versions sont fusionnées au lieu de bloquer le pull ; les autres conflits sont restaurés sans effacer le stash de sauvegarde.
