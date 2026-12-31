@@ -63,6 +63,12 @@ puis, si nécessaire, une certification complète bornée via BnF, OpenLibrary e
 œuvres indécises). Le chercheur poursuit la découverte et traite les fiches initiales ou de l’arrière-file.
 Seules les fiches avec une preuve fiable sont intégrées ; les autres restent en file pour le second agent.
 
+### Revues poétiques du XXe siècle
+
+L’onglet **Revues poétiques** du certificateur et l’onglet **Revues** de l’APK consultent des revues et magazines poétiques, sans les confondre avec des auteurs ou des œuvres. Le catalogue local `poesie-xxe/data/revues.json` est un secours partiel sourcé par Wikipédia et Wikidata. Le bouton **Actualiser Wikidata** lance une requête bornée ; en cas de panne réseau, le catalogue local reste affiché. Les notices sans date ou sans indice poétique explicite sont écartées, et la liste n’est pas présentée comme exhaustive.
+
+Le chercheur peut effectuer cette passe séparée avec `--revues` (et la désactiver avec `--sans-revues`). Le bouton **Rechercher** du certificateur l’active automatiquement ; les revues ne sont jamais ajoutées à `base.authors`.
+
 Les anciennes entrées de la file sont reprises par lots bornés avec la certification complète. Les fiches
 certifiées conservent leurs certifications et leurs traces pour le second contrôle, sans double certification
 par le chercheur.
@@ -468,6 +474,7 @@ node outils/certificateur/test-preuves.js
 node outils/certificateur/test-periods.js
 node outils/certificateur/test-reactivite.js
 node outils/certificateur/test-recherche-demoarrage.js
+node outils/certificateur/test-revues.js
 ```
 
 ## Performance V73

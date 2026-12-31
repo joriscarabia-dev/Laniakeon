@@ -1,0 +1,570 @@
+{
+  "catalogue": "partiel",
+  "misAJour": "2026-12-31",
+  "source": "Catégorie:Wikipédia — Revue de poésie, Wikidata et requête SPARQL bornée",
+  "note": "Catalogue de secours des revues poétiques dont la période chevauche le XXe siècle. Il est enrichi depuis la catégorie Wikipédia « Revue de poésie » et Wikidata ; il ne prétend pas être exhaustif, surtout pour les notices sans date. La recherche en ligne est bornée à 1 000 résultats.",
+  "revues": [
+    {
+      "qid": "Q2823694",
+      "titre": "Action poétique",
+      "inception": 1950,
+      "fin": 2012,
+      "description": "revue française",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q2823694",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Action_po%C3%A9tique"
+    },
+    {
+      "qid": "Q105300953",
+      "titre": "Anthropos",
+      "inception": 1959,
+      "fin": null,
+      "description": "Revue trimestrielle américaine d’humanisme poétique",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q105300953"
+    },
+    {
+      "qid": "Q626208",
+      "titre": "Araragi",
+      "inception": 1908,
+      "fin": 1997,
+      "description": "Revue littéraire japonaise de tanka (poésie)",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q626208",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Araragi"
+    },
+    {
+      "qid": "Q2861008",
+      "titre": "Argile",
+      "inception": 1973,
+      "fin": null,
+      "description": "revue française",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q2861008",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Argile_(revue)"
+    },
+    {
+      "qid": "Q2863495",
+      "titre": "Arpa",
+      "inception": 1976,
+      "fin": null,
+      "description": "revue de poésie fondée en 1976 à Clermont-Ferrand",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q2863495",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Arpa_(revue_de_po%C3%A9sie)"
+    },
+    {
+      "qid": "Q110991820",
+      "titre": "Banana Split",
+      "inception": 1980,
+      "fin": 1990,
+      "description": "Revue de poésie française",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q110991820"
+    },
+    {
+      "qid": "Q15766654",
+      "titre": "Beloit Poetry Journal",
+      "inception": 1950,
+      "fin": null,
+      "description": "Revue de poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q15766654"
+    },
+    {
+      "qid": "Q8248654",
+      "titre": "Blanco y Negro",
+      "inception": 1891,
+      "fin": 2000,
+      "description": "périodique espagnol",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q8248654",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Blanco_y_Negro_(revue)"
+    },
+    {
+      "qid": "Q329492",
+      "titre": "Blätter für die Kunst",
+      "inception": 1892,
+      "fin": null,
+      "description": "literary magazine by Stefan George and Carl August Klein",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q329492",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Bl%C3%A4tter_f%C3%BCr_die_Kunst"
+    },
+    {
+      "qid": "Q2962920",
+      "titre": "Cheval d'attaque",
+      "inception": 1968,
+      "fin": 1978,
+      "description": "Revue poétique",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q2962920",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Cheval_d'attaque"
+    },
+    {
+      "qid": "Q16955602",
+      "titre": "Cider Press Review",
+      "inception": 2000,
+      "fin": null,
+      "description": "Journal de poésie contemporaine",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q16955602"
+    },
+    {
+      "qid": "Q5165007",
+      "titre": "Contemporary Verse 2",
+      "inception": 1975,
+      "fin": null,
+      "description": "Revue canadienne de poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q5165007"
+    },
+    {
+      "qid": "Q30111581",
+      "titre": "DADA",
+      "inception": 1917,
+      "fin": 1921,
+      "description": "ancienne revue d'avant-garde dadaïste",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q30111581",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/DADA_(revue)"
+    },
+    {
+      "qid": "Q28497155",
+      "titre": "Décharge",
+      "inception": 1981,
+      "fin": null,
+      "description": "",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q28497155",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/D%C3%A9charge_(revue)"
+    },
+    {
+      "qid": "Q112575541",
+      "titre": "Estuaire",
+      "inception": 1976,
+      "fin": null,
+      "description": "Revue de création littéraire et de poésie",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q112575541",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Estuaire_(revue_de_po%C3%A9sie)"
+    },
+    {
+      "qid": "Q113294443",
+      "titre": "Exit",
+      "inception": 1995,
+      "fin": null,
+      "description": "revue québécoise de poésie",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q113294443",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Exit_(revue)"
+    },
+    {
+      "qid": "Q1319689",
+      "titre": "Fire !!",
+      "inception": 1926,
+      "fin": null,
+      "description": "revue culturelle afro-américaine à numéro unique",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q1319689",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Fire!!"
+    },
+    {
+      "qid": "Q100319377",
+      "titre": "Hawk & whippoorwill",
+      "inception": 1960,
+      "fin": 1963,
+      "description": "Revue de poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q100319377"
+    },
+    {
+      "qid": "Q4138711",
+      "titre": "Hyperborée",
+      "inception": 1912,
+      "fin": 1913,
+      "description": "",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q4138711",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Hyperbor%C3%A9e_(revue)"
+    },
+    {
+      "qid": "Q13157436",
+      "titre": "Innti",
+      "inception": 1970,
+      "fin": null,
+      "description": "Revue en langue irlandaise liée à un mouvement de poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q13157436"
+    },
+    {
+      "qid": "Q25382161",
+      "titre": "Iô",
+      "inception": 1951,
+      "fin": null,
+      "description": "périodique français de poésie",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q25382161",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/I%C3%B4"
+    },
+    {
+      "qid": "Q6116129",
+      "titre": "Jacket2",
+      "inception": 1997,
+      "fin": null,
+      "description": "magazine américain en ligne dédié aux poètes contemporains nord-américains",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q6116129",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Jacket2"
+    },
+    {
+      "qid": "Q3163096",
+      "titre": "Java",
+      "inception": 1989,
+      "fin": 2005,
+      "description": "",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3163096",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Java_(revue)"
+    },
+    {
+      "qid": "Q3183066",
+      "titre": "Jointure",
+      "inception": 1982,
+      "fin": null,
+      "description": "",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3183066",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Jointure_(revue_litt%C3%A9raire)"
+    },
+    {
+      "qid": "Q6301766",
+      "titre": "Jubilat",
+      "inception": 2000,
+      "fin": null,
+      "description": "Revue américaine de poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q6301766"
+    },
+    {
+      "qid": "Q99646357",
+      "titre": "L'Année poétique",
+      "inception": 1899,
+      "fin": 1909,
+      "description": "Revue littéraire dont la publication chevauche le XXe siècle",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q99646357"
+    },
+    {
+      "qid": "Q3205356",
+      "titre": "L'Éphémère",
+      "inception": 1967,
+      "fin": null,
+      "description": "revue de poésie et d'art française (1967-1972)",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3205356",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/L'%C3%89ph%C3%A9m%C3%A8re"
+    },
+    {
+      "qid": "Q30036683",
+      "titre": "La Ilustración Poética Española e Iberoamericana",
+      "inception": 1974,
+      "fin": null,
+      "description": "Revue poétique espagnole et ibero-américaine",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q30036683"
+    },
+    {
+      "qid": "Q4426600",
+      "titre": "Le Contemporain",
+      "inception": 1911,
+      "fin": 1915,
+      "description": "Russian monthly magazine",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q4426600",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Le_Contemporain_(1911-1915)"
+    },
+    {
+      "qid": "Q41957548",
+      "titre": "Le Journal des poètes",
+      "inception": 1931,
+      "fin": null,
+      "description": "",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q41957548",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Le_Journal_des_po%C3%A8tes"
+    },
+    {
+      "qid": "Q3225050",
+      "titre": "Le Nouveau Recueil",
+      "inception": 1995,
+      "fin": null,
+      "description": "revue de poésie et de littérature issue de la revue Recueil",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3225050",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Le_Nouveau_Recueil"
+    },
+    {
+      "qid": "Q3231237",
+      "titre": "Les Cahiers du Sud",
+      "inception": 1925,
+      "fin": 1966,
+      "description": "revue littéraire française",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3231237",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Les_Cahiers_du_Sud"
+    },
+    {
+      "qid": "Q27962928",
+      "titre": "Les Citadelles",
+      "inception": 1996,
+      "fin": null,
+      "description": "",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q27962928",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Les_Citadelles"
+    },
+    {
+      "qid": "Q3233235",
+      "titre": "Les Hommes sans épaules",
+      "inception": 1953,
+      "fin": null,
+      "description": "revue littéraire française",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3233235",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Les_Hommes_sans_%C3%A9paules"
+    },
+    {
+      "qid": "Q3238306",
+      "titre": "Lieux d'Etre",
+      "inception": 1985,
+      "fin": null,
+      "description": "",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3238306",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Lieux_d'%C3%8Atre"
+    },
+    {
+      "qid": "Q3256586",
+      "titre": "Litoral",
+      "inception": 1926,
+      "fin": null,
+      "description": "revue culturelle espagnole",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3256586",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Litoral_(revue_culturelle)"
+    },
+    {
+      "qid": "Q95487370",
+      "titre": "Message",
+      "inception": 1965,
+      "fin": 1968,
+      "description": "Revue poétique française",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q95487370"
+    },
+    {
+      "qid": "Q787800",
+      "titre": "Myōjō",
+      "inception": 1900,
+      "fin": 1908,
+      "description": "literary magazine",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q787800",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/My%C5%8Dj%C5%8D"
+    },
+    {
+      "qid": "Q7007358",
+      "titre": "New England Review",
+      "inception": 1978,
+      "fin": null,
+      "description": "revue littéraire américaine",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q7007358",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/New_England_Review"
+    },
+    {
+      "qid": "Q25422486",
+      "titre": "New Poetry",
+      "inception": 1959,
+      "fin": 1971,
+      "description": "Revue de poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q25422486"
+    },
+    {
+      "qid": "Q61569915",
+      "titre": "Nord-Sud",
+      "inception": 1917,
+      "fin": null,
+      "description": "revue française",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q61569915",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Nord-Sud_(revue)"
+    },
+    {
+      "qid": "Q15966757",
+      "titre": "Nuevo Mundo",
+      "inception": 1894,
+      "fin": 1933,
+      "description": "magazine espagnol (1894-1933)",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q15966757",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Nuevo_Mundo_(revue)"
+    },
+    {
+      "qid": "Q1351196",
+      "titre": "Orpheu",
+      "inception": 1915,
+      "fin": 1915,
+      "description": "revue littéraire",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q1351196",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Orpheu_(revue)"
+    },
+    {
+      "qid": "Q3392873",
+      "titre": "Po&sie",
+      "inception": 1977,
+      "fin": null,
+      "description": "poésie trimestrielle",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3392873",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Po%26sie"
+    },
+    {
+      "qid": "Q7207432",
+      "titre": "Poet Lore",
+      "inception": 1889,
+      "fin": null,
+      "description": "American literary magazine",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q7207432",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Poet_Lore"
+    },
+    {
+      "qid": "Q7207482",
+      "titre": "Poetry",
+      "inception": 1912,
+      "fin": null,
+      "description": "Revue littéraire américaine de poésie",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q7207482",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Poetry_(revue)"
+    },
+    {
+      "qid": "Q17127369",
+      "titre": "Poetry Flash",
+      "inception": 1972,
+      "fin": null,
+      "description": "Revue littéraire américaine de poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q17127369"
+    },
+    {
+      "qid": "Q7207510",
+      "titre": "Poetry Review",
+      "inception": 1912,
+      "fin": null,
+      "description": "Revue de poésie de la Poetry Society",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q7207510"
+    },
+    {
+      "qid": "Q55599111",
+      "titre": "Points et Contrepoints",
+      "inception": 1935,
+      "fin": 1979,
+      "description": "Revue littéraire française de poésie du XXe siècle",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q55599111",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Points_et_Contrepoints"
+    },
+    {
+      "qid": "Q64866104",
+      "titre": "Poor. Old. Tired. Horse.",
+      "inception": 1962,
+      "fin": 1968,
+      "description": "Revue de poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q64866104"
+    },
+    {
+      "qid": "Q3428673",
+      "titre": "Revue de l'ACILECE",
+      "inception": 1962,
+      "fin": 1983,
+      "description": "revue littéraire trimestrielle",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3428673",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Revue_de_l'ACILECE"
+    },
+    {
+      "qid": "Q16674615",
+      "titre": "SIC",
+      "inception": 1916,
+      "fin": 1919,
+      "description": "revue d'avant-garde",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q16674615",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/SIC_(revue)"
+    },
+    {
+      "qid": "Q16697907",
+      "titre": "Sintaksis",
+      "inception": 1959,
+      "fin": null,
+      "description": "samizdat de poésie",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q16697907",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Sintaksis"
+    },
+    {
+      "qid": "Q2370008",
+      "titre": "Souffles",
+      "inception": 1942,
+      "fin": null,
+      "description": "French periodical",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q2370008",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Souffles_(revue_fran%C3%A7aise)"
+    },
+    {
+      "qid": "Q7566980",
+      "titre": "South Dakota Review",
+      "inception": 1963,
+      "fin": null,
+      "description": "Revue littéraire trimestrielle incluant la poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q7566980"
+    },
+    {
+      "qid": "Q3515834",
+      "titre": "Tartalacrème",
+      "inception": 1979,
+      "fin": 1986,
+      "description": "revue littéraire publiée de 1979 à 1986",
+      "source": "Wikipédia/Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q3515834",
+      "wikiUrl": "https://fr.wikipedia.org/wiki/Tartalacr%C3%A8me"
+    },
+    {
+      "qid": "Q2384384",
+      "titre": "TISH",
+      "inception": 1961,
+      "fin": null,
+      "description": "Lettre d’information canadienne sur la poésie",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q2384384"
+    },
+    {
+      "qid": "Q17586486",
+      "titre": "Vers et Prose",
+      "inception": 1905,
+      "fin": null,
+      "description": "Revue de poésie française",
+      "source": "Wikidata",
+      "url": "https://www.wikidata.org/wiki/Q17586486"
+    }
+  ]
+}
