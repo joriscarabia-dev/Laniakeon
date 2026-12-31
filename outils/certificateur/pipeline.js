@@ -113,6 +113,7 @@ function queueStats(filePath) {
 async function runParallelResearch(base, opts, handlers) {
   const file = opts.attenteFile || DEFAULT_QUEUE_FILE;
   const entries = loadQueue(file);
+  const discoveredItems = new WeakSet();
   const backlog = entries.filter(author => author.state === 'attente' && (!opts.workTriedVersion || author.workTried !== opts.workTriedVersion));
   const backlogLimit = Math.max(1, parseInt(opts.researchQueueLimit, 10) || 20);
   let backlogProcessed = 0;
@@ -159,6 +160,7 @@ async function runParallelResearch(base, opts, handlers) {
     const name = nameKeyOf(author);
     if ((key && knownKeys.has(key)) || (dedupeName && name && knownNames.has(name))) return false;
     const item = Object.assign({}, author, { state: 'attente', addedAt: author.addedAt || new Date().toISOString() });
+    if (dedupeName) discoveredItems.add(item);
     const alreadyCertified = certificationState(item) === 'certifie';
     if (alreadyCertified) item.state = 'certifie';
     entries.push(item);
@@ -182,7 +184,7 @@ async function runParallelResearch(base, opts, handlers) {
     item.state = 'certification';
     save();
     try {
-      const updated = await handlers.certify(item, save, { backlog: fromBacklog });
+      const updated = await handlers.certify(item, save, { backlog: fromBacklog, discovered: discoveredItems.has(item) });
       if (updated && updated !== item) Object.assign(item, updated);
       item.state = certificationState(item);
       if (item.state === 'certifie') {

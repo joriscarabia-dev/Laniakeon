@@ -778,6 +778,71 @@ async function main() {
     fs.rmSync(secondPassDir, { recursive: true, force: true });
   }
 
+  const delegatedAgentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-delegated-agent-'));
+  try {
+    const baseFile = path.join(delegatedAgentDir, 'base.json');
+    const outputFile = path.join(delegatedAgentDir, 'base-out.json');
+    const queueFile = path.join(delegatedAgentDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [] }));
+    let discoveryCertifications = 0;
+    let researchCalls = 0;
+    const agentModes = [];
+    const result = await runRecherche({
+      in: baseFile,
+      out: outputFile,
+      attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] },
+      recherche: true,
+      decouvrir: true,
+      workers: 1,
+      agentEnrich: false,
+      enrichWorkDates: true,
+      discoverAuthors: async (base, options) => decouvrirAuteurs(base, Object.assign({}, options, {
+        decouvrirAnnees: 1,
+        decouvrirAnnee: 1840,
+        pointerFile: path.join(delegatedAgentDir, 'pointeur.json'),
+        discoveryPistes: [{
+          key: 'delegatedAgent', unique: true,
+          sources: [{ fn: async () => [{ qid: 'Qdelegated', label: 'Candidat Délégué', birth: '1840', death: '1950' }], source: () => 'Test délègue' }]
+        }],
+        wikidataAuthorsWorksBulk: async () => new Map([['QDELEGATED', [{ title: 'Recueil neutre', verdict: 'neutral', year: 2001 }]]]),
+        certifyDiscovery: async entry => {
+          discoveryCertifications++;
+          return { works: entry.works, cert: {}, certTrace: {}, authorDecision: { status: 'inconnu' } };
+        }
+      })),
+      certifyResearch: async author => {
+        researchCalls++;
+        return { works: author.works, cert: {}, certTrace: {}, authorDecision: { status: 'poete', src: 'passe rapide' } };
+      },
+      certifyAgent: async (author, options) => {
+        agentModes.push(options.quickOnly);
+        if (options.quickOnly) return { works: author.works, cert: {}, certTrace: {}, authorDecision: { status: 'poete', src: 'passe rapide agent' } };
+        const key = normKey(author.works[0]);
+        return {
+          works: author.works,
+          cert: { [key]: 'ol' },
+          certTrace: { [key]: { sourceCode: 'ol', verdict: 'poetic', proofType: 'source' } },
+          authorDecision: { status: 'certifie', src: 'certification complète agent' },
+          certified: 1,
+          removed: 0,
+          flagged: 0
+        };
+      }
+    });
+    assert.strictEqual(discoveryCertifications, 0, 'la découverte ne doit pas certifier à la place du second agent');
+    assert.strictEqual(researchCalls, 0, 'les nouvelles découvertes doivent être certifiées par le second agent');
+    assert.deepStrictEqual(agentModes, [true, false], 'le second agent doit faire sa passe rapide puis sa certification complète');
+    assert.strictEqual(result.agent.certified, 1, 'le second agent doit compter sa certification');
+    const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    assert.strictEqual(output.authors.length, 1);
+    assert.strictEqual(output.authors[0].workCert[normKey('Recueil neutre')], 'ol');
+    assert.ok(Object.values(output.authors[0].workYears || {}).includes(2001), 'les dates doivent être conservées après certification par le second agent');
+    assert.strictEqual(JSON.parse(fs.readFileSync(queueFile, 'utf8')).authors[0].state, 'integre');
+  } finally {
+    fs.rmSync(delegatedAgentDir, { recursive: true, force: true });
+  }
+
   assert.strictEqual(isTwentiethCentury({ birth: '1880', death: '1950' }), true);
   assert.strictEqual(isTwentiethCentury({ birth: '1880', death: '1900' }), false);
   assert.strictEqual(isTwentiethCentury({ birth: '2001' }), false);
