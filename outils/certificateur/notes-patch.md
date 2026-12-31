@@ -1,3 +1,8 @@
+## V114 — 2026-12-31 14:19 UTC
+- Le double-clic sur `Lancer-Certificateur.bat` lance automatiquement la mise à jour et la récupération Git via `git-update.js`, sans commande à taper.
+- L’interface ne refait pas un second pull lorsque le lanceur a déjà terminé avec succès ; en cas d’échec, elle conserve son repli local.
+- Ajoute des tests de non-régression du double-clic et du contournement du second pull.
+
 ## V113 — 2026-12-31 13:40 UTC
 - La récupération reconnaît un conflit `removals.json` déjà présent et fusionne les versions indexées Git étapes 2 et 3, sans relire les marqueurs de conflit ; les JSON UTF-8 et UTF-16 sont pris en charge.
 - Ajoute la commande CLI `node outils/certificateur/git-update.js <dossier>` pour réparer puis mettre à jour une installation bloquée.
