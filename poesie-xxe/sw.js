@@ -1,7 +1,7 @@
 /* Service worker de l'app « Poètes du XXe siècle ».
    Cache l'interface (app shell) ; les appels Wikipédia/Wikidata passent toujours par le réseau. */
 
-const CACHE = 'poetes-xxe-v91'
+const CACHE = 'poetes-xxe-v92'
 const SHELL = [
   './',
   './index.html',

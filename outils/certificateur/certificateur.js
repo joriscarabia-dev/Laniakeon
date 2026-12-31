@@ -14,7 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const APP_VER = (() => { try { return (fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8') || '').trim() || '0'; } catch (e) { return '0'; } })();
-const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, hasReliableWorkCert, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
+const { integrationDecision, quickAuthorDecision, secondControl, secondAuthor, analyzeInvalidation, hasReliableWorkCert, manualAdminAuthorDecision, RELIABLE_CERTS, USER_CERTS } = require('./controleur');
 const { runParallelResearch, integrateCertified, markIntegratedEntries, finalizeIntegration, keyOf, DEFAULT_QUEUE_FILE, queueStats, mergeRemovalsData, certificationState, isCertifiedQueueEntry, loadQueue, saveQueue } = require('./pipeline');
 const { getWorkPeriod, getWorkYear, syncWorkYears, countCertifiedByPeriod } = require('./periods');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
@@ -1860,6 +1860,8 @@ function poetProof(a, cert) {
 }
 
 function authorCertStatus(a, cert) {
+  const manualAdmin = manualAdminAuthorDecision(a);
+  if (manualAdmin) return manualAdmin;
   const addedBy = String(a.addedBy || '');
   const proof = poetProof(a, cert);
   if (proof) return proof;

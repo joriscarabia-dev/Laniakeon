@@ -93,8 +93,6 @@ module.exports = `<!doctype html>
       <div class="stats">
         <div class="stat"><b id="e-auteurs">—</b><span>auteurs dans la base</span></div>
         <div class="stat"><b id="e-oeuvres">—</b><span>œuvres poétiques certifiées</span></div>
-        <div class="stat"><b id="e-oeuvres-xxe">—</b><span>dont XXe siècle</span></div>
-        <div class="stat"><b id="e-oeuvres-xxi">—</b><span>dont XXIe siècle</span></div>
         <div class="stat"><b id="e-oeuvres-inconnues">—</b><span>date inconnue</span></div>
       </div>
       <p class="muted" style="margin-bottom:0">Compteurs et liste actualisés toutes les 30 secondes depuis la base publiée ; le bouton Rafraîchir force la lecture immédiate.</p>
@@ -397,8 +395,6 @@ async function refreshEtat() {
     if (d.error) return;
     $('e-auteurs').textContent = d.auteurs == null ? '—' : d.auteurs;
     $('e-oeuvres').textContent = d.oeuvresPoetiques == null ? '—' : d.oeuvresPoetiques;
-    $('e-oeuvres-xxe').textContent = d.oeuvresXXe == null ? '—' : d.oeuvresXXe;
-    $('e-oeuvres-xxi').textContent = d.oeuvresXXI == null ? '—' : d.oeuvresXXI;
     $('e-oeuvres-inconnues').textContent = d.oeuvresInconnues == null ? '—' : d.oeuvresInconnues;
     $('attente').textContent = 'File locale (' + (d.queueFile || '~/.laniakeon/attente.json') + ') : ' + (d.enAttente || 0) + ' candidat(s) sauvegardé(s), ' + (d.certifiesAttente || 0) + ' certifié(s) à intégrer';
   } catch (e) {}

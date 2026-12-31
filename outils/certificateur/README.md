@@ -96,13 +96,20 @@ node "%USERPROFILE%\Documents\Laniakeon\outils\certificateur\git-update.js" "%US
 ```
 
 Le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
-d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale. Les œuvres sont
-aussi réparties entre **XXe siècle** (jusqu'en 2000), **XXIe siècle** (à partir de 2001) et
-**date inconnue** ; un filtre permet de retrouver les auteurs correspondants. Une œuvre du XXIe
-siècle ne fait pas exclure son auteur : les deux périodes sont conservées séparément et l'année de
-naissance ne sert pas à deviner celle de l'œuvre. Le siècle affiché et le filtre de siècle utilisent
-aussi les dates des œuvres ; la date de naissance ne sert qu'en repli lorsqu'aucune œuvre n'a d'année
-connue. Un auteur dont les œuvres couvrent plusieurs siècles apparaît dans chacun de ces siècles.
+d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale. Les deux
+rectangles de répartition **XXe siècle / XXIe siècle** ne sont plus affichés sur l'accueil ;
+le filtre **Période des œuvres** de l'onglet Base conserve cette répartition et permet de
+retrouver les auteurs correspondants. Une œuvre du XXIe siècle ne fait pas exclure son auteur :
+les deux périodes sont conservées séparément et l'année de naissance ne sert pas à deviner celle
+de l'œuvre. Le siècle affiché et le filtre de siècle utilisent aussi les dates des œuvres ; la
+date de naissance ne sert qu'en repli lorsqu'aucune œuvre n'a d'année connue. Un auteur dont les
+œuvres couvrent plusieurs siècles apparaît dans chacun de ces siècles.
+
+Dans l'application **Poètes du XXe siècle**, le bouton de déblocage administrateur active le mode
+admin pour la session. Les auteurs ajoutés manuellement, y compris depuis une notice, et les
+œuvres ajoutées depuis une fiche sont alors certifiés d'office avec une preuve `admin` conservée
+par le certificateur. Sans ce déblocage, les invités et les comptes utilisateurs gardent leurs
+ajouts non certifiés et les protections habituelles.
 
 Les nationalités sont affichées avec un drapeau emoji uniquement ; le nom du pays reste disponible
 dans l'infobulle et le texte d'accessibilité, y compris lorsqu'un auteur en a plusieurs. L'application

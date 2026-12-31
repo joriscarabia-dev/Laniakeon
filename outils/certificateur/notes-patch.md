@@ -1,3 +1,9 @@
+## V116 — 2026-12-31 17:24 UTC
+- Les auteurs et les œuvres ajoutés manuellement après déblocage du mode administrateur sont certifiés d’office avec une preuve `admin` explicite, conservée lors des passages de certification.
+- Les ajouts par notice suivent la même règle ; les invités et les comptes utilisateurs conservent leur comportement actuel.
+- Les deux rectangles « XXe siècle » et « XXIe siècle » sont retirés de l’accueil du certificateur, sans supprimer le filtre des périodes ni les informations des fiches.
+- La PWA passe en **v92** ; aucune donnée réelle n’est modifiée par ce correctif.
+
 ## V115 — 2026-12-31 14:55 UTC
 - Pendant **Rechercher** avec intégration automatique, les nouvelles découvertes ne sont plus certifiées à l’avance par la découverte : elles sont transmises brutes au second agent.
 - Le second agent effectue sa passe rapide puis sa certification complète bornée sur ces candidats, avec enrichissement des dates, intégration, compteurs et journalisation effectifs.

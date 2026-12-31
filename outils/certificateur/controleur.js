@@ -80,6 +80,13 @@ function hasReliableWorkCert(author, cert) {
   return Object.entries(cert || {}).some(([key, value]) => reliableWorkCert(author, key, value));
 }
 
+function manualAdminAuthorDecision(a) {
+  const cert = a && a.authorCert;
+  const proof = cert && cert.proof;
+  if (!cert || cert.status !== 'certifie' || !proof || proof.type !== 'user' || proof.source !== 'admin') return null;
+  return { status: 'certifie', src: cert.src || 'certification manuelle de l’administrateur', proof };
+}
+
 function reliablePoeticEvidence(item) {
   if (!item || item.verdict !== 'poetic') return false;
   const source = evidenceSource(item.src);
@@ -87,6 +94,8 @@ function reliablePoeticEvidence(item) {
 }
 
 function quickAuthorDecision(a) {
+  const manualAdmin = manualAdminAuthorDecision(a);
+  if (manualAdmin) return manualAdmin;
   const cert = Object.assign({}, a && a.workCert || {});
   const evidence = a && Array.isArray(a.researchEvidence) ? a.researchEvidence : [];
   let reliableEvidence = hasReliableWorkCert(a, cert);
@@ -127,6 +136,8 @@ function secondWork(title, source, evidence) {
 }
 
 function secondAuthor(a, cert) {
+  const manualAdmin = manualAdminAuthorDecision(a);
+  if (manualAdmin) return manualAdmin;
   const values = Object.values(cert || {});
   const reliable = hasReliableWorkCert(a, cert);
   const userProof = values.some(value => USER_CERTS.has(value));
@@ -244,6 +255,7 @@ module.exports = {
   officialSources,
   reliableWorkCert,
   hasReliableWorkCert,
+  manualAdminAuthorDecision,
   integrationDecision,
   quickAuthorDecision,
   secondWork,
