@@ -31,8 +31,9 @@ Après le clone, ouvrez le dossier `Laniakeon` et **double-cliquez sur
 fenêtre (mode application, avec son icône dans la barre des tâches), sans
 navigateur ni commandes à taper. Une petite fenêtre noire reste ouverte à
 l'arrière-plan : c'est le moteur, vous pouvez la réduire. Pour publier la base,
-tapez d'abord votre jeton dans un CMD (`set GH_TOKEN=ghp_...`) — ou laissez-le
-de côté pour un simple essai.
+collez votre jeton dans **Paramètres → Jeton GitHub** : il est enregistré localement
+et utilisé automatiquement. Aucune commande CMD n’est nécessaire ; vous pouvez aussi
+laisser le jeton de côté pour un simple essai.
 
 En variante, la même fenêtre s'ouvre aussi avec :
 
@@ -41,6 +42,7 @@ node outils/certificateur\interface.js
 ```
 
 Fenêtre autonome sur http://localhost:8477 (serveur local uniquement, rien n'est exposé sur le réseau).
+Le serveur accepte uniquement les requêtes locales autorisées ; les actions modifiant le traitement ou le jeton exigent l’interface locale. Les cartes sont utilisables au clavier et les jetons sont masqués dans les journaux.
 Le **second agent démarre automatiquement avec le logiciel**, en boucle de passes espacées de 60 secondes
 (`--agent-continuous`, `--agent-interval` en CLI), et suit cet ordre :
 

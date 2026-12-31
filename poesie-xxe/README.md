@@ -17,7 +17,11 @@ données restent sur votre appareil (stockage local du navigateur).
 - **Ajouts administrateur** : après avoir déverrouillé le mode administrateur, un auteur ajouté
   manuellement ou depuis une notice, ainsi qu’une œuvre ajoutée depuis sa fiche, est certifié
   d’office avec une preuve `admin`. Les ajouts des invités et des comptes utilisateurs ne sont pas
-  certifiés automatiquement.
+  certifiés automatiquement. La vérification du code PIN calcule un véritable empreinte et refuse
+  les codes incorrects ; les jetons restent chiffrés sur l’appareil.
+- **Accessibilité et sécurité de l’affichage** : les cartes d’auteurs sont ouvrables au clavier
+  (Entrée ou Espace), les images et liens sont limités aux URL HTTP(S), et le bouton d’ajout d’œuvre
+  possède un libellé accessible.
 - **Périodes et nationalités** : chaque fiche d’auteur affiche tous les pays de nationalité avec
   un drapeau emoji uniquement ; le nom du pays reste disponible dans l’infobulle et le texte
   d’accessibilité. Sur la fiche d’une œuvre, l’année et la période sont indiquées

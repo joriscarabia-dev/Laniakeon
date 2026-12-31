@@ -8,17 +8,18 @@
 'use strict';
 const http = require('http');
 const https = require('https');
-const { spawn, execFile } = require('child_process');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { URL } = require('url');
-const { sendReport, ghReq, REPO, updateReportStats } = require('./journal');
+const { sendReport, ghReq, REPO, updateReportStats, maskSecrets } = require('./journal');
 const { analyzeInvalidation, authorName, hasReliableWorkCert } = require('./controleur');
 const { queueStats, DEFAULT_QUEUE_FILE, mergeRemovalsData } = require('./pipeline');
 const { getWorkYear, getWorkPeriod, findWorkCert, countCertifiedByPeriod, authorPeriod, authorHasPeriod, authorCentury: authorCenturyFromWorks, authorCenturies, authorHasCentury } = require('./periods');
 const { createLogStreamDecoder } = require('./log-channel');
 const { updateRepository } = require('./git-update');
+const { requestIsTrusted, requestIsMutating } = require('./securite');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -31,6 +32,7 @@ function storeToken(t) {
   try {
     fs.mkdirSync(path.dirname(TOKEN_FILE), { recursive: true });
     fs.writeFileSync(TOKEN_FILE, t + '\n', { mode: 0o600 });
+    fs.chmodSync(TOKEN_FILE, 0o600);
     return true;
   } catch (e) { return false; }
 }
@@ -356,6 +358,7 @@ function esc(s) {
 
 function pushLog(line, channel) {
   if (!line || !String(line).trim()) return;
+  line = maskSecrets(line);
   const target = channel === 'agent' || channel === 'research' ? channel : (state.job === 'integration' ? 'agent' : 'research');
   state.log.push(line);
   const targetLog = target === 'agent' ? state.agentLog : state.researchLog;
@@ -732,7 +735,18 @@ function scheduleAutomaticAgent() {
 const PAGE = require('./interface-page');
 
 const server = http.createServer((req, res) => {
-  const u = new URL(req.url, 'http://127.0.0.1');
+  let u;
+  try { u = new URL(req.url, 'http://127.0.0.1'); }
+  catch (e) {
+    res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ error: 'URL locale invalide.' }));
+    return;
+  }
+  if (!requestIsTrusted(req, requestIsMutating(req))) {
+    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ error: 'Requête locale non autorisée.' }));
+    return;
+  }
   if (u.pathname === '/' || u.pathname === '/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(PAGE);
@@ -1052,12 +1066,9 @@ server.on('error', (e) => {
   throw e;
 });
 
-/* Instance unique : une nouvelle ouverture ferme l'instance déjà en place.
- * 1) demande d'arrêt gracieux via /__fermer ; 2) sinon arrêt du processus node
- * qui écoute sur le port (vérifié via tasklist/lsof) ; 3) on attend le port libre. */
 function sonderInstance(chemin, delai) {
   return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port: PORT, path: chemin, timeout: delai }, (res) => {
+    const req = http.get({ host: '127.0.0.1', port: PORT, path: chemin, timeout: delai, headers: { 'X-Laniakeon-Local': '1' } }, (res) => {
       res.resume();
       resolve(res.statusCode === 200);
     });
@@ -1065,56 +1076,10 @@ function sonderInstance(chemin, delai) {
     req.on('error', () => resolve(false));
   });
 }
-function tuerViaOS() {
-  return new Promise((resolve) => {
-    if (os.platform() === 'win32') {
-      const n = spawn('netstat', ['-ano', '-p', 'tcp'], { windowsHide: true });
-      let out = '';
-      n.stdout.on('data', (d) => { out += d; });
-      n.on('error', () => resolve(false));
-      n.on('close', () => {
-        const pids = new Set();
-        for (const ligne of out.split(/\r?\n/)) {
-          const m = /\sTCP\s+\S*:8477\s+\S+\s+LISTENING\s+(\d+)\s*$/.exec(ligne);
-          if (m) pids.add(m[1]);
-        }
-        if (!pids.size) { resolve(false); return; }
-        let restantes = pids.size;
-        for (const pid of pids) {
-          execFile('tasklist', ['/FI', 'PID eq ' + pid, '/FO', 'CSV', '/NH'], { windowsHide: true }, (err, stdout) => {
-            const ok = !err && /node\.exe/i.test(String(stdout || ''));
-            if (ok) {
-              const k = spawn('taskkill', ['/PID', pid, '/F', '/T'], { windowsHide: true });
-              k.on('error', () => {});
-              k.on('close', () => { if (--restantes === 0) resolve(true); });
-            } else if (--restantes === 0) resolve(true);
-          });
-        }
-      });
-      return;
-    }
-    const n = spawn('lsof', ['-nP', '-iTCP:' + PORT, '-sTCP:LISTEN'], { windowsHide: true });
-    let out = '';
-    n.stdout.on('data', (d) => { out += d; });
-    n.on('error', () => resolve(false));
-    n.on('close', () => {
-      const pids = new Set();
-      for (const line of out.split(/\r?\n/)) {
-        const match = /^\s*(\S+)\s+(\d+)\s+/.exec(line);
-        if (match && /^node(?:js)?(?:\.exe)?$/i.test(match[1])) pids.add(match[2]);
-      }
-      if (!pids.size) { resolve(false); return; }
-      const k = spawn('kill', Array.from(pids), { windowsHide: true });
-      k.on('error', () => resolve(false));
-      k.on('close', () => resolve(true));
-    });
-  });
-}
 (async () => {
   try {
     if (await sonderInstance('/state', 1500)) {
-      const ferme = await sonderInstance('/__fermer', 2000);
-      if (!ferme) await tuerViaOS();
+      await sonderInstance('/__fermer', 2000);
       for (let i = 0; i < 15; i++) {
         if (!(await sonderInstance('/state', 1500))) break;
         await new Promise((r) => setTimeout(r, 1000));

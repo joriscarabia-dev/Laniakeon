@@ -539,7 +539,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v92';
+const APP_VERSION = 'v93';
 const BUILD_DATE = '29/12/2026';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -1285,14 +1285,15 @@ function renderLibrary() {
   }
   for (const a of authors.slice(0, libShown)) {
     const nat = natInfo(a);
+    const imageUrl = safeUrl(a.imageUrl);
     let initials = (a.first ? a.first[0] : '') + (a.last ? a.last[0] : '');
     if (!initials) {
       const ws = displayName(a).replace(/\([^)]*\)/g, ' ').split(/[\s'\u2019-]+/).filter(Boolean);
       initials = ws.slice(0, 2).map(w => w.charAt(0)).join('').toUpperCase();
     }
     html +=
-      '<div class="card author-card" data-author-id="' + esc(a.id) + '" data-letter="' + esc(letterOf(a)) + '">' +
-        '<div class="avatar">' + esc(initials || '?') + (a.imageUrl ? '<img src="' + esc(a.imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</div>' +
+      '<div class="card author-card" data-author-id="' + esc(a.id) + '" data-letter="' + esc(letterOf(a)) + '" role="button" tabindex="0" aria-label="Ouvrir la fiche de ' + esc(displayName(a)) + '">' +
+        '<div class="avatar">' + esc(initials || '?') + (imageUrl ? '<img src="' + esc(imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</div>' +
         '<div class="meta">' +
           '<div class="name">' + esc(displayName(a)) + '</div>' +
           ((nat && nat.length) ? nat.map(n => '<span class="tag gold flag" role="img" aria-label="Nationalit\u00e9 : ' + esc(n.name) + '" title="Nationalit\u00e9 : ' + esc(n.name) + '">' + n.flag + '</span>').join('') : '') +
@@ -1709,6 +1710,11 @@ $('author-list').addEventListener('click', e => {
   const card = e.target.closest('[data-author-id]');
   if (card) openDetail(card.getAttribute('data-author-id'));
 });
+$('author-list').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const card = e.target.closest('[data-author-id]');
+  if (card) { e.preventDefault(); openDetail(card.getAttribute('data-author-id')); }
+});
 
 /* ================= Export / Import ================= */
 
@@ -1929,6 +1935,11 @@ async function ghKey(pin) {
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
+async function ghPinHash(pin) {
+  const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('poesie-xxe:pin:' + pin));
+  return Array.from(new Uint8Array(raw)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
 async function ghEncrypt(pin, text) {
   const key = await ghKey(pin);
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -1964,13 +1975,11 @@ async function ghUnlock() {
     ? 'Code de sauvegarde de l\u2019administrateur :'
     : 'Premi\u00e8re utilisation \u2014 choisissez un code de sauvegarde (4 caract\u00e8res minimum). Il prot\u00e9gera l\u2019acc\u00e8s \u00e0 l\u2019\u00e9criture sur GitHub :');
   if (!pin) return;
-  const h = await ghKey('pin:' + pin);
-  const hh = Array.from(new Uint8Array(h)).map(b => b.toString(16).padStart(2, '0')).join('');
+  const hh = await ghPinHash(pin);
   if (!stored) {
     const pin2 = prompt('Confirmez le code :');
     if (!pin2) return;
-    const h2 = await ghKey('pin:' + pin2);
-    const hh2 = Array.from(new Uint8Array(h2)).map(b => b.toString(16).padStart(2, '0')).join('');
+    const hh2 = await ghPinHash(pin2);
     if (hh2 !== hh) { toast('Codes diff\u00e9rents \u2014 rien n\u2019est modifi\u00e9.'); return; }
     localStorage.setItem('poesie_xxe_gh_pin', hh);
   } else if (hh !== stored) {
@@ -3489,6 +3498,8 @@ function renderDetail(id) {
   if (!a) return;
   const body = $('detail-body');
   const nat = natInfo(a);
+  const imageUrl = safeUrl(a.imageUrl);
+  const wikiUrl = safeUrl(a.wikiUrl);
   const sortMode = localStorage.getItem('poesie_xxe_works_sort') || 'year';
   const works = (a.works || []).slice().sort((x, y) => {
     if (sortMode === 'owned') {
@@ -3516,7 +3527,7 @@ function renderDetail(id) {
     '<div class="dates">' + esc(datesLabel(a)) +
       (a.description ? ' — ' + esc(a.description) : '') + '</div>' +
     (nat && nat.length ? '<div>' + nat.map(n => '<span class="tag gold flag" role="img" aria-label="Nationalité : ' + esc(n.name) + '" title="Nationalité : ' + esc(n.name) + '">' + n.flag + '</span>').join('') + '</div>' : '') +
-    (a.imageUrl ? '<img class="detail-photo show" src="' + esc(a.imageUrl) + '" alt="" loading="lazy">' : '') +
+    (imageUrl ? '<img class="detail-photo show" src="' + esc(imageUrl) + '" alt="Photo de ' + esc(authorName(a)) + '" loading="lazy">' : '') +
     '<div class="btn-col">' +
       '<button class="btn" id="btn-enrich"><span class="ic">☰</span> Rechercher bio & œuvres (Wikipédia + notices)</button>' +
       '<button class="btn secondary" id="btn-reanalyze"><span class="ic">⟳</span> Ré-analyser les œuvres (filtres actuels)</button>' +
@@ -3552,11 +3563,11 @@ function renderDetail(id) {
         }).join('') + '</ul>'
       : '<div class="empty">Aucune œuvre répertoriée pour l\'instant.</div>') +
     '<div class="row" style="margin-top:10px">' +
-      '<input type="text" id="in-new-work" placeholder="Œuvre manquante ? « Titre, 1946 »" autocomplete="off">' +
-      '<button class="btn secondary" id="btn-add-work" style="flex:0 0 auto">＋</button>' +
+      '<input type="text" id="in-new-work" placeholder="Œuvre manquante ? « Titre, 1946 »" autocomplete="off" aria-label="Titre de l’œuvre à ajouter" title="Ajouter une œuvre manquante">' +
+      '<button class="btn secondary" id="btn-add-work" style="flex:0 0 auto" aria-label="Ajouter cette œuvre" title="Ajouter cette œuvre">＋</button>' +
     '</div>' +
     '<div class="src-links">' +
-      (a.wikiUrl && !isBadWikiPage(a.wikiUrl) ? '<a href="' + esc(a.wikiUrl) + '" target="_blank" rel="noopener">Article Wikipédia ↗</a>' : '') +
+      (wikiUrl && !isBadWikiPage(wikiUrl) ? '<a href="' + esc(wikiUrl) + '" target="_blank" rel="noopener noreferrer">Article Wikipédia ↗</a>' : '') +
       (a.wikidataId ? '<a href="https://www.wikidata.org/wiki/' + esc(a.wikidataId) + '" target="_blank" rel="noopener">Wikidata ↗</a>' : '') +
       (a.bnfArk ? '<a href="https://data.bnf.fr/ark:/12148/' + esc(a.bnfArk) + '" target="_blank" rel="noopener">Notice BnF ↗</a>' : '') +
       (a.viafId ? '<a href="https://viaf.org/viaf/' + esc(a.viafId) + '" target="_blank" rel="noopener">VIAF ↗</a>' : '') +
@@ -5002,6 +5013,15 @@ function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function safeUrl(value) {
+  const text = String(value || '').trim();
+  if (!/^https?:\/\//i.test(text)) return '';
+  try {
+    const url = new URL(text);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+  } catch (e) { return ''; }
 }
 
 /* ================= Service worker & démarrage ================= */

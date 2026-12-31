@@ -210,7 +210,27 @@ let bOffset = 0;
 let ficheId = null;
 let cur = null;
 let tokManage = false;
-function escHtml(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+function safeUrl(value) {
+  const text = String(value || '').trim();
+  if (!/^https?:\/\//i.test(text)) return '';
+  try {
+    const url = new URL(text);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
+  } catch (e) { return ''; }
+}
+function localFetch(url, options) {
+  const opts = Object.assign({}, options || {});
+  opts.headers = Object.assign({ 'X-Laniakeon-Local': '1' }, opts.headers || {});
+  return fetch(url, opts);
+}
 function showTab(which) {
   const main = which === 'main';
   baseTabActive = which === 'base';
@@ -270,11 +290,18 @@ function workProofHtml(work) {
   return '<div class="muted" style="font-size:12px;margin-left:18px">Preuve : ' + escHtml(reason + notice) + (trace.date ? ' (' + escHtml(trace.date) + ')' : '') + '</div>';
 }
 function photoHtml(src, cls) {
-  if (src) return '<div class="' + cls + '" style="overflow:hidden;display:flex;align-items:center;justify-content:center"><img src="' + escHtml(src) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()"></div>';
+  const url = safeUrl(src);
+  if (url) return '<div class="' + cls + '" style="overflow:hidden;display:flex;align-items:center;justify-content:center"><img src="' + escHtml(url) + '" loading="lazy" style="width:100%;height:100%;object-fit:cover" onerror="this.remove()"></div>';
   return '<div class="' + cls + '" style="display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px">👤</div>';
 }
 function bindCards() {
-  document.querySelectorAll('.aut-card').forEach(el => el.addEventListener('click', () => doFiche(el.getAttribute('data-id'))));
+  document.querySelectorAll('.aut-card').forEach(el => {
+    const open = () => doFiche(el.getAttribute('data-id'));
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+    });
+  });
 }
 function showListeCachee() {
   if (!doBase.lastHtml) return false;
@@ -304,7 +331,7 @@ async function doBase(off, fresh) {
     let html = '<p class="muted">' + d.total + ' auteur(s) — cliquez sur un auteur pour sa fiche</p>';
     html += d.page.map(a => {
       const bl = BSTAT[a.statut] || BSTAT['sans-info'];
-      return '<div class="aut-card" data-id="' + escHtml(a.id) + '">' + photoHtml(a.photo, 'aut-photo') +
+      return '<div class="aut-card" data-id="' + escHtml(a.id) + '" role="button" tabindex="0" aria-label="Ouvrir la fiche de ' + escHtml(a.nom) + '">' + photoHtml(a.photo, 'aut-photo') +
         '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">' + escHtml(a.nom) + '</b>' + (a.periode ? periodHtml(a.periode) : '') +
         (a.pays || []).map(countryHtml).join('') + '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
         '<div class="muted">' + (siecleLabel(a) ? escHtml(siecleLabel(a)) + ' · ' : '') + a.oeuvres + ' œuvre(s), ' + certCounts(a) + '</div>' +
@@ -333,7 +360,8 @@ async function doFiche(id) {
     h += '<div class="muted" style="margin-top:4px">' + (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') + (siecleLabel(d) ? ' · ' + escHtml(siecleLabel(d)) : '') + ' · ' + d.oeuvres + ' œuvre(s), ' + certCounts(d) + '</div>';
     if ((d.occupations || []).length) h += '<div class="muted" style="margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
     if (d.description) h += '<div class="muted" style="margin-top:6px">' + escHtml(d.description) + '</div>';
-    if (d.wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(d.wikiUrl) + '" target="_blank">Wikipédia ↗</a></div>';
+    const wikiUrl = safeUrl(d.wikiUrl);
+    if (wikiUrl) h += '<div style="margin-top:6px;font-size:13.5px"><a href="' + escHtml(wikiUrl) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a></div>';
     h += '</div></div>';
     if (d.bio) h += '<div style="margin-top:12px;font-size:14px"><b>Biographie</b><div class="muted" style="margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
     if ((d.oeuvresListe || []).length) {
@@ -360,7 +388,7 @@ async function invalidateAuthor() {
   if (!raison || !erreur || !analyse) { alert('Veuillez répondre aux trois questions : motif, erreur commise et correction.'); return; }
   if (!confirm('Invalider cet auteur et publier cette invalidation avec son analyse ?')) return;
   try {
-    const d = await (await fetch('/api/invalidate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ficheId, raison, erreur, analyse }) })).json();
+    const d = await (await localFetch('/api/invalidate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ficheId, raison, erreur, analyse }) })).json();
     if (d.error) { alert(d.error); return; }
     alert(d.published ? 'Invalidation enregistrée et publiée.' : 'Invalidation enregistrée localement. Ajoutez un jeton pour la publier.');
     doBase.lastSig = null;
@@ -451,16 +479,16 @@ function fallbackCopy(txt) {
   document.body.removeChild(ta);
 }
 $('go').addEventListener('click', () => {
-  fetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+  localFetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
     recherche: true, decouvrir: true, push: true, autoIntegrate: true
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
 });
-$('stop').addEventListener('click', () => { fetch('/stop', { method: 'POST' }); });
+$('stop').addEventListener('click', () => { localFetch('/stop', { method: 'POST' }); });
 $('toksave').addEventListener('click', async () => {
   const t = $('tokin').value.trim();
   if (!t) { alert('Collez d’abord votre jeton.'); return; }
   try {
-    const d = await (await fetch('/set-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) })).json();
+    const d = await (await localFetch('/set-token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) })).json();
     if (d.error) { alert(d.error); return; }
     $('tokin').value = '';
     $('toktest').click();
@@ -471,7 +499,7 @@ $('toktest').addEventListener('click', async () => {
   el.style.display = '';
   el.textContent = 'Test du jeton auprès de GitHub…';
   try {
-    const d = await (await fetch('/test-token', { method: 'POST' })).json();
+    const d = await (await localFetch('/test-token', { method: 'POST' })).json();
     el.textContent = d.msg || (d.ok ? '✅ Jeton valide.' : '❌ Jeton refusé.');
   } catch (e) { el.textContent = '⚠️ Test impossible : ' + e.message; }
 });
@@ -479,7 +507,7 @@ $('tokin').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('toksav
 $('tokmanage').addEventListener('click', (e) => { e.preventDefault(); tokManage = !tokManage; if (cur) render(cur); });
 $('tokforget').addEventListener('click', async () => {
   if (!confirm('Effacer le jeton enregistré sur cet ordinateur ?')) return;
-  try { await fetch('/forget-token', { method: 'POST' }); } catch (err) {}
+  try { await localFetch('/forget-token', { method: 'POST' }); } catch (err) {}
   tokManage = true;
   if (cur) render(cur);
 });
