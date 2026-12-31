@@ -238,7 +238,7 @@ function escHtml(s) {
 }
 function safeUrl(value) {
   const text = String(value || '').trim();
-  if (!/^https?:\/\//i.test(text)) return '';
+  if (!text) return '';
   try {
     const url = new URL(text);
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
