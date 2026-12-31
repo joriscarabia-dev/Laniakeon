@@ -1,3 +1,9 @@
+## V111 — 2026-12-31 12:24 UTC
+- Si `git pull --ff-only` est refusé à cause de modifications locales ou d’une indisponibilité réseau, l’interface conserve la version locale et poursuit le traitement au lieu de s’arrêter.
+- Les modifications locales ne sont jamais écrasées par cette reprise ; le journal indique clairement que la version locale est utilisée.
+- Le callback de mise à jour est protégé contre les doubles appels, évitant deux processus après une erreur Git.
+- Ajoute un test simulant un pull refusé suivi d’une erreur pour vérifier l’absence de blocage et de double démarrage.
+
 ## V110 — 2026-12-30 23:57 UTC
 - L’agent 2 enrichit les dates des œuvres via Wikidata, BnF, OpenLibrary et Google Books, avec un budget borné et un marqueur qui suit la liste des œuvres.
 - Les années BnF (`260`/`264`), OpenLibrary et Google Books sont propagées aux verdicts et à `workYears`, sans modifier les règles de certification.

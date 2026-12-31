@@ -420,12 +420,18 @@ function gitUpdate(cb) {
   broadcast({ type: 'state', state: publicState() });
   const g = spawn('git', ['-C', root, 'pull', '--ff-only'], { windowsHide: true });
   let out = '';
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    cb();
+  };
   g.stdout.on('data', d => { out += d.toString(); });
   g.stderr.on('data', d => { out += d.toString(); });
   g.on('error', () => {
     pushLog('⚠️ Git indisponible : mise à jour ignorée, lancement direct.');
     broadcast({ type: 'state', state: publicState() });
-    cb();
+    finish();
   });
   g.on('exit', (code) => {
     const lines = out.trim().split(/\r?\n/).filter(Boolean).slice(0, 8);
@@ -435,12 +441,11 @@ function gitUpdate(cb) {
       saveMaj();
       pushLog('✅ Dépôt à jour — lancement du traitement.');
       broadcast({ type: 'state', state: publicState() });
-      cb();
+      finish();
     } else {
-      pushLog('⛔ Mise à jour impossible (code ' + code + ') : conflit local ou réseau indisponible. Réglez le dépôt puis relancez.');
+      pushLog('⚠️ Mise à jour impossible (code ' + code + ') : la version locale est conservée, sans écraser vos modifications. Le traitement continue.');
       broadcast({ type: 'state', state: publicState() });
-      state.running = false;
-      cb(new Error('update-failed'));
+      finish();
     }
   });
 }

@@ -128,5 +128,43 @@ assert.ok(!interfaceSource.includes('lsof -ti'));
 const apkWorkflow = fs.readFileSync(__dirname + '/../../.github/workflows/build-apk.yml', 'utf8');
 assert.ok(!apkWorkflow.includes('ADMIN_GH_TOKEN'));
 assert.ok(!apk.includes('__ADMIN_CFG__'));
+assert.ok(!interfaceSource.includes('update-failed'));
 
-console.log('Tests du contrôleur et de l’interface : OK');
+async function testGitUpdateFailure() {
+  const gitUpdateSource = interfaceSource.match(/function gitUpdate\(cb\) \{[\s\S]*?\n\}/)[0];
+  const handlers = {};
+  const context = {
+    DIR: '/tmp/laniakeon-update-test',
+    path: require('path'),
+    fs: { existsSync: () => true },
+    state: { running: true },
+    APP_VERSION: '111',
+    publicState: () => ({}),
+    saveMaj: () => {},
+    pushLog: () => {},
+    broadcast: () => {},
+    spawn: () => {
+      const child = {
+        stdout: { on: () => {} },
+        stderr: { on: () => {} },
+        on: (event, callback) => { handlers[event] = callback; }
+      };
+      setImmediate(() => {
+        handlers.error(new Error('échec simulé'));
+        handlers.exit(1);
+      });
+      return child;
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(gitUpdateSource + '\nthis.callbackCount = 0; this.callbackError = null; gitUpdate(error => { this.callbackCount++; this.callbackError = error || null; });', context);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.strictEqual(context.callbackCount, 1, 'le traitement ne doit démarrer qu’une seule fois');
+  assert.strictEqual(context.callbackError, null, 'un pull refusé ne doit pas bloquer le traitement');
+  assert.strictEqual(context.state.running, true, 'le traitement local doit rester actif');
+}
+
+testGitUpdateFailure().then(() => console.log('Tests du contrôleur et de l’interface : OK')).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
