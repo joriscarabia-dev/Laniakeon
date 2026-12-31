@@ -1,3 +1,9 @@
+## V115 — 2026-12-31 14:55 UTC
+- Pendant **Rechercher** avec intégration automatique, les nouvelles découvertes ne sont plus certifiées à l’avance par la découverte : elles sont transmises brutes au second agent.
+- Le second agent effectue sa passe rapide puis sa certification complète bornée sur ces candidats, avec enrichissement des dates, intégration, compteurs et journalisation effectifs.
+- Le chercheur poursuit la découverte et conserve le traitement des fiches initiales ou de l’arrière-file ; les règles de preuve poetic/prose et les protections des données réelles sont inchangées.
+- Ajoute un test de bout en bout prouvant la certification et l’intégration par le second agent.
+
 ## V114 — 2026-12-31 14:19 UTC
 - Le double-clic sur `Lancer-Certificateur.bat` lance automatiquement la mise à jour et la récupération Git via `git-update.js`, sans commande à taper.
 - L’interface ne refait pas un second pull lorsque le lanceur a déjà terminé avec succès ; en cas d’échec, elle conserve son repli local.

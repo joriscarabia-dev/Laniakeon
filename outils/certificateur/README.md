@@ -55,18 +55,20 @@ leur enrichissement et leur second contrôle sans retraiter toute la base à cha
 recherche, il ne traite que les lots transmis, sans rebalayage des fiches hors lot. Le chercheur recherche
 automatiquement les dates de publication des œuvres après sa certification via Wikidata, BnF, OpenLibrary
 et Google Books, avec un budget partagé borné ; le marqueur évite au second agent de refaire ces recherches.
-Le mode complet `--agent` reste disponible en ligne de commande. Les nouveautés sont certifiées immédiatement par le chercheur :
-la preuve Wikidata directe est utilisée si elle est fiable, sinon une certification complète bornée consulte
-BnF, OpenLibrary et Google Books pour au maximum 8 œuvres indécises. Seules les fiches avec une preuve
-fiable sont transmises à l’intégration ; les cas sans preuve ne sont pas ajoutés comme candidats.
+Le mode complet `--agent` reste disponible en ligne de commande. Pendant **Rechercher** avec intégration
+automatique, les nouvelles découvertes sont transmises brutes au second agent, qui effectue sa passe rapide
+puis, si nécessaire, une certification complète bornée via BnF, OpenLibrary et Google Books (au maximum 8
+œuvres indécises). Le chercheur poursuit la découverte et traite les fiches initiales ou de l’arrière-file.
+Seules les fiches avec une preuve fiable sont intégrées ; les autres restent en file pour le second agent.
 
 Les anciennes entrées de la file sont reprises par lots bornés avec la certification complète. Les fiches
 certifiées conservent leurs certifications et leurs traces pour le second contrôle, sans double certification
 par le chercheur.
 
 L'écran principal ne propose que **Rechercher** et **Arrêter**. **Rechercher** explore en continu
-les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Chaque auteur découvert
-est certifié par le chercheur avant d'être transmis à l’intégration. Les auteurs certifiés sont intégrés et
+les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Les nouvelles découvertes
+sont certifiées par le second agent ; le chercheur gère la découverte et les cas initiaux ou d’arrière-file.
+Les auteurs certifiés sont intégrés et
 publiés automatiquement par lots pendant que la découverte continue, puis revérifiés par le second agent ; l’intégration est publiée
 avant les enrichissements longs, puis les certifications modifiées font l’objet d’une seconde
 publication. Il n'y a plus de bouton **Mettre à jour**. **Arrêter** interrompt la découverte,

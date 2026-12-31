@@ -2465,7 +2465,7 @@ async function decouvrirAuteurs(base, opts) {
                 const candidate = { fullName: row.label, wikidataId: row.qid, description: row.description || '', occupations: row.occupations || [], poetProfile: true };
                 const hasPoeticEvidence = rawWorks.some(work => work && work.verdict === 'poetic');
                 const decision = integrationDecision(candidate, rawWorks);
-                if (!decision.integrate && rawWorks.some(work => work && work.verdict === 'prose')) {
+                if (!decision.integrate && rawWorks.some(work => work && work.verdict === 'prose') && !opts.delegateCertificationToAgent) {
                   seenQ.add(row.qid); seenN.add(nameKey);
                   if (hasPoeticEvidence) skipped++; else unproven++;
                   return;
@@ -2495,6 +2495,14 @@ async function decouvrirAuteurs(base, opts) {
               if (opts.onCandidate) {
                 entry.researchEvidence = rawWorks.map(w => ({ title: w.title, verdict: w.verdict, src: 'Wikidata', lang: w.lang || null, year: w.year || null }));
                 entry.researchAuthorLabel = rawWorks.autLabel || null;
+              }
+              if (opts.delegateCertificationToAgent && opts.onCandidate) {
+                entry.state = 'attente';
+                const queued = await opts.onCandidate(entry);
+                seenQ.add(row.qid); seenN.add(nameKey);
+                existingQ.add(row.qid); existingN.add(normNameKey(entry.fullName));
+                if (queued !== false) { nouv++; added++; }
+                return;
               }
               const preliminary = applyCertification(entry, rawWorks, null, {});
               entry.works = preliminary.works;
@@ -2537,7 +2545,7 @@ async function decouvrirAuteurs(base, opts) {
               pendingN.delete(nameKey);
             }
           });
-          if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + (opts.onCandidate ? ' auteur(s) certifié(s) transmis(s) à l’intégration' : ' nouveau(x) auteur(s) avec preuve') + '\n');
+          if (nouv) process.stderr.write('  Découverte : ' + src.source(year) + ' — ' + nouv + (opts.delegateCertificationToAgent ? ' candidat(s) transmis(s) au second agent' : (opts.onCandidate ? ' auteur(s) certifié(s) transmis(s) à l’intégration' : ' nouveau(x) auteur(s) avec preuve')) + '\n');
         });
       }
       if (!piste.unique && !decAborted(opts) && !failed) {
@@ -2555,7 +2563,7 @@ async function decouvrirAuteurs(base, opts) {
   }
   decSavePointeur(pointeur, pointerFile);
   if (decAborted(opts)) process.stderr.write('Découverte : arrêt demandé — pointeur conservé pour la reprise.\n');
-  process.stderr.write('  Découverte : bilan ' + added + ' ajout(s) avec preuve, ' + skipped + ' déjà connu(s), ' + unproven + ' sans preuve poétique — pointeurs enregistrés\n');
+  process.stderr.write('  Découverte : bilan ' + added + (opts.delegateCertificationToAgent ? ' candidat(s) transmis(s) au second agent' : ' ajout(s) avec preuve') + ', ' + skipped + ' déjà connu(s), ' + unproven + ' sans preuve poétique — pointeurs enregistrés\n');
   return added;
 }
 
@@ -2919,6 +2927,18 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     stats.processed.push(...(certification.processed || []));
     stats.excludedAuthors.push(...(certification.excludedAuthors || []));
   };
+  const enrichCertifiedResearchDates = async authors => {
+    if (!options.enrichResearchDates) return;
+    for (const author of authors || []) {
+      if (certificationState(author) !== 'certifie') continue;
+      const result = await enrichResearchWorkDates(author, options);
+      if (result.changed) {
+        dirty = true;
+        stats.enriched += result.changed;
+        stats.changed += result.changed;
+      }
+    }
+  };
   const pruneExcluded = () => {
     if (options.agentPrune === false || !stats.excludedAuthors.length) return;
     const pruned = pruneAgentExclusions(base, stats.excludedAuthors);
@@ -2967,6 +2987,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
       }
       if (certification.changed || certification.excludedAuthors.length) dirty = true;
     }
+    await enrichCertifiedResearchDates(pendingEntries);
     stats.integrated = integrateCertified(base, options.attenteFile, false, journal, entries);
     pruneExcluded();
     dirty = dirty || stats.invalidated > 0 || stats.integrated > 0 || stats.excluded > 0 || stats.pruned > 0;
@@ -3018,6 +3039,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
       }
       if (certification && (certification.changed || certification.excludedAuthors.length)) dirty = true;
     }
+    await enrichCertifiedResearchDates(certificationAuthors);
     pruneExcluded();
     if (!options.includeBase) await enrichPriorityAuthors();
   } else {
@@ -3074,6 +3096,11 @@ async function runRecherche(opts) {
   const base = await loadRunBase(opts);
   const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
   const autoIntegrate = opts.autoIntegrate === true || opts.push === true || !!opts.out;
+  const researchOpts = Object.assign({}, opts, {
+    workTriedVersion: APP_VER,
+    delegateCertificationToAgent: autoIntegrate && opts.agentCertify !== false,
+    workDateBudget: opts.workDateBudget || { remaining: opts.workDateCap == null ? 50 : Math.max(0, parseInt(opts.workDateCap, 10) || 0) }
+  });
   const initialQueue = queueStats(queueFile);
   process.stderr.write('File locale : ' + queueFile + ' — ' + initialQueue.enAttente + ' entrée(s) en attente, ' + initialQueue.certifiesAttente + ' certifié(s) à intégrer.\n');
   const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : (opts.push || opts.download || autoIntegrate ? await ghDownloadRemovals(opts.repo) : null));
@@ -3129,7 +3156,7 @@ async function runRecherche(opts) {
     if (!batch.length) return;
     controllerRunning = true;
     try {
-      const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: false, agentEnrich: false, agentFallback: false, agentLimit: Math.min(opts.agentLimit || 20, 20) }), base, removals, {
+      const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: false, agentEnrich: false, agentFallback: opts.agentFallback !== false, agentLimit: Math.min(opts.agentLimit || 20, 20), enrichResearchDates: true, workDateBudget: researchOpts.workDateBudget }), base, removals, {
         entries: batch.map(item => item.entry),
         persist: () => persistBatch(batch)
       });
@@ -3165,10 +3192,6 @@ async function runRecherche(opts) {
     }
   };
   process.stderr.write('Recherche : initialisation de la file et de la découverte…\n');
-  const researchOpts = Object.assign({}, opts, {
-    workTriedVersion: APP_VER,
-    workDateBudget: opts.workDateBudget || { remaining: opts.workDateCap == null ? 50 : Math.max(0, parseInt(opts.workDateCap, 10) || 0) }
-  });
   if (removals) researchOpts.removals = removals;
   let result;
   let researchError = null;
@@ -3177,6 +3200,7 @@ async function runRecherche(opts) {
       initial: (base.authors || []).filter(author => (autoIntegrate ? agentNeedsCertification(author) : needsCertification(author)) && !initialProcessed.has(author)),
       discover: opts.decouvrir === false ? null : (baseToSearch, options) => runWithLogChannel('research', () => (opts.discoverAuthors || decouvrirAuteurs)(baseToSearch, options)),
       certify: (author, progress, meta) => runWithLogChannel('research', async () => {
+        if (researchOpts.delegateCertificationToAgent && meta && meta.discovered) return author;
         const localOpts = Object.assign({}, opts, {
           quickOnly: !(meta && meta.backlog),
           webCap: meta && meta.backlog ? Math.min(opts.webCap || 30, 8) : opts.webCap,
