@@ -77,7 +77,8 @@ Les journaux sont affichés côte à côte : **Chercheur** à gauche et **Certif
 à droite. Le bouton **Rafraîchir** de l’onglet Base force une lecture de la version publiée sur
 GitHub ; les compteurs et la liste sont aussi actualisés automatiquement toutes les 30 secondes.
 Si GitHub est indisponible, l’interface utilise la copie locale. Une base distante vide ne remplace
-jamais une copie locale contenant des auteurs.
+jamais une copie locale contenant des auteurs. Si `git pull --ff-only` est refusé à cause de modifications
+locales, le logiciel conserve la version locale et ses fichiers sans les écraser, puis poursuit le traitement.
 
 Le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
 d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale. Les œuvres sont
