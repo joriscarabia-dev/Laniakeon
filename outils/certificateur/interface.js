@@ -407,6 +407,13 @@ function broadcast(obj) {
 }
 
 function gitUpdate(cb) {
+  if (process.env.LANIAKEON_GIT_UPDATED === '1') {
+    state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
+    saveMaj();
+    pushLog('✅ Dépôt à jour — lancement du traitement.');
+    broadcast({ type: 'state', state: publicState() });
+    return cb();
+  }
   const root = path.join(DIR, '..', '..');
   let isRepo = false;
   try { isRepo = fs.existsSync(path.join(root, '.git')); } catch (e) {}

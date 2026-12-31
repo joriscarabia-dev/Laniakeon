@@ -27,7 +27,7 @@ export GH_TOKEN=ghp_votre_jeton     (Mac / Linux / PowerShell : $env:GH_TOKEN="�
 ### Avec la fenêtre du logiciel (recommandé)
 
 Après le clone, ouvrez le dossier `Laniakeon` et **double-cliquez sur
-`Lancer-Certificateur.bat`** : c'est tout. Le logiciel s'ouvre dans sa propre
+`Lancer-Certificateur.bat`** : c'est tout. Le double-clic lance aussi automatiquement la mise à jour et la récupération Git, sans commande à taper. Le logiciel s'ouvre dans sa propre
 fenêtre (mode application, avec son icône dans la barre des tâches), sans
 navigateur ni commandes à taper. Une petite fenêtre noire reste ouverte à
 l'arrière-plan : c'est le moteur, vous pouvez la réduire. Pour publier la base,

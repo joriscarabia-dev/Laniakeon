@@ -24,8 +24,17 @@ if errorlevel 1 (
 
 cd /d "%REPO%"
 echo.
+echo  Mise a jour automatique du Certificateur...
+node "%REPO%\outils\certificateur\git-update.js" "%REPO%"
+if errorlevel 1 (
+  echo.
+  echo  La mise a jour automatique a rencontre un probleme.
+  echo  Le logiciel va essayer de demarrer avec la version locale.
+) else (
+  set "LANIAKEON_GIT_UPDATED=1"
+)
+echo.
 echo  Lancement du Certificateur...
-echo  (la mise a jour Git est faite par le certificateur avant le traitement)
 echo  (la fenetre du logiciel va s'ouvrir ; cette console se ferme seule)
 powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList 'outils\certificateur\interface.js' -WorkingDirectory '%REPO%' -WindowStyle Hidden"
 exit
