@@ -82,12 +82,17 @@ function fmtDur(ms) {
   return h ? h + ' h ' + m + ' min' : (m ? m + ' min ' + (s % 60) + ' s' : s + ' s');
 }
 
-function cleanInvalidationText(value) {
+function maskSecrets(value) {
   return String(value == null ? '' : value)
-    .replace(/```/g, "'''")
     .replace(/gh[pousr]_[A-Za-z0-9]{20,}/g, '[jeton masqué]')
     .replace(/github_pat_[A-Za-z0-9_]{20,}/g, '[jeton masqué]')
     .replace(/sk-[A-Za-z0-9]{20,}/g, '[jeton masqué]')
+    .replace(/Bearer\s+[A-Za-z0-9_\-.]{20,}/gi, 'Bearer [jeton masqué]');
+}
+
+function cleanInvalidationText(value) {
+  return maskSecrets(value)
+    .replace(/```/g, "'''")
     .trim()
     .slice(0, MAX_INVALIDATION_TEXT);
 }
@@ -177,9 +182,9 @@ function header(rep) {
   if (st.requalif != null) kv.push('re-qualifiés ' + st.requalif);
   if (kv.length) L.push('- Bilan : ' + kv.join(' · '));
   L.push('');
-  const head = L.join('\n') + '\n';
+  const head = maskSecrets(L.join('\n') + '\n');
   const invalidations = formatInvalidations(rep.invalidations);
-  return head + (invalidations ? '\n' + invalidations + '\n' : '');
+  return maskSecrets(head + (invalidations ? '\n' + invalidations + '\n' : ''));
 }
 
 /*
@@ -190,14 +195,15 @@ async function sendReport(rep) {
   if (!rep.token) throw new Error('jeton absent — le journal n\'a pas pu être envoyé (collez un jeton pour activer l\'envoi).');
   const num = await findOrCreateIssue(rep.token);
   const head = header(rep);
-  const total = rep.logLines.length;
-  let text = head + '```' + (rep.logLines.join('\n') || '(journal vide)') + '```';
+  const logLines = (Array.isArray(rep.logLines) ? rep.logLines : []).map(maskSecrets);
+  const total = logLines.length;
+  let text = head + '```' + (logLines.join('\n') || '(journal vide)') + '```';
   let note = '';
   if (text.length > MAX_COMMENT) {
     const tail = [];
     let used = head.length;
     for (let i = total - 1; i >= 0; i--) {
-      const l = rep.logLines[i];
+      const l = logLines[i];
       if (used + l.length + 1 > MAX_COMMENT - 200) break;
       tail.unshift(l); used += l.length + 1;
     }
@@ -214,4 +220,4 @@ async function sendReport(rep) {
   return { ok: true, issue: num, comments: posted };
 }
 
-module.exports = { sendReport, header, chunk, ghReq, ISSUE_TITLE, REPO, formatInvalidations, publicInvalidation, updateReportStats };
+module.exports = { sendReport, header, chunk, ghReq, ISSUE_TITLE, REPO, formatInvalidations, publicInvalidation, updateReportStats, maskSecrets };

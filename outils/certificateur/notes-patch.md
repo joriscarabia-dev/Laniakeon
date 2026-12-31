@@ -1,3 +1,10 @@
+## V117 — 2026-12-31 17:46 UTC
+- Corrige la vérification du code PIN de la PWA : le digest est réellement calculé et un mauvais code est refusé, sans changer le chiffrement des jetons existants.
+- Protège le serveur local contre les origines et hosts non autorisés, refuse les URL malformées et supprime l’arrêt arbitraire de processus ; le jeton local est forcé en permissions `0600`.
+- Masque les jetons dans les journaux affichés, les options et les rapports envoyés.
+- Échappe les guillemets HTML, filtre les URL des images et liens aux schemes HTTP(S), ajoute la navigation clavier des cartes et des libellés ARIA.
+- La PWA passe en **v93** ; aucune donnée réelle n’est modifiée par ce correctif.
+
 ## V116 — 2026-12-31 17:24 UTC
 - Les auteurs et les œuvres ajoutés manuellement après déblocage du mode administrateur sont certifiés d’office avec une preuve `admin` explicite, conservée lors des passages de certification.
 - Les ajouts par notice suivent la même règle ; les invités et les comptes utilisateurs conservent leur comportement actuel.

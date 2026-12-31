@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { header, formatInvalidations, publicInvalidation, updateReportStats } = require('./journal');
+const { header, formatInvalidations, publicInvalidation, updateReportStats, maskSecrets } = require('./journal');
 
 const cheng = {
   nom: 'François Cheng',
@@ -41,6 +41,10 @@ const secret = 'ghp_' + 'A'.repeat(24);
 const redacted = publicInvalidation(Object.assign({}, cheng, { analyse: 'Jeton ' + secret }));
 assert.ok(!JSON.stringify(redacted).includes(secret));
 assert.ok(JSON.stringify(redacted).includes('[jeton masqué]'));
+assert.strictEqual(maskSecrets('Authorization: Bearer ' + secret), 'Authorization: Bearer [jeton masqué]');
+const secretHeader = header({ version: 117, code: 0, stats: {}, opts: 'publication ' + secret });
+assert.ok(!secretHeader.includes(secret));
+assert.ok(secretHeader.includes('[jeton masqué]'));
 
 const bounded = formatInvalidations(Array.from({ length: 20 }, (_, index) => Object.assign({}, cheng, {
   auteur: 'Auteur ' + index,
