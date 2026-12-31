@@ -1,3 +1,9 @@
+## V120 — 2026-12-31 23:06 UTC
+- Répare `safeUrl` dans le template `interface-page.js` en supprimant la regex fragile : l’URL est analysée avec `new URL`, puis seuls les protocoles HTTP(S) sont acceptés, dans le template comme dans les tests.
+- Cette erreur de syntaxe empêchait l’installation de tous les listeners du certificateur desktop ; les onglets et boutons sont de nouveau fonctionnels.
+- `test-robustesse.js` compile maintenant le script-inline avec `vm.Script` pour empêcher toute régression de ce type.
+- La PWA reste en **v94** ; aucune donnée réelle n’est modifiée.
+
 ## V119 — 2026-12-31 21:09 UTC
 - Corrige la boucle du chercheur en mode continu : après l’année 2000, la passe annuelle se termine au lieu de repartir automatiquement de 1830 et de rejouer les mêmes requêtes Wikidata.
 - Une nouvelle recherche manuelle peut toujours recommencer une passe ; l’arrêt et la reprise conservent le pointeur existant.

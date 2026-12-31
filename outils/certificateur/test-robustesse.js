@@ -4,10 +4,16 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 const { decouvrirAuteurs } = require('./certificateur');
+const page = require('./interface-page');
 const { certificationState, integrateCertified, saveQueue, finalizeIntegration, queueStats } = require('./pipeline');
 
 async function main() {
+  const desktopScript = page.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(desktopScript && desktopScript[1], 'le script-inline du certificateur doit exister');
+  new vm.Script(desktopScript[1], { filename: 'interface-page-inline.js' });
+
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-robustesse-'));
   try {
     const years = [];

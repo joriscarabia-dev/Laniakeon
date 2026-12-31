@@ -442,6 +442,8 @@ En mode continu, le chercheur parcourt les années de 1830 à 2000 une seule foi
 
 Les candidates issues de la découverte (`addedBy: certificateur`) ne sont plus intégrées sur une preuve d’auteur VIAF, BnF ou LoC seule : elles attendent une œuvre poétique certifiée par une source fiable ou une validation admin explicite. Cette garde ne change pas les règles VIAF hors découverte ni les ajouts manuels protégés.
 
+Le test de robustesse compile aussi le script-inline du certificateur avec `vm.Script`, afin de détecter toute erreur de syntaxe susceptible d’empêcher l’installation des boutons.
+
 ## Second contrôle et invalidations
 
 Le contrôleur relit les certifications avant publication. Les tampons `wd`, `ol` et `gb`
