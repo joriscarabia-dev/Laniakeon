@@ -18,6 +18,7 @@ const { analyzeInvalidation, authorName, hasReliableWorkCert } = require('./cont
 const { queueStats, DEFAULT_QUEUE_FILE, mergeRemovalsData } = require('./pipeline');
 const { getWorkYear, getWorkPeriod, findWorkCert, countCertifiedByPeriod, authorPeriod, authorHasPeriod, authorCentury: authorCenturyFromWorks, authorCenturies, authorHasCentury } = require('./periods');
 const { createLogStreamDecoder } = require('./log-channel');
+const { updateRepository } = require('./git-update');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -418,35 +419,29 @@ function gitUpdate(cb) {
   }
   pushLog('🔄 Mise à jour du dépôt (git pull --ff-only)…');
   broadcast({ type: 'state', state: publicState() });
-  const g = spawn('git', ['-C', root, 'pull', '--ff-only'], { windowsHide: true });
-  let out = '';
   let finished = false;
   const finish = () => {
     if (finished) return;
     finished = true;
     cb();
   };
-  g.stdout.on('data', d => { out += d.toString(); });
-  g.stderr.on('data', d => { out += d.toString(); });
-  g.on('error', () => {
-    pushLog('⚠️ Git indisponible : mise à jour ignorée, lancement direct.');
+  updateRepository(root).then(result => {
+    const lines = String(result.output || '').split(/\r?\n/).filter(Boolean).slice(0, 12);
+    for (const line of lines) pushLog('   ' + line);
+    if (result.warning) {
+      pushLog('⚠️ Dépôt mis à jour, mais certaines modifications locales sont conservées dans ' + result.warning.stashRef + ' : ' + result.warning.files.join(', ') + '.');
+    }
+    state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
+    saveMaj();
+    pushLog(result.warning ? '✅ Dépôt à jour — modifications locales conservées, lancement du traitement.' : '✅ Dépôt à jour — lancement du traitement.');
     broadcast({ type: 'state', state: publicState() });
     finish();
-  });
-  g.on('exit', (code) => {
-    const lines = out.trim().split(/\r?\n/).filter(Boolean).slice(0, 8);
-    for (const l of lines) pushLog('   ' + l);
-    if (code === 0) {
-      state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
-      saveMaj();
-      pushLog('✅ Dépôt à jour — lancement du traitement.');
-      broadcast({ type: 'state', state: publicState() });
-      finish();
-    } else {
-      pushLog('⚠️ Mise à jour impossible (code ' + code + ') : la version locale est conservée, sans écraser vos modifications. Le traitement continue.');
-      broadcast({ type: 'state', state: publicState() });
-      finish();
-    }
+  }).catch(error => {
+    const lines = String(error.output || error.message || '').split(/\r?\n/).filter(Boolean).slice(0, 12);
+    for (const line of lines) pushLog('   ' + line);
+    pushLog('⚠️ Mise à jour impossible : la version locale et vos modifications sont conservées, sans les écraser. Le traitement continue.');
+    broadcast({ type: 'state', state: publicState() });
+    finish();
   });
 }
 
@@ -483,32 +478,28 @@ function selfUpdateAndRestart() {
   const basePath = activeLocalBasePath();
   const backup = path.join(os.homedir(), '.laniakeon', 'base.json.sauvegarde-maj');
   try { fs.mkdirSync(path.dirname(backup), { recursive: true }); fs.copyFileSync(basePath, backup); } catch (e) { /* pas encore de base */ }
-  const step = (args, cb) => {
-    const g = spawn('git', args, { windowsHide: true });
-    g.on('error', () => cb(new Error('git indisponible')));
-    g.on('exit', (code) => cb(code === 0 ? null : new Error('git ' + args.join(' ') + ' \u2192 code ' + code)));
-  };
-  step(['-C', GIT_ROOT, 'fetch', 'origin'], (e1) => {
-    if (e1) { pushLog('\u26a0\ufe0f Mise \u00e0 jour annul\u00e9e : ' + e1.message); updating = false; scheduleUpdateCheck(300000); return; }
-    step(['-C', GIT_ROOT, 'pull', '--ff-only'], (e2) => {
-      if (e2) { pushLog('\u26a0\ufe0f Mise \u00e0 jour annul\u00e9e : ' + e2.message); updating = false; scheduleUpdateCheck(300000); return; }
-      try {
-        const localBase = JSON.parse(fs.readFileSync(backup, 'utf8'));
-        const newBase = JSON.parse(fs.readFileSync(basePath, 'utf8'));
-        if ((localBase.baseVersion || 0) > (newBase.baseVersion || 0)) {
-          fs.copyFileSync(backup, basePath);
-          pushLog('   Progr\u00e8s locaux conserv\u00e9s (base v' + localBase.baseVersion + ', plus r\u00e9cente que la v' + newBase.baseVersion + ' publi\u00e9e) \u2014 ils seront publi\u00e9s au prochain passage.');
-        } else {
-          try { fs.unlinkSync(backup); } catch (e) {}
-        }
-      } catch (e) { /* base absente ou illisible : rien \u00e0 restaurer */ }
-      state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
-      saveMaj();
-      pushLog('\u2705 Mise \u00e0 jour install\u00e9e (V' + localCertVersion() + ') \u2014 le certificateur s\'arr\u00eate. Relancez Lancer-Certificateur.bat pour repartir sur la nouvelle version.');
-      broadcast({ type: 'state', state: publicState() });
-      try { server.close(() => {}); } catch (e) {}
-      setTimeout(() => process.exit(0), 800);
-    });
+  updateRepository(GIT_ROOT).then(result => {
+    if (result.warning) pushLog('⚠️ Modifications locales conservées dans ' + result.warning.stashRef + ' : ' + result.warning.files.join(', '));
+    try {
+      const localBase = JSON.parse(fs.readFileSync(backup, 'utf8'));
+      const newBase = JSON.parse(fs.readFileSync(basePath, 'utf8'));
+      if ((localBase.baseVersion || 0) > (newBase.baseVersion || 0)) {
+        fs.copyFileSync(backup, basePath);
+        pushLog('   Progrès locaux conservés (base v' + localBase.baseVersion + ', plus récente que la v' + newBase.baseVersion + ' publiée) — ils seront publiés au prochain passage.');
+      } else {
+        try { fs.unlinkSync(backup); } catch (e) {}
+      }
+    } catch (e) { /* base absente ou illisible : rien à restaurer */ }
+    state.majInfo = { at: new Date().toISOString(), version: APP_VERSION };
+    saveMaj();
+    pushLog('✅ Mise à jour installée (V' + localCertVersion() + ') — le certificateur s\'arrête. Relancez Lancer-Certificateur.bat pour repartir sur la nouvelle version.');
+    broadcast({ type: 'state', state: publicState() });
+    try { server.close(() => {}); } catch (e) {}
+    setTimeout(() => process.exit(0), 800);
+  }).catch(error => {
+    pushLog('⚠️ Mise à jour annulée : ' + (error.output || error.message));
+    updating = false;
+    scheduleUpdateCheck(300000);
   });
 }
 function scheduleUpdateCheck(delay) {

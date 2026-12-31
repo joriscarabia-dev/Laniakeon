@@ -51,10 +51,11 @@ Le **second agent démarre automatiquement avec le logiciel**, en boucle de pass
    sans preuve, l’œuvre reste conservée à vérifier.
 
 Le second agent automatique charge la file `attente.json`, intègre les auteurs certifiés et poursuit
-leur enrichissement et leur second contrôle sans retraiter toute la base à chaque lancement. Il recherche
-également les dates de publication des œuvres via Wikidata, BnF, OpenLibrary et Google Books, avec un
-budget borné et sans relancer les titres déjà traités. Le mode
-complet `--agent` reste disponible en ligne de commande. Les nouveautés sont certifiées immédiatement par le chercheur :
+leur enrichissement et leur second contrôle sans retraiter toute la base à chaque lancement. Pendant la
+recherche, il ne traite que les lots transmis, sans rebalayage des fiches hors lot. Le chercheur recherche
+automatiquement les dates de publication des œuvres après sa certification via Wikidata, BnF, OpenLibrary
+et Google Books, avec un budget partagé borné ; le marqueur évite au second agent de refaire ces recherches.
+Le mode complet `--agent` reste disponible en ligne de commande. Les nouveautés sont certifiées immédiatement par le chercheur :
 la preuve Wikidata directe est utilisée si elle est fiable, sinon une certification complète bornée consulte
 BnF, OpenLibrary et Google Books pour au maximum 8 œuvres indécises. Seules les fiches avec une preuve
 fiable sont transmises à l’intégration ; les cas sans preuve ne sont pas ajoutés comme candidats.
@@ -77,8 +78,11 @@ Les journaux sont affichés côte à côte : **Chercheur** à gauche et **Certif
 à droite. Le bouton **Rafraîchir** de l’onglet Base force une lecture de la version publiée sur
 GitHub ; les compteurs et la liste sont aussi actualisés automatiquement toutes les 30 secondes.
 Si GitHub est indisponible, l’interface utilise la copie locale. Une base distante vide ne remplace
-jamais une copie locale contenant des auteurs. Si `git pull --ff-only` est refusé à cause de modifications
-locales, le logiciel conserve la version locale et ses fichiers sans les écraser, puis poursuit le traitement.
+jamais une copie locale contenant des auteurs. Avant `git pull --ff-only`, le logiciel met les modifications
+locales de côté puis les réapplique automatiquement. Si `removals.json` a aussi été modifié sur GitHub, les
+entrées des deux versions sont fusionnées au lieu de bloquer la mise à jour. En cas de conflit sur un autre
+fichier, la version distante est restaurée et les modifications locales restent conservées dans le stash
+indiqué dans le journal, sans être effacées.
 
 Le jeton et l'état sont regroupés dans **Paramètres**. Les compteurs indiquent le nombre
 d'auteurs et d'œuvres poétiques certifiées, ainsi que l'état de la file locale. Les œuvres sont
@@ -166,8 +170,8 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--agent-limit N` | nombre maximal d’auteurs certifiés par passe du second agent (défaut 200) |
 | `--research-queue-limit N` | nombre maximal d’anciennes entrées de file reprises par passage de recherche avec certification complète (défaut 20 ; les nouveautés sont prioritaires) |
 | `--enrich-limit N` | nombre maximal de fiches enrichies par passe (défaut 300) |
-| `--work-date-cap N` | nombre maximal de recherches OpenLibrary/Google Books de dates par passe (défaut 50) |
-| `--sans-dates-oeuvres` | désactive l’enrichissement des dates d’œuvres de l’agent 2 |
+| `--work-date-cap N` | nombre maximal de recherches OpenLibrary/Google Books de dates par passe de recherche ou de second agent (défaut 50, budget partagé pendant la recherche) |
+| `--sans-dates-oeuvres` | désactive l’enrichissement des dates d’œuvres du chercheur et de l’agent 2 |
 | `--agent-full` | avec `--agent`, autorise les recherches web complètes au lieu de la passe rapide bornée |
 | `--agent-queue-only` | avec `--agent`, limite le second agent à la file et aux fiches associées, sans retraiter toute la base |
 | `--agent-continuous` | avec `--agent`, répète les passes jusqu’à l’arrêt ; l’interface l’active au lancement |

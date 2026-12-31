@@ -1,3 +1,10 @@
+## V112 — 2026-12-31 13:08 UTC
+- La mise à jour met les modifications locales de côté avant `git pull --ff-only`, puis les réapplique automatiquement.
+- Si `removals.json` est modifié localement et sur GitHub, les entrées des deux versions sont fusionnées au lieu de bloquer le pull ; les autres conflits sont restaurés sans effacer le stash de sauvegarde.
+- Le chercheur enrichit automatiquement les dates des œuvres après certification, avec un budget de requêtes partagé pour toute la découverte.
+- Pendant la recherche, le second agent ne traite plus que les lots transmis et leurs fiches associées, sans rebalayage de toute la base.
+- Ajoute des tests Git temporaires, de dates après certification et de limitation des lots du second agent.
+
 ## V111 — 2026-12-31 12:24 UTC
 - Si `git pull --ff-only` est refusé à cause de modifications locales ou d’une indisponibilité réseau, l’interface conserve la version locale et poursuit le traitement au lieu de s’arrêter.
 - Les modifications locales ne sont jamais écrasées par cette reprise ; le journal indique clairement que la version locale est utilisée.
