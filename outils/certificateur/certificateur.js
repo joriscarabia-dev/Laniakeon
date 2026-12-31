@@ -19,6 +19,7 @@ const { runParallelResearch, integrateCertified, markIntegratedEntries, finalize
 const { getWorkPeriod, getWorkYear, syncWorkYears, countCertifiedByPeriod } = require('./periods');
 const { extractDeweyCodes, isFrenchLiteratureDewey, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence } = require('./authorites');
 const { runWithLogChannel, installLogProtocol } = require('./log-channel');
+const { fetchWikidataRevues, filterRevues } = require('./revues');
 installLogProtocol();
 
 /* ================= Règles de classification (portées de l'APK, identiques) ================= */
@@ -2374,6 +2375,18 @@ function isTwentiethCentury(row) {
   return !death || death >= 1901;
 }
 
+async function decouvrirRevues(opts) {
+  const options = opts || {};
+  const rows = options.revueRows || await fetchWikidataRevues({
+    timeout: options.revueTimeout || 30000,
+    apiJSON: options.revueApiJSON
+  });
+  const revues = filterRevues(rows, { q: options.revueQuery || '', limit: options.revueLimit || 1000 });
+  process.stderr.write('Chercheur : ' + revues.length + ' revue(s) poétique(s) du XXe siècle trouvée(s), sans les confondre avec les auteurs ou les œuvres.\n');
+  if (typeof options.onRevues === 'function') await options.onRevues(revues);
+  return revues;
+}
+
 async function decouvrirAuteurs(base, opts) {
   const yearMode = opts.recherche === true;
   const continuous = yearMode && opts.decouvrirAnnees == null;
@@ -3103,6 +3116,15 @@ async function runRecherche(opts) {
     delegateCertificationToAgent: autoIntegrate && opts.agentCertify !== false,
     workDateBudget: opts.workDateBudget || { remaining: opts.workDateCap == null ? 50 : Math.max(0, parseInt(opts.workDateCap, 10) || 0) }
   });
+  let revueCount = 0;
+  if (opts.revues) {
+    try {
+      const revues = await decouvrirRevues(researchOpts);
+      revueCount = revues.length;
+    } catch (error) {
+      process.stderr.write('Chercheur : recherche des revues indisponible (' + error.message + ') — la recherche des auteurs continue.\n');
+    }
+  }
   const initialQueue = queueStats(queueFile);
   process.stderr.write('File locale : ' + queueFile + ' — ' + initialQueue.enAttente + ' entrée(s) en attente, ' + initialQueue.certifiesAttente + ' certifié(s) à intégrer.\n');
   const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : (opts.push || opts.download || autoIntegrate ? await ghDownloadRemovals(opts.repo) : null));
@@ -3240,7 +3262,7 @@ async function runRecherche(opts) {
   if (!autoIntegrate) certifiedTotal = result.certified.length;
   const finalPending = queueStats(queueFile).enAttente;
   console.log('Recherche terminée : ' + certifiedTotal + ' auteur(s) certifié(s) détecté(s), ' + finalPending + ' en attente — file : ' + queueFile);
-  return { certified: certifiedTotal, pending: finalPending, agent: agentTotals };
+  return { certified: certifiedTotal, pending: finalPending, agent: agentTotals, revues: revueCount };
 }
 
 async function runIntegration(opts) {
@@ -3310,6 +3332,8 @@ function parseArgs(argv) {
     else if (a === '--agent-interval') o.agentInterval = parseInt(argv[++i], 10) || 60000;
     else if (a === '--integrer-attente') o.integrerAttente = true;
     else if (a === '--decouvrir') o.decouvrir = true;
+    else if (a === '--revues') o.revues = true;
+    else if (a === '--sans-revues') o.revues = false;
     else if (a === '--enrichir') o.enrichir = true;
     else if (a === '--sans-dates-oeuvres') o.enrichWorkDates = false;
     else if (a === '--work-date-cap') o.workDateCap = Math.max(0, parseInt(argv[++i], 10) || 0);
@@ -3649,4 +3673,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, enrichResearchWorkDates, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, enrichResearchWorkDates, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decouvrirRevues, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };

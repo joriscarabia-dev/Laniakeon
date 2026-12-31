@@ -62,6 +62,7 @@ données restent sur votre appareil (stockage local du navigateur).
   s'étaient arrêtées** au lancement suivant. Les résultats arrivent dans une file de
   **suggestions à valider** (valider, modifier le nom, ignorer, filtrer). Rien n'entre dans
   votre base sans votre validation.
+- **Revues poétiques** (onglet « Revues ») : consultation des revues et magazines poétiques dont la période chevauche le XXe siècle, avec recherche par titre, description ou QID. Le catalogue local `data/revues.json` est un secours partiel sourcé par Wikipédia et Wikidata ; le bouton « Actualiser Wikidata » effectue une requête bornée et le catalogue local reste disponible hors ligne. Ces revues ne sont pas ajoutées à la bibliothèque des auteurs.
 - **Reprise après interruption** : si le système suspend l'app (écran éteint, autre
   application), la position de la recherche est mémorisée en permanence (année Wikidata en
   cours, notice BnF en cours, pages de catégorie déjà traitées). Rien ne redémarre tout seul :

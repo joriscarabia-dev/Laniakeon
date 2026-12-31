@@ -433,6 +433,20 @@
     <div id="suggestion-list"></div>
   </section>
 
+  <section class="view" id="view-revues">
+    <h2 class="sub">Revues de poésie du XX<sup>e</sup> siècle</h2>
+    <div class="card">
+      <p class="hint" style="font-size:13px;color:var(--ink-dim);font-style:italic;margin:0 0 10px">Revues et magazines poétiques, distincts des poètes et des œuvres. Le catalogue local est un secours partiel ; la recherche Wikidata est bornée et ne promet pas l’exhaustivité des notices non datées.</p>
+      <input type="text" id="in-revue-search" placeholder="Titre, description ou QID…" autocomplete="off">
+      <div class="btn-col" style="margin-top:10px">
+        <button class="btn secondary" id="btn-revue-search">Rechercher dans le catalogue</button>
+        <button class="btn" id="btn-revue-wikidata">🔄 Actualiser Wikidata</button>
+      </div>
+      <p class="hint" id="revue-status" style="font-size:12px;color:var(--ink-dim);margin:10px 0 0">Catalogue local : chargement…</p>
+      <div id="revue-list" style="margin-top:10px"></div>
+    </div>
+  </section>
+
   <section class="view" id="view-credit">
     <div class="card" style="text-align:center;padding:24px 16px">
       <button class="btn secondary small" id="btn-credit-back" style="margin-bottom:14px">← Retour</button>
@@ -531,6 +545,7 @@
 <nav class="tabs">
   <button class="active" data-tab="library"><span class="ic">✒︎</span>Bibliothèque</button>
   <button data-tab="discover" id="tab-discover"><span class="ic">✦</span>Découvrir<span class="badge hidden" id="tab-badge">0</span></button>
+  <button data-tab="revues" id="tab-revues"><span class="ic">📰</span>Revues</button>
 </nav>
 
 <script>
@@ -539,8 +554,8 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v93';
-const BUILD_DATE = '29/12/2026';
+const APP_VERSION = 'v94';
+const BUILD_DATE = '31/12/2026';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
@@ -769,6 +784,7 @@ function switchTab(name) {
   document.querySelectorAll('section.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
   main.scrollTo({ top: 0 });
   if (name === 'discover') loadRemovalsGuard(false);
+  if (name === 'revues') loadRevues(false);
   if (name === 'settings') renderSettingsStats();
 }
 $('btn-credit-back').addEventListener('click', () => switchTab('library'));
@@ -5023,6 +5039,133 @@ function safeUrl(value) {
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
   } catch (e) { return ''; }
 }
+
+const REVUE_SPARQL = `SELECT DISTINCT ?item ?label ?inception ?end ?desc ?wiki WHERE {
+  ?item wdt:P31/wdt:P279* wd:Q1368848 ; wdt:P571 ?inception .
+  OPTIONAL { ?item wdt:P576 ?end . }
+  OPTIONAL { ?item schema:description ?descFr . FILTER(LANG(?descFr) = "fr") }
+  OPTIONAL { ?item schema:description ?descEn . FILTER(LANG(?descEn) = "en") }
+  OPTIONAL { ?item rdfs:label ?labelFr . FILTER(LANG(?labelFr) = "fr") }
+  OPTIONAL { ?item rdfs:label ?labelEn . FILTER(LANG(?labelEn) = "en") }
+  BIND(COALESCE(?labelFr, ?labelEn, ?item) AS ?label)
+  BIND(COALESCE(?descFr, ?descEn, "") AS ?desc)
+  OPTIONAL { ?article schema:about ?item ; schema:isPartOf <https://fr.wikipedia.org/> . BIND(STR(?article) AS ?wiki) }
+  FILTER(YEAR(?inception) <= 2000 && (!BOUND(?end) || YEAR(?end) >= 1901))
+  FILTER(
+    CONTAINS(LCASE(STR(?label)), "poé") || CONTAINS(LCASE(STR(?label)), "poetry") ||
+    CONTAINS(LCASE(STR(?label)), "poème") || CONTAINS(LCASE(STR(?label)), "poeme") ||
+    CONTAINS(LCASE(STR(?desc)), "poé") || CONTAINS(LCASE(STR(?desc)), "poetry") ||
+    CONTAINS(LCASE(STR(?desc)), "poème") || CONTAINS(LCASE(STR(?desc)), "poeme") ||
+    CONTAINS(LCASE(STR(?wiki)), "poesi") || CONTAINS(LCASE(STR(?wiki)), "poeme")
+  )
+} LIMIT 1000`;
+let revueCatalogLoaded = false;
+let revueCatalogRows = [];
+let revueCatalogLocalRows = [];
+let revueCatalogSource = 'catalogue local de secours';
+function revueYear(value) {
+  const text = String(value && value.value !== undefined ? value.value : value || '').trim();
+  const match = text.match(/^(?:\+)?(\d{1,4})(?:-|$)/);
+  return match ? parseInt(match[1], 10) : null;
+}
+function revueNorm(value) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function normalizeRevueBrowser(row) {
+  const source = row || {};
+  const val = value => value && typeof value === 'object' && value.value !== undefined ? value.value : value;
+  const qid = String(val(source.item || source.qid || '') || '').split('/').pop();
+  const title = String(val(source.label || source.itemLabel || source.titre || source.nom || source.title || '') || '').trim();
+  if (!qid || !title || /^[Qq]\d+$/.test(title) || /^https?:\/\//i.test(title)) return null;
+  const wiki = String(val(source.wiki || source.wikiUrl || '') || '').trim();
+  return {
+    qid,
+    titre: title,
+    inception: revueYear(source.inception || source.annee || source.year),
+    fin: revueYear(source.fin || source.end || source.death),
+    description: String(val(source.desc || source.description || '') || '').trim(),
+    url: String(val(source.url || '') || 'https://www.wikidata.org/wiki/' + qid),
+    wikiUrl: /^https?:\/\//i.test(wiki) ? wiki : null
+  };
+}
+function filterRevueBrowser(rows, query) {
+  const q = revueNorm(query || ($('in-revue-search') ? $('in-revue-search').value : ''));
+  const seen = new Set();
+  const out = [];
+  for (const raw of Array.isArray(rows) ? rows : []) {
+    const revue = normalizeRevueBrowser(raw);
+    if (!revue || !revue.inception || revue.inception > 2000 || (revue.fin && revue.fin < 1901)) continue;
+    if (seen.has(revue.qid.toUpperCase())) continue;
+    const searchable = revueNorm([revue.titre, revue.description, revue.qid].join(' '))
+      .replace(/\bpoetique\b/g, 'poesie').replace(/\bpoetry\b/g, 'poesie').replace(/\bpoeme\b/g, 'poesie');
+    if (q && !searchable.includes(q)) continue;
+    seen.add(revue.qid.toUpperCase());
+    out.push(revue);
+  }
+  out.sort((a, b) => a.titre.localeCompare(b.titre, 'fr'));
+  return out.slice(0, 1000);
+}
+function renderRevueBrowser(rows, statusText) {
+  const status = $('revue-status');
+  if (status) status.textContent = statusText;
+  const list = $('revue-list');
+  if (!list) return;
+  list.innerHTML = rows.map(r => {
+    const url = safeUrl(r.url);
+    const wiki = safeUrl(r.wikiUrl);
+    const dates = r.inception ? String(r.inception) + (r.fin ? ' – ' + String(r.fin) : ' –') : 'date non documentée';
+    return '<div class="card" style="margin:0 0 8px;padding:12px"><b>' + esc(r.titre) + '</b> <span class="badge">' + esc(dates) + '</span>' +
+      '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">' + esc(r.description || '') + ' · ' + esc(r.qid) + '</div>' +
+      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
+      (wiki ? ' · <a href="' + esc(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') + '</div>';
+  }).join('') || '<p class="hint">Aucune revue ne correspond à cette recherche.</p>';
+}
+async function loadRevues(fresh) {
+  const status = $('revue-status');
+  if (fresh && !revueCatalogLoaded) await loadRevues(false);
+  if (status) status.textContent = fresh ? 'Interrogation de Wikidata…' : 'Lecture du catalogue local…';
+  let rows = revueCatalogRows;
+  let source = revueCatalogSource;
+  let warning = '';
+  if (fresh) {
+    try {
+      const response = await fetch('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(REVUE_SPARQL), { headers: { Accept: 'application/sparql-results+json, application/json' } });
+      if (!response.ok) throw new Error('Wikidata HTTP ' + response.status);
+      const data = await response.json();
+      rows = revueCatalogLocalRows.concat((data.results && data.results.bindings) || []);
+      source = 'Wikidata';
+      revueCatalogSource = source;
+      revueCatalogLoaded = true;
+    } catch (error) {
+      warning = 'Wikidata indisponible (' + error.message + ') : catalogue de secours affiché.';
+      fresh = false;
+      revueCatalogLoaded = false;
+      rows = [];
+      source = 'catalogue local de secours';
+    }
+  }
+  if (!fresh && (!revueCatalogLoaded || !rows.length)) {
+    try {
+      const response = await fetch('./data/revues.json', { cache: 'no-store' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      rows = Array.isArray(data) ? data : (data.revues || []);
+      revueCatalogLocalRows = rows;
+      source = 'catalogue local de secours';
+      revueCatalogSource = source;
+      revueCatalogLoaded = true;
+    } catch (error) {
+      renderRevueBrowser([], 'Catalogue local injoignable : ' + error.message);
+      return;
+    }
+  }
+  revueCatalogRows = rows;
+  const filtered = filterRevueBrowser(rows, '');
+  renderRevueBrowser(filtered, filtered.length + ' revue(s) — ' + source + (warning ? ' — ' + warning : '') + (source === 'Wikidata' ? ' — catalogue local et résultats Wikidata fusionnés, résultats bornés, notices non datées exclues.' : ' — catalogue partiel, actualisation Wikidata disponible.'));
+}
+if ($('btn-revue-search')) $('btn-revue-search').addEventListener('click', () => loadRevues(false));
+if ($('btn-revue-wikidata')) $('btn-revue-wikidata').addEventListener('click', () => loadRevues(true));
+if ($('in-revue-search')) $('in-revue-search').addEventListener('keydown', event => { if (event.key === 'Enter') loadRevues(false); });
 
 /* ================= Service worker & démarrage ================= */
 

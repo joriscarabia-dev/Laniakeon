@@ -20,6 +20,7 @@ const { getWorkYear, getWorkPeriod, findWorkCert, countCertifiedByPeriod, author
 const { createLogStreamDecoder } = require('./log-channel');
 const { updateRepository } = require('./git-update');
 const { requestIsTrusted, requestIsMutating } = require('./securite');
+const { filterRevues, fetchWikidataRevues } = require('./revues');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -72,6 +73,7 @@ const NAT_MAP = {
 const LOCAL_BASE = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'base.json');
 const AGENT_LOCAL_BASE = path.join(os.homedir(), '.laniakeon', 'base-agent.json');
 const LOCAL_REMOVALS = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'removals.json');
+const LOCAL_REVUES = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'revues.json');
 function activeLocalBasePath() {
   return !ghToken() && fs.existsSync(AGENT_LOCAL_BASE) ? AGENT_LOCAL_BASE : LOCAL_BASE;
 }
@@ -262,6 +264,31 @@ function searchBase(base, params) {
     siecles: Array.from(new Set((base.authors || []).reduce((all, a) => all.concat(authorCenturies(a)), []).filter(Boolean))).sort((x, y) => x - y)
       .map(n => ({ n, label: toRoman(n) }))
   };
+}
+
+function readRevueCatalog() {
+  const data = JSON.parse(fs.readFileSync(LOCAL_REVUES, 'utf8'));
+  return {
+    data,
+    rows: Array.isArray(data) ? data : (data.revues || [])
+  };
+}
+
+async function revueCatalogResponse(params) {
+  const local = readRevueCatalog();
+  const q = params.get('q') || '';
+  if (params.get('fresh') === '1') {
+    try {
+      const rows = await fetchWikidataRevues({ timeout: 30000 });
+      const page = filterRevues(local.rows.concat(rows), { q, limit: 1000 });
+      return { total: page.length, page, source: 'Wikidata', catalogue: 'requete-en-ligne', partial: true, note: 'Catalogue local et résultats Wikidata fusionnés, bornés à 1 000 notices ; les notices sans date ou sans indice poétique explicite sont écartées.' };
+    } catch (error) {
+      const page = filterRevues(local.rows, { q, limit: 1000 });
+      return { total: page.length, page, source: 'catalogue-local', catalogue: local.data.catalogue || 'partiel', partial: true, warning: 'Wikidata indisponible : catalogue de secours affiché. ' + error.message };
+    }
+  }
+  const page = filterRevues(local.rows, { q, limit: 1000 });
+  return { total: page.length, page, source: 'catalogue-local', catalogue: local.data.catalogue || 'partiel', partial: true, note: local.data.note || '' };
 }
 
 const state = {
@@ -577,6 +604,7 @@ function startJob(opts) {
   if (opts.pruneAuthors) args.push('--prune-authors');
   if (opts.reset) args.push('--reset');
   if (opts.decouvrir && !opts.recherche) args.push('--decouvrir');
+  if (opts.revues) args.push('--revues');
   if (opts.enrichir) args.push('--enrichir');
   if (opts.push) {
     if (!ghToken()) return { error: 'Publication impossible : jeton absent. Collez votre jeton dans Paramètres, puis relancez.' };
@@ -599,6 +627,7 @@ function startJob(opts) {
   if (opts.pruneAuthors) optBits.push('auteurs suspects');
   if (opts.reset) optBits.push('re-audit complet');
   if (opts.decouvrir) optBits.push('découverte');
+  if (opts.revues) optBits.push('revues poétiques');
   if (opts.enrichir) optBits.push('enrichissement');
   if (opts.push) optBits.push('publication');
   jobMeta = { id: ++jobSequence, startedAt: Date.now(), opts: optBits.join(', ') };
@@ -852,6 +881,14 @@ const server = http.createServer((req, res) => {
     broadcast({ type: 'state', state: publicState() });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
+  } else if (u.pathname === '/api/revues') {
+    revueCatalogResponse(u.searchParams).then((payload) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(payload));
+    }).catch((e) => {
+      res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'Catalogue des revues injoignable : ' + e.message }));
+    });
   } else if (u.pathname === '/api/search') {
     loadBase(u.searchParams.get('fresh') === '1').then((base) => {
       let payload;

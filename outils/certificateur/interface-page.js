@@ -66,6 +66,7 @@ module.exports = `<!doctype html>
   <div class="tabs">
     <button class="tab active" id="tabbtn-main">🔎 Certificateur</button>
     <button class="tab" id="tabbtn-base">📚 Base et invalidations</button>
+    <button class="tab" id="tabbtn-revues">📰 Revues poétiques</button>
     <button class="tab" id="tabbtn-params">⚙️ Paramètres</button>
   </div>
 
@@ -145,6 +146,22 @@ module.exports = `<!doctype html>
     </div>
   </div>
 
+  <div id="tab-revues" style="display:none">
+    <div class="card">
+      <h2>Revues de poésie du XXe siècle</h2>
+      <p class="muted">Cette recherche porte sur les revues et magazines poétiques, pas sur les poètes ni sur les comptes rendus. Le catalogue local est un secours partiel ; « Actualiser Wikidata » lance une requête bornée et conserve les notices dont la période chevauche le XXe siècle.</p>
+      <div class="row">
+        <div style="flex:2"><label for="rquery">Titre, description ou identifiant Wikidata</label><input type="text" id="rquery" placeholder="ex. Vers et Prose, poésie…"></div>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <button id="rsearch">Rechercher dans le catalogue</button>
+        <button class="secondary" id="rfresh">🔄 Actualiser Wikidata</button>
+      </div>
+      <p class="muted" id="rstatus" style="margin-top:12px">Catalogue local : chargement…</p>
+      <div id="rresults" style="margin-top:14px"></div>
+    </div>
+  </div>
+
   <div id="tab-params" style="display:none">
     <div class="card">
       <h2>Jeton et état</h2>
@@ -206,6 +223,7 @@ const certCounts = author => {
 const NEWLINE = String.fromCharCode(10);
 let paramsLoaded = false;
 let baseTabActive = false;
+let revuesLoaded = false;
 let bOffset = 0;
 let ficheId = null;
 let cur = null;
@@ -236,16 +254,20 @@ function showTab(which) {
   baseTabActive = which === 'base';
   $('tab-main').style.display = main ? '' : 'none';
   $('tab-base').style.display = which === 'base' ? '' : 'none';
+  $('tab-revues').style.display = which === 'revues' ? '' : 'none';
   $('tab-params').style.display = which === 'params' ? '' : 'none';
   $('tabbtn-main').className = 'tab' + (main ? ' active' : '');
   $('tabbtn-base').className = 'tab' + (which === 'base' ? ' active' : '');
+  $('tabbtn-revues').className = 'tab' + (which === 'revues' ? ' active' : '');
   $('tabbtn-params').className = 'tab' + (which === 'params' ? ' active' : '');
   if (baseTabActive && !$('bres').innerHTML) doBase(0);
   if (baseTabActive && !$('invalidres').innerHTML) doInvalidations();
+  if (which === 'revues' && !revuesLoaded) doRevues(false);
   if (which === 'params' && !paramsLoaded) loadParams();
 }
 $('tabbtn-main').addEventListener('click', () => showTab('main'));
 $('tabbtn-base').addEventListener('click', () => showTab('base'));
+$('tabbtn-revues').addEventListener('click', () => showTab('revues'));
 $('tabbtn-params').addEventListener('click', () => showTab('params'));
 function showParamsTab(which) {
   const notes = which === 'notes';
@@ -276,6 +298,34 @@ async function loadParams() {
   }
   const v = (cur && cur.version) ? cur.version : '?';
   $('credits-body').innerHTML = '<p><b>Certificateur de la base poétique</b></p><p>Version V' + escHtml(v) + ' — recherche, second contrôle et invalidation analysée.</p><p>Sources : notices institutionnelles BnF, Wikidata, OpenLibrary et Google Books. Serveur local, rien n’est exposé sur le réseau.</p>';
+}
+async function doRevues(fresh) {
+  revuesLoaded = true;
+  $('rstatus').textContent = fresh ? 'Interrogation de Wikidata…' : 'Lecture du catalogue local…';
+  try {
+    const u = new URL('/api/revues', location);
+    u.searchParams.set('q', $('rquery').value.trim());
+    if (fresh) u.searchParams.set('fresh', '1');
+    const d = await (await localFetch(u)).json();
+    if (d.error) {
+      $('rstatus').textContent = d.error;
+      $('rresults').innerHTML = '';
+      return;
+    }
+    const source = d.source === 'Wikidata' ? 'Wikidata' : 'catalogue local de secours';
+    $('rstatus').textContent = d.total + ' revue(s) — ' + source + (d.warning ? ' — ' + d.warning : '') + (d.note ? ' — ' + d.note : '');
+    $('rresults').innerHTML = (d.page || []).map((r) => {
+      const url = safeUrl(r.url);
+      const wiki = safeUrl(r.wikiUrl);
+      const dates = r.inception ? String(r.inception) + (r.fin ? ' – ' + String(r.fin) : ' –') : 'date non documentée';
+      return '<div class="aut-card" style="cursor:default"><div style="flex:1;min-width:0"><b>' + escHtml(r.titre) + '</b> ' +
+        '<span class="badge">' + escHtml(dates) + '</span><div class="muted">' + escHtml(r.description || '') + ' · ' + escHtml(r.qid) + '</div>' +
+        (url ? '<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
+        (wiki ? ' · <a href="' + escHtml(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') + '</div></div>';
+    }).join('') || '<p class="muted">Aucune revue ne correspond à cette recherche.</p>';
+  } catch (e) {
+    $('rstatus').textContent = 'Recherche impossible : ' + e.message;
+  }
 }
 const BSTAT = {
   certifie: ['✅ Certifié', 'ok'], poete: ['✒️ Poète', 'ok'], inconnu: ['❔ Inconnu', ''],
@@ -416,6 +466,9 @@ $('bstatut').addEventListener('change', () => { doBase.lastSig = null; doBase(0,
 $('bperiode').addEventListener('change', () => { doBase.lastSig = null; doBase(0, true); });
 $('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0, true); });
 $('binvalidations').addEventListener('click', doInvalidations);
+$('rsearch').addEventListener('click', () => doRevues(false));
+$('rfresh').addEventListener('click', () => doRevues(true));
+$('rquery').addEventListener('keydown', (e) => { if (e.key === 'Enter') doRevues(false); });
 setInterval(() => { if (baseTabActive && !ficheId) doBase(bOffset, true); }, 30000);
 async function refreshEtat() {
   try {
@@ -480,7 +533,7 @@ function fallbackCopy(txt) {
 }
 $('go').addEventListener('click', () => {
   localFetch('/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-    recherche: true, decouvrir: true, push: true, autoIntegrate: true
+    recherche: true, decouvrir: true, push: true, autoIntegrate: true, revues: true
   })}).then(r => r.json()).then(d => { if (d.error) alert(d.error); if (cur) render(cur); });
 });
 $('stop').addEventListener('click', () => { localFetch('/stop', { method: 'POST' }); });

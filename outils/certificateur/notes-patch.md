@@ -1,3 +1,12 @@
+## V118 — 2026-12-31 19:18 UTC
+- Ajoute la recherche des revues et magazines poétiques dont la période chevauche le XXe siècle, distincte des poètes, des œuvres et des comptes rendus.
+- Le module `revues.js` interroge Wikidata avec une requête bornée à 1 000 résultats, exige une date de création et un indice poétique explicite, déduplique les QID et propose une recherche insensible aux accents.
+- Ajoute `poesie-xxe/data/revues.json`, un catalogue de secours partiel de 58 notices sourcées par la catégorie Wikipédia « Revue de poésie » et Wikidata ; les fichiers réels `base.json` et `removals.json` ne sont pas modifiés.
+- Le certificateur desktop possède un onglet **Revues poétiques** et la route locale `/api/revues` ; le catalogue reste disponible hors ligne et Wikidata n’est interrogé qu’à la demande.
+- La PWA/APK possède le même onglet **Revues**, avec repli local en cas de panne ; elle passe en **v94** (`APP_VERSION`, cache, `app-version.json`, `maj/v94.json` et service worker).
+- Le chercheur accepte `--revues` et `--sans-revues` ; le bouton **Rechercher** du certificateur active cette passe sans injecter les revues dans `base.authors`.
+- Ajoute les tests hors ligne du module, du chercheur, du catalogue et de la PWA, y compris la déduplication, les accents, les dates et le repli après une panne Wikidata.
+
 ## V117 — 2026-12-31 17:46 UTC
 - Corrige la vérification du code PIN de la PWA : le digest est réellement calculé et un mauvais code est refusé, sans changer le chiffrement des jetons existants.
 - Protège le serveur local contre les origines et hosts non autorisés, refuse les URL malformées et supprime l’arrêt arbitraire de processus ; le jeton local est forcé en permissions `0600`.
