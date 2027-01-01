@@ -43,7 +43,7 @@ function normalizeRevue(row) {
   if (!qid || !title || /^[Qq]\d+$/.test(title) || /^https?:\/\//i.test(title)) return null;
   const description = String(valueOf(source.desc || source.description || '') || '').trim();
   const wiki = String(valueOf(source.wiki || source.wikiUrl || '') || '').trim();
-  return {
+  const revue = {
     qid,
     titre: title,
     nom: title,
@@ -54,6 +54,9 @@ function normalizeRevue(row) {
     url: String(valueOf(source.url || '') || `https://www.wikidata.org/wiki/${qid}`),
     wikiUrl: /^https?:\/\//i.test(wiki) ? wiki : null
   };
+  if (source.bio) revue.bio = String(valueOf(source.bio) || '').trim();
+  if (Array.isArray(source.issues)) revue.issues = source.issues;
+  return revue;
 }
 
 function isTwentiethRevue(row) {
@@ -125,4 +128,40 @@ function loadFallbackRevues(filePath) {
   return Array.isArray(data) ? data : (data.revues || []);
 }
 
-module.exports = { WIKIDATA_QUERY, normalizeRevue, isTwentiethRevue, filterRevues, fetchWikidataRevues, searchRevues, loadFallbackRevues, normText };
+function wikipediaApiUrl(wikiUrl) {
+  try {
+    const url = new URL(String(wikiUrl || ''));
+    if (!/^[a-z]{2}\.wikipedia\.org$/i.test(url.hostname)) return '';
+    const marker = '/wiki/';
+    const index = url.pathname.indexOf(marker);
+    if (index < 0) return '';
+    const title = decodeURIComponent(url.pathname.slice(index + marker.length)).replace(/_/g, ' ').trim();
+    if (!title) return '';
+    return 'https://' + url.hostname + '/w/api.php?format=json&action=query&redirects=1&prop=extracts&exintro=1&explaintext=1&titles=' + encodeURIComponent(title);
+  } catch (error) {
+    return '';
+  }
+}
+
+async function fetchRevueBio(revue, opts) {
+  const options = opts || {};
+  const fallback = String(revue && (revue.bio || revue.description) || '').trim();
+  const apiUrl = wikipediaApiUrl(revue && revue.wikiUrl);
+  if (!apiUrl) return fallback;
+  try {
+    const request = options.apiJSON || defaultApiJSON;
+    const data = await request(apiUrl, Object.assign({}, options, { timeout: options.timeout || 10000 }));
+    const pages = data && data.query && data.query.pages || {};
+    const page = Object.values(pages).find(item => item && item.extract);
+    const text = String(page && page.extract || '').replace(/\s+/g, ' ').trim();
+    if (!text) return fallback;
+    if (text.length <= 420) return text;
+    const cut = text.slice(0, 420);
+    const dot = cut.lastIndexOf('. ');
+    return (dot > 120 ? cut.slice(0, dot + 1) : cut) + ' […]';
+  } catch (error) {
+    return fallback;
+  }
+}
+
+module.exports = { WIKIDATA_QUERY, normalizeRevue, isTwentiethRevue, filterRevues, fetchWikidataRevues, searchRevues, loadFallbackRevues, fetchRevueBio, wikipediaApiUrl, normText };

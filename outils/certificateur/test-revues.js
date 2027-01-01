@@ -13,6 +13,8 @@ const {
   fetchWikidataRevues,
   searchRevues,
   loadFallbackRevues,
+  fetchRevueBio,
+  wikipediaApiUrl,
   normText
 } = require('./revues');
 const { decouvrirRevues, parseArgs } = require('./certificateur');
@@ -83,6 +85,12 @@ async function main() {
   assert.ok(/^https?:\/\//.test(normalizeRevue(fallback[0]).url));
   fs.rmSync(dir, { recursive: true, force: true });
 
+  const bioRevue = { qid: 'Q1', titre: 'Revue Test', description: 'Description de repli', wikiUrl: 'https://fr.wikipedia.org/wiki/Revue_Test' };
+  assert.ok(decodeURIComponent(wikipediaApiUrl(bioRevue.wikiUrl)).includes('titles=Revue Test'));
+  assert.strictEqual(await fetchRevueBio({ description: 'Sans lien' }), 'Sans lien');
+  assert.strictEqual(await fetchRevueBio(bioRevue, { apiJSON: async () => ({ query: { pages: { 1: { extract: 'Biographie intégrée de la revue.' } } } }) }), 'Biographie intégrée de la revue.');
+  assert.strictEqual(await fetchRevueBio(bioRevue, { apiJSON: async () => { throw new Error('hors ligne'); } }), 'Description de repli');
+
   const apk = fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'index.html'), 'utf8');
   const pwaStart = apk.indexOf('const REVUE_SPARQL');
   const pwaEnd = apk.indexOf('/* ================= Service worker', pwaStart);
@@ -139,6 +147,11 @@ async function main() {
   const desktopPage = require('./interface-page');
   const interfaceSource = fs.readFileSync(path.join(__dirname, 'interface.js'), 'utf8');
   assert.ok(desktopPage.includes('id="tabbtn-revues"'));
+  assert.ok(desktopPage.includes('data-revue-qid'));
+  assert.ok(desktopPage.includes('data-revue-key'));
+  assert.ok(desktopPage.includes('async function doRevue'));
+  assert.ok(desktopPage.includes('id="tabbtn-owned"'));
+  assert.ok(desktopPage.includes('async function doOwned'));
   assert.ok(desktopPage.includes('revues: true'));
   assert.ok(interfaceSource.includes("u.pathname === '/api/revues'"));
   assert.ok(interfaceSource.includes('local.rows.concat(rows)'));

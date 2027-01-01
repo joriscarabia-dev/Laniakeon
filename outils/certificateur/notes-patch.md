@@ -1,3 +1,19 @@
+## V123 — 2027-01-01
+- Le second agent enrichit désormais les candidats encore présents dans la file avant leur
+  certification et leur intégration, pas seulement les fiches déjà présentes dans la base.
+- L’enrichissement suit les sources disponibles dans l’ordre : profil Wikidata ou notice BnF,
+  nationalités Wikidata puis BnF/GND/IdRef, biographies Wikipédia FR puis EN, dates des œuvres.
+- Les lots transmis pendant la recherche active cet enrichissement sans attendre la découverte ;
+  une fiche et son entrée de file sont dédupliquées et les informations sont propagées aux deux.
+- Une panne ou un échec partiel d’une source empêche le marqueur `enrichTried` d’être enregistré,
+  afin que le passage suivant reprenne la fiche au lieu de la considérer comme terminée.
+- Le desktop propose aussi le filtre de nationalité par cases à cocher avec drapeaux, les fiches
+  de revues avec biographie et nombre de numéros, les cases de possession des numéros et un onglet
+  **Possédés** pour les livres et numéros. Ces données restent dans le stockage personnel local,
+  compatible avec le fichier V122.
+- La garde de certification V119 et les budgets réseau restent inchangés ; les données réelles ne
+  sont pas modifiées par les tests. La PWA reste en **v96**.
+
 ## V122 — 2027-01-01
 - Ajoute dans le certificateur desktop l’ajout local d’auteurs et d’œuvres, la possession des
   œuvres au clic et les drapeaux de nationalité avec image de secours emoji.

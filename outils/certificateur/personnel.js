@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 function emptyPersonal() {
-  return { authors: [], works: {}, owned: {} };
+  return { authors: [], works: {}, owned: {}, revueIssues: {}, revueOwned: {}, revueBios: {} };
 }
 
 function norm(value) {
@@ -18,6 +18,21 @@ function asArray(value) {
   if (typeof value !== 'object') return [value];
   const keys = Object.keys(value);
   return keys.every(key => /^\d+$/.test(key)) ? keys.map(key => value[key]) : keys;
+}
+
+function revueIssueKey(qid, title, year) {
+  return String(qid || '').toUpperCase() + '|' + norm(title) + '|' + (year ? String(year).trim() : '');
+}
+
+function objectEntries(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : [];
+}
+
+function cleanRevueIssue(qid, entry) {
+  const title = String((entry && (entry.title || entry.titre)) || (typeof entry === 'string' ? entry : '')).trim();
+  if (!title) return null;
+  const year = String((entry && (entry.year || entry.annee)) || '').trim();
+  return { key: revueIssueKey(qid, title, year), title, year };
 }
 
 function nameOf(author) {
@@ -55,6 +70,21 @@ function normalizePersonal(value) {
         out.owned[id] = asArray(entries).map(entry => String(entry == null ? '' : entry).trim()).filter(Boolean);
       }
     }
+  }
+  for (const [qid, entries] of objectEntries(value.revueIssues)) {
+    if (!qid) continue;
+    out.revueIssues[qid.toUpperCase()] = asArray(entries).map(entry => cleanRevueIssue(qid, entry)).filter(Boolean);
+  }
+  for (const [qid, entries] of objectEntries(value.revueOwned)) {
+    if (!qid) continue;
+    out.revueOwned[qid.toUpperCase()] = Array.from(new Set(asArray(entries)
+      .map(entry => String(entry && entry.key ? entry.key : entry == null ? '' : entry).trim())
+      .filter(Boolean)));
+  }
+  for (const [qid, bio] of objectEntries(value.revueBios)) {
+    if (!qid) continue;
+    const text = String(bio && bio.bio ? bio.bio : bio || '').trim();
+    if (text) out.revueBios[qid.toUpperCase()] = text;
   }
   return out;
 }
@@ -114,6 +144,23 @@ function applyPersonal(base, value) {
       if (!includesTitle(author.owned, title)) author.owned.push(title);
     }
   }
+  for (const key of ['revueOwned', 'revueBios']) {
+    result[key] = Object.assign({}, result[key] || {}, personal[key] || {});
+  }
+  const revueIssues = {};
+  for (const source of [result.revueIssues || {}, personal.revueIssues || {}]) {
+    for (const [qid, entries] of Object.entries(source)) {
+      const key = qid.toUpperCase();
+      const merged = new Map((revueIssues[key] || []).map(entry => [entry.key, entry]));
+      for (const entry of asArray(entries)) {
+        if (entry == null) continue;
+        const normalized = cleanRevueIssue(key, entry);
+        if (normalized) merged.set(normalized.key, normalized);
+      }
+      revueIssues[key] = Array.from(merged.values());
+    }
+  }
+  result.revueIssues = revueIssues;
   return result;
 }
 
@@ -174,6 +221,51 @@ function setOwned(personal, base, id, title, owned) {
   return { personal: data, owned: wanted, title: canonical };
 }
 
+function addRevueIssue(personal, qid, input) {
+  const data = normalizePersonal(personal);
+  const id = String(qid || '').trim().toUpperCase();
+  if (!id) throw new Error('Revue introuvable.');
+  const issue = cleanRevueIssue(id, input);
+  if (!issue) throw new Error('Indiquez un titre de numéro.');
+  const entries = data.revueIssues[id] || [];
+  const existing = entries.find(entry => entry.key === issue.key);
+  if (existing) {
+    if (issue.year) existing.year = issue.year;
+  } else entries.push(issue);
+  data.revueIssues[id] = entries;
+  return { personal: data, issue: existing || issue };
+}
+
+function setRevueIssueOwned(personal, qid, input) {
+  const data = normalizePersonal(personal);
+  const id = String(qid || '').trim().toUpperCase();
+  if (!id) throw new Error('Revue introuvable.');
+  const value = input || {};
+  const title = String(value.title || value.titre || '').trim();
+  const year = String(value.year || value.annee || '').trim();
+  const key = title ? revueIssueKey(id, title, year) : String(value.key || '').trim();
+  if (!key || !key.startsWith(id + '|')) throw new Error('Numéro de revue invalide.');
+  const entries = data.revueIssues[id] || [];
+  if (title && !entries.some(entry => entry.key === key)) entries.push(cleanRevueIssue(id, { title, year }));
+  if (!entries.some(entry => entry.key === key)) throw new Error('Numéro introuvable dans cette revue.');
+  data.revueIssues[id] = entries;
+  const owned = new Set(data.revueOwned[id] || []);
+  const wanted = value.owned === true || value.owned === 'true' || value.owned === 1;
+  if (wanted) owned.add(key); else owned.delete(key);
+  data.revueOwned[id] = Array.from(owned);
+  return { personal: data, owned: wanted, key };
+}
+
+function setRevueBio(personal, qid, bio) {
+  const data = normalizePersonal(personal);
+  const id = String(qid || '').trim().toUpperCase();
+  if (!id) throw new Error('Revue introuvable.');
+  const text = String(bio || '').trim();
+  if (!text) delete data.revueBios[id];
+  else data.revueBios[id] = text;
+  return { personal: data, bio: text };
+}
+
 module.exports = {
   emptyPersonal,
   normalizePersonal,
@@ -182,5 +274,9 @@ module.exports = {
   applyPersonal,
   addAuthor,
   addWork,
-  setOwned
+  setOwned,
+  revueIssueKey,
+  addRevueIssue,
+  setRevueIssueOwned,
+  setRevueBio
 };

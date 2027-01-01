@@ -19,6 +19,9 @@ module.exports = `<!doctype html>
   .row { display:flex; gap:14px; flex-wrap:wrap; }
   .row > div { flex:1; min-width:140px; }
   .checks label, label.inline { display:flex; align-items:center; gap:8px; color:var(--ink); font-size:15px; margin:8px 0; cursor:pointer; }
+  .country-checks { display:flex; gap:4px 14px; flex-wrap:wrap; max-height:180px; overflow-y:auto; }
+  .country-option { margin:3px 0 !important; font-size:13px !important; }
+  .revue-issue { display:flex; align-items:flex-start; gap:8px; padding:5px 0; }
   button { font:inherit; font-size:16px; padding:10px 22px; border-radius:8px; border:1px solid var(--acc); background:var(--acc); color:#fff; cursor:pointer; }
   button:hover { filter:brightness(1.1); }
   button.stop { background:#fff; color:#a33; border-color:#a33; }
@@ -71,6 +74,7 @@ module.exports = `<!doctype html>
     <button class="tab active" id="tabbtn-main">🔎 Certificateur</button>
     <button class="tab" id="tabbtn-base">📚 Base et invalidations</button>
     <button class="tab" id="tabbtn-revues">📰 Revues poétiques</button>
+    <button class="tab" id="tabbtn-owned">📖 Possédés</button>
     <button class="tab" id="tabbtn-params">⚙️ Paramètres</button>
   </div>
 
@@ -146,7 +150,7 @@ module.exports = `<!doctype html>
           <option value="mixte">XXe + XXIe</option>
           <option value="inconnu">Date inconnue</option>
         </select></div>
-        <div><label>Nationalité</label><select id="bpays"><option value="">Tous les pays</option></select></div>
+        <div><label>Nationalité — cases à cocher</label><div id="bpays" class="checks country-checks"></div></div>
       </div>
       <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
         <button id="bbtn">Afficher</button>
@@ -175,6 +179,15 @@ module.exports = `<!doctype html>
       </div>
       <p class="muted" id="rstatus" style="margin-top:12px">Catalogue local : chargement…</p>
       <div id="rresults" style="margin-top:14px"></div>
+      <div id="revue-detail" class="card" style="display:none;margin-top:14px"></div>
+    </div>
+  </div>
+
+  <div id="tab-owned" style="display:none">
+    <div class="card">
+      <h2>Mes livres et numéros possédés</h2>
+      <p class="muted">Cette liste personnelle est conservée dans le stockage local du certificateur. Touchez une œuvre dans une fiche auteur ou cochez un numéro dans une fiche revue pour l’ajouter ici.</p>
+      <div id="owned-results">Chargement…</div>
     </div>
   </div>
 
@@ -238,6 +251,7 @@ const NEWLINE = String.fromCharCode(10);
 let paramsLoaded = false;
 let baseTabActive = false;
 let revuesLoaded = false;
+let currentRevue = null;
 let bOffset = 0;
 let ficheId = null;
 let cur = null;
@@ -269,19 +283,23 @@ function showTab(which) {
   $('tab-main').style.display = main ? '' : 'none';
   $('tab-base').style.display = which === 'base' ? '' : 'none';
   $('tab-revues').style.display = which === 'revues' ? '' : 'none';
+  $('tab-owned').style.display = which === 'owned' ? '' : 'none';
   $('tab-params').style.display = which === 'params' ? '' : 'none';
   $('tabbtn-main').className = 'tab' + (main ? ' active' : '');
   $('tabbtn-base').className = 'tab' + (which === 'base' ? ' active' : '');
   $('tabbtn-revues').className = 'tab' + (which === 'revues' ? ' active' : '');
+  $('tabbtn-owned').className = 'tab' + (which === 'owned' ? ' active' : '');
   $('tabbtn-params').className = 'tab' + (which === 'params' ? ' active' : '');
   if (baseTabActive && !$('bres').innerHTML) doBase(0);
   if (baseTabActive && !$('invalidres').innerHTML) doInvalidations();
   if (which === 'revues' && !revuesLoaded) doRevues(false);
+  if (which === 'owned') doOwned();
   if (which === 'params' && !paramsLoaded) loadParams();
 }
 $('tabbtn-main').addEventListener('click', () => showTab('main'));
 $('tabbtn-base').addEventListener('click', () => showTab('base'));
 $('tabbtn-revues').addEventListener('click', () => showTab('revues'));
+$('tabbtn-owned').addEventListener('click', () => showTab('owned'));
 $('tabbtn-params').addEventListener('click', () => showTab('params'));
 function showParamsTab(which) {
   const notes = which === 'notes';
@@ -313,8 +331,12 @@ async function loadParams() {
   const v = (cur && cur.version) ? cur.version : '?';
   $('credits-body').innerHTML = '<p><b>Certificateur de la base poétique</b></p><p>Version V' + escHtml(v) + ' — recherche, second contrôle et invalidation analysée.</p><p>Sources : notices institutionnelles BnF, Wikidata, OpenLibrary et Google Books. Serveur local, rien n’est exposé sur le réseau.</p>';
 }
-async function doRevues(fresh) {
+async function doRevues(fresh, keepDetail) {
   revuesLoaded = true;
+  if (!keepDetail) {
+    currentRevue = null;
+    $('revue-detail').style.display = 'none';
+  }
   $('rstatus').textContent = fresh ? 'Interrogation de Wikidata…' : 'Lecture du catalogue local…';
   try {
     const u = new URL('/api/revues', location);
@@ -332,13 +354,113 @@ async function doRevues(fresh) {
       const url = safeUrl(r.url);
       const wiki = safeUrl(r.wikiUrl);
       const dates = r.inception ? String(r.inception) + (r.fin ? ' – ' + String(r.fin) : ' –') : 'date non documentée';
-      return '<div class="aut-card" style="cursor:default"><div style="flex:1;min-width:0"><b>' + escHtml(r.titre) + '</b> ' +
-        '<span class="badge">' + escHtml(dates) + '</span><div class="muted">' + escHtml(r.description || '') + ' · ' + escHtml(r.qid) + '</div>' +
+      const counts = ' · ' + (r.issueCount || 0) + ' numéro(s)' + (r.ownedCount ? ' · 📖 ' + r.ownedCount + ' possédé(s)' : '');
+      return '<div class="aut-card" data-revue-qid="' + escHtml(r.qid) + '" role="button" tabindex="0"><div style="flex:1;min-width:0"><b>' + escHtml(r.titre) + '</b> ' +
+        '<span class="badge">' + escHtml(dates) + '</span><div class="muted">' + escHtml(r.description || '') + ' · ' + escHtml(r.qid) + counts + '</div>' +
         (url ? '<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
         (wiki ? ' · <a href="' + escHtml(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') + '</div></div>';
     }).join('') || '<p class="muted">Aucune revue ne correspond à cette recherche.</p>';
+    $('rresults').querySelectorAll('[data-revue-qid]').forEach(card => {
+      const open = event => {
+        if (event && event.target && event.target.closest && event.target.closest('a')) return;
+        doRevue(card.getAttribute('data-revue-qid'));
+      };
+      card.addEventListener('click', open);
+      card.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(event); }
+      });
+    });
   } catch (e) {
     $('rstatus').textContent = 'Recherche impossible : ' + e.message;
+  }
+}
+async function doRevue(qid) {
+  const detail = $('revue-detail');
+  detail.style.display = 'block';
+  detail.innerHTML = '<p class="muted">Lecture de la fiche…</p>';
+  try {
+    const d = await (await localFetch('/api/revue?id=' + encodeURIComponent(qid))).json();
+    if (d.error) throw new Error(d.error);
+    currentRevue = d;
+    const dates = d.inception ? String(d.inception) + (d.fin ? ' – ' + String(d.fin) : ' –') : 'date non documentée';
+    const url = safeUrl(d.url), wiki = safeUrl(d.wikiUrl);
+    const issues = d.issues || [];
+    let html = '<button class="secondary" id="revue-back">← Retour aux revues</button>' +
+      '<h2 style="margin-top:12px">' + escHtml(d.titre) + '</h2>' +
+      '<div class="muted">' + escHtml(dates) + ' · ' + escHtml(d.qid) + '</div>' +
+      '<p>' + escHtml(d.bio || d.description || 'Aucune biographie disponible.') + '</p>' +
+      (url ? '<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
+      (wiki ? ' · <a href="' + escHtml(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') +
+      '<h3 style="margin-top:16px">Numéros recensés (' + issues.length + ')</h3>' +
+      '<p class="muted">Cochez les numéros que vous possédez.</p><div class="works-box">';
+    html += issues.map(issue => '<label class="inline revue-issue"><input type="checkbox" data-revue-key="' + escHtml(issue.key) + '" data-revue-title="' + escHtml(issue.title) + '" data-revue-year="' + escHtml(issue.year || '') + '"' + (issue.owned ? ' checked' : '') + '> <span>' + escHtml(issue.title) + (issue.year ? ' <span class="muted">(' + escHtml(issue.year) + ')</span>' : '') + (issue.owned ? ' 📖' : '') + '</span></label>').join('');
+    html += '</div><div class="row" style="margin-top:12px"><input type="text" id="in-revue-issue" placeholder="Nouveau numéro : titre, année" autocomplete="off"><button class="secondary" id="btn-add-revue-issue" style="flex:0 0 auto">＋ Ajouter</button></div><p class="muted" id="revue-issue-status"></p>';
+    detail.innerHTML = html;
+    $('revue-back').addEventListener('click', () => { currentRevue = null; detail.style.display = 'none'; });
+    detail.querySelectorAll('[data-revue-key]').forEach(input => input.addEventListener('change', () => toggleRevueIssue(input)));
+    $('btn-add-revue-issue').addEventListener('click', addRevueIssueManual);
+    $('in-revue-issue').addEventListener('keydown', event => { if (event.key === 'Enter') addRevueIssueManual(); });
+  } catch (error) {
+    detail.innerHTML = '<p style="color:#a33">Fiche impossible : ' + escHtml(error.message) + '</p><button class="secondary" id="revue-back">← Retour</button>';
+    $('revue-back').addEventListener('click', () => { detail.style.display = 'none'; });
+  }
+}
+async function toggleRevueIssue(input) {
+  if (!currentRevue) return;
+  input.disabled = true;
+  try {
+    const response = await localFetch('/api/revue-issues', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ qid: currentRevue.qid, key: input.getAttribute('data-revue-key'), title: input.getAttribute('data-revue-title'), year: input.getAttribute('data-revue-year'), owned: input.checked })
+    });
+    const data = await response.json();
+    if (data.error) throw new Error(data.error);
+    await doRevues(false, true);
+    await doRevue(currentRevue.qid);
+  } catch (error) {
+    input.disabled = false;
+    alert('Possession impossible : ' + error.message);
+  }
+}
+async function addRevueIssueManual() {
+  if (!currentRevue) return;
+  const input = $('in-revue-issue');
+  const title = input.value.trim();
+  if (!title) { $('revue-issue-status').textContent = 'Indiquez un titre de numéro.'; return; }
+  let year = '';
+  const match = title.match(/[,;]\\s*((?:18|19|20)\\d{2})\\s*$/);
+  if (match) { year = match[1]; input.value = title.slice(0, match.index).trim(); }
+  const button = $('btn-add-revue-issue');
+  button.disabled = true;
+  try {
+    const response = await localFetch('/api/revue-issues', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ qid: currentRevue.qid, title: input.value.trim(), year })
+    });
+    const data = await response.json();
+    if (data.error) throw new Error(data.error);
+    input.value = '';
+    await doRevues(false, true);
+    await doRevue(currentRevue.qid);
+  } catch (error) {
+    $('revue-issue-status').textContent = 'Ajout impossible : ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+async function doOwned() {
+  try {
+    const d = await (await localFetch('/api/owned-list')).json();
+    if (d.error) throw new Error(d.error);
+    const authors = d.authors || [], revues = d.revues || [];
+    let html = '<p class="muted">' + (d.total || 0) + ' élément(s) possédé(s)</p>';
+    html += '<h3>Livres d’auteurs (' + authors.reduce((sum, author) => sum + author.oeuvres.length, 0) + ')</h3>';
+    html += authors.length ? authors.map(author => '<div class="invalid-entry"><b>' + escHtml(author.nom) + '</b><ul>' + author.oeuvres.map(work => '<li>📖 ' + escHtml(work.title) + (work.year ? ' <span class="muted">(' + escHtml(work.year) + ')</span>' : '') + '</li>').join('') + '</ul></div>').join('') : '<p class="muted">Aucun livre d’auteur marqué.</p>';
+    html += '<h3 style="margin-top:18px">Numéros de revues (' + revues.length + ')</h3>';
+    html += revues.length ? '<ul>' + revues.map(issue => '<li>📖 ' + escHtml(issue.titre) + ' — ' + escHtml(issue.title) + (issue.year ? ' <span class="muted">(' + escHtml(issue.year) + ')</span>' : '') + '</li>').join('') + '</ul>' : '<p class="muted">Aucun numéro marqué.</p>';
+    $('owned-results').innerHTML = html;
+  } catch (error) {
+    $('owned-results').innerHTML = '<p style="color:#a33">Bibliothèque impossible : ' + escHtml(error.message) + '</p>';
   }
 }
 const BSTAT = {
@@ -375,22 +497,23 @@ function showListeCachee() {
   bindCards();
   return true;
 }
+function selectedBaseCountries() {
+  const container = $('bpays');
+  if (!container) return [];
+  return Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map(input => input.value).filter(Boolean);
+}
 function fillBaseCountryOptions(countries) {
-  const select = $('bpays');
-  if (!select) return;
+  const container = $('bpays');
+  if (!container) return;
   const list = Array.isArray(countries) ? countries : [];
   const signature = list.map(country => [country.q, country.code, country.name].join(':')).join('|');
-  if (select._signature === signature && select.options.length > 1) return;
-  const current = select.value;
-  select._signature = signature;
-  select.innerHTML = '<option value="">Tous les pays</option>';
-  for (const country of list) {
-    const option = document.createElement('option');
-    option.value = country.q || '';
-    option.textContent = country.name;
-    select.appendChild(option);
-  }
-  select.value = current;
+  if (container._signature === signature && container.querySelectorAll('input[type="checkbox"]').length) return;
+  const selected = new Set(selectedBaseCountries());
+  container._signature = signature;
+  container.innerHTML = list.map(country => {
+    const qid = country.q || '';
+    return '<label class="inline country-option">' + countryHtml(country) + '<input type="checkbox" value="' + escHtml(qid) + '"' + (selected.has(qid) ? ' checked' : '') + '> <span>' + escHtml(country.name) + '</span></label>';
+  }).join('') || '<span class="muted">Aucune nationalité documentée</span>';
 }
 async function doBase(off, fresh) {
   bOffset = off || 0;
@@ -401,7 +524,7 @@ async function doBase(off, fresh) {
     u.searchParams.set('q', $('bq').value);
     u.searchParams.set('statut', $('bstatut').value);
     u.searchParams.set('periode', $('bperiode').value);
-    u.searchParams.set('pays', $('bpays').value);
+    for (const qid of selectedBaseCountries()) u.searchParams.append('pays', qid);
     u.searchParams.set('all', '1');
     if (fresh) u.searchParams.set('fresh', '1');
     const d = await (await fetch(u)).json();

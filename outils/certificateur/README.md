@@ -46,8 +46,9 @@ Le serveur accepte uniquement les requêtes locales autorisées ; les actions mo
 Le **second agent démarre automatiquement avec le logiciel**, en boucle de passes espacées de 60 secondes
 (`--agent-continuous`, `--agent-interval` en CLI), et suit cet ordre :
 
-1. appliquer les invalidations analysées et intégrer les auteurs certifiés ;
-2. compléter les nationalités, photos et biographies ;
+1. appliquer les invalidations analysées et intégrer les auteurs déjà certifiés ;
+2. compléter les profils, nationalités, photos, biographies et dates, y compris pour les candidats
+   encore bruts dans la file, avant leur certification ;
 3. certifier les œuvres avec une preuve explicite, notamment un genre ou un sujet BnF poétique,
    et invalider les romans ou autres documents non poétiques. Dewey `841`/`841.91` et le titre sont seulement des indices ;
    sans preuve, l’œuvre reste conservée à vérifier.
@@ -61,7 +62,12 @@ Le mode complet `--agent` reste disponible en ligne de commande. Pendant **Reche
 automatique, les nouvelles découvertes sont transmises brutes au second agent, qui effectue sa passe rapide
 puis, si nécessaire, une certification complète bornée via BnF, OpenLibrary et Google Books (au maximum 8
 œuvres indécises). Le chercheur poursuit la découverte et traite les fiches initiales ou de l’arrière-file.
-Seules les fiches avec une preuve fiable sont intégrées ; les autres restent en file pour le second agent.
+Avant cette certification, le second agent complète aussi les candidats encore bruts dans la file :
+profil Wikidata ou notice BnF, nationalités Wikidata puis BnF/GND/IdRef, biographies Wikipédia FR
+puis EN, et dates des œuvres avec les sources bornées. Les informations sont propagées entre la file
+et la fiche de base correspondante, sans doubler les appels. Une source en panne laisse la fiche
+éligible au passage suivant au lieu de la marquer comme enrichie. Seules les fiches avec une preuve
+fiable sont intégrées ; les autres restent en file pour le second agent.
 
 ### Revues poétiques du XXe siècle
 
@@ -121,17 +127,21 @@ ajouts non certifiés et les protections habituelles.
 
 Les nationalités sont affichées avec un drapeau emoji uniquement ; le nom du pays reste disponible
 dans l'infobulle et le texte d'accessibilité, y compris lorsqu'un auteur en a plusieurs. L'onglet
-**Base et invalidations** propose aussi un filtre de nationalité par drapeau. Les cartes et les
+**Base et invalidations** propose aussi un filtre de nationalité par cases à cocher avec drapeaux
+(plusieurs pays peuvent être combinés). Les cartes et les
 fiches affichent la plage allant de l'œuvre poétique certifiée la plus ancienne à la plus récente,
 au lieu des anciens compteurs de siècles. L'application `poesie-xxe` affiche également l'époque de
-chaque œuvre sur sa fiche et permet de marquer les numéros de revues comme possédés.
+chaque œuvre sur sa fiche. Le desktop et l'application `poesie-xxe` permettent de marquer les
+numéros de revues comme possédés ; le desktop ouvre aussi une fiche de revue avec sa biographie
+et son nombre de numéros, et son onglet **Possédés** réunit les livres et les numéros cochés.
 
 L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider un auteur en répondant
 à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction
 empêchera sa répétition. Le formulaire **Ajouter un auteur** et le champ d'ajout d'œuvre de chaque
 fiche écrivent dans `~/.laniakeon/certificateur-personnel.json`, un stockage local séparé qui est
 fusionné à l'affichage sans modifier la base partagée. Toucher une œuvre bascule sa possession
-📖. Les nationalités utilisent une image de drapeau avec repli emoji et nom accessible.
+📖. Le même fichier conserve aussi les numéros de revues et leurs possessions.
+Les nationalités utilisent une image de drapeau avec repli emoji et nom accessible.
 Le journal complet reste disponible avec les décisions et leurs sources.
 Il indique explicitement la fin de la recherche, de la certification ou de la mise à jour.
 Le rapport de fin de passage agrège les certifications du chercheur et du second agent, ainsi que
