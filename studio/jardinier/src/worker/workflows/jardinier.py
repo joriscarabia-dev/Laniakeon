@@ -1,14 +1,14 @@
 """Jardinier Laniakeon : traitement automatique des rapports du certificateur.
 
-Pour chaque rapport de passage publie sur l'issue #110 :
+Pour chaque rapport de passage publie sur l'issue #211 :
 1. telecharge la base partagee et recherche des incoherences (controles deterministes) ;
 2. demande au modele UNE amelioration du code du certificateur (remplacements exacts) ;
 3. applique et valide (node --check) ;
 4. ouvre une PR `vibe/jardinier-<id>` (le Gardien la valide puis la fusionne) ;
-5. marque le rapport traite sur #110 via `[jardinier:ok|skip|fail <id>]`.
+5. marque le rapport traite sur #211 via `[jardinier:ok|skip|fail <id>]`.
 
 Deux modes d'appel :
-- Trigger GitHub (webhook) : `IssueCommentCreated` sur l'issue 110 ;
+- Trigger GitHub (webhook) : `IssueCommentCreated` sur l'issue 211 ;
 - Tour planifie (schedule ou appel direct) : {"mode": "tournee"} — reprend le
   dernier rapport non traite.
 
@@ -40,7 +40,7 @@ from mistralai.workflows.plugins.mistralai import (
 from mistralai.workflows.plugins.triggers import github
 
 REPO = os.environ.get("JARDINIER_REPO", "joriscarabia-dev/Laniakeon")
-RAPPORTS_ISSUE = 110
+RAPPORTS_ISSUE = int(os.environ.get("JARDINIER_REPORTS_ISSUE", "211"))
 API = "https://api.github.com"
 RAW_BASE = "https://raw.githubusercontent.com/" + REPO
 MODEL = os.environ.get("JARDINIER_MODEL", "mistral-medium-latest")

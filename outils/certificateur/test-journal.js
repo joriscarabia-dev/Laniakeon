@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { header, formatInvalidations, publicInvalidation, updateReportStats, maskSecrets } = require('./journal');
+const { header, formatInvalidations, publicInvalidation, updateReportStats, maskSecrets, findOrCreateIssue, ISSUE_TITLE } = require('./journal');
 
 const cheng = {
   nom: 'François Cheng',
@@ -76,4 +76,31 @@ assert.strictEqual(cycleStats.integrated, 2);
 assert.strictEqual(cycleStats.agentCertified, 3);
 assert.strictEqual(cycleStats.agentRemoved, 1);
 
-console.log('Tests du rapport et des invalidations : OK');
+async function testIssueRouting() {
+  const calls = [];
+  const number = await findOrCreateIssue('fixture', async (method, url) => {
+    calls.push({ method, url });
+    return { status: 200, data: [
+      { number: 110, title: ISSUE_TITLE, state: 'closed' },
+      { number: 211, title: ISSUE_TITLE, state: 'open' }
+    ] };
+  });
+  assert.strictEqual(number, 211);
+  assert.ok(calls[0].url.includes('state=open'));
+
+  let created = 0;
+  const createdNumber = await findOrCreateIssue('fixture', async method => {
+    if (method === 'GET') return { status: 200, data: [] };
+    created++;
+    return { status: 201, data: { number: 212 } };
+  });
+  assert.strictEqual(createdNumber, 212);
+  assert.strictEqual(created, 1);
+}
+
+testIssueRouting().then(() => {
+  console.log('Tests du rapport et des invalidations : OK');
+}).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

@@ -1,7 +1,7 @@
 # Jardinier Laniakeon
 
 Worker Mistral Workflows qui traite automatiquement les rapports de passage du certificateur
-(publics sur l'issue #110 de `joriscarabia-dev/Laniakeon`).
+(publics sur l'issue #211 de `joriscarabia-dev/Laniakeon`).
 
 Pour chaque rapport non encore traite :
 
@@ -13,7 +13,7 @@ Pour chaque rapport non encore traite :
    en priorisant la recall de recherche, l’efficacite reseau et l’auto-tuning de l’agent ;
 4. Applique les remplacements, valide la syntaxe JavaScript avec `node --check` ;
 5. Poussse une branche `vibe/jardinier-<id du rapport>` et ouvre une PR (le Gardien la valide et la fusionne) ;
-6. Marque le rapport traite par un commentaire sur #110 (`[jardinier:ok <id>]`).
+6. Marque le rapport traite par un commentaire sur #211 (`[jardinier:ok <id>]`).
 
 Gardes-fous : jamais `poesie-xxe/data/` ni `main` directement, pas de force-push,
 une PR ouverte par rapport pour éviter les doublons, un rapport = une tentative (marquee ok/skip/fail).

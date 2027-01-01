@@ -158,6 +158,10 @@ Il indique explicitement la fin de la recherche, de la certification ou de la mi
 Le rapport de fin de passage agrège les certifications du chercheur et du second agent, ainsi que
 le nombre d’auteurs intégrés, au lieu de laisser ces activités hors du bilan.
 
+Les rapports de passage sont publiés sur l’issue **ouverte** « 🧾 Journal du certificateur » (#211
+actuellement), jamais réutilisée depuis un canal fermé. Le Jardinier suit ce canal ; sa variable
+`JARDINIER_REPORTS_ISSUE` permet de changer de numéro si le journal est migré.
+
 Au prochain rapport de fin de passage, les invalidations analysées sont aussi transmises au Jardinier
 dans une section JSON bornée : motif, erreur commise, analyse, catégorie et correction. La fiche complète
 de l'auteur et les jetons sont exclus. Le Jardinier reçoit ces retours comme des données à analyser en
