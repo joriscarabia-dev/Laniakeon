@@ -1,3 +1,11 @@
+## V131 — 2027-01-01 20:19 UTC (Jardinier, rapport #8290047074)
+- Ajout d'une vérification des sujets BnF pour détecter explicitement le terme 'poésie' dans les notices data.bnf.fr
+- Quand bnfWorkVerdict renvoie 'texte' et qu'un sujet contient 'poésie', le verdict passe à 'poetic'
+- Modification de bnfWorkVerdictWithNotice pour aussi traiter les cas où le verdict initial est déjà 'poetic'
+- Conservation du comportement existant pour les autres cas (sujet S2, texte imprimé sans sujet poétique, etc.)
+- Le sujet 'poésie' dans les notices BnF devient une preuve suffisante pour certifier une œuvre en 'poetic'
+- Aucune modification des autres règles de certification (Wikidata, OpenLibrary, etc.)
+
 ## V130 — 2027-01-01
 - Fiabilise l’ouverture des fiches de revues dans le certificateur et la PWA grâce à une délégation
   des clics conservée après chaque re-rendu de la liste.

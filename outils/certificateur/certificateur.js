@@ -959,7 +959,9 @@ function bnfWorkVerdict(records, workTitle, authorName) {
   if (dewey) return bnfVerdictResult('texte', 'BnF : Dewey ' + dewey + ' — indice seulement, sujet poétique requis', 'dewey', matched, 'Le code Dewey 841/841.91 ne certifie pas à lui seul une œuvre poétique');
   if (allTypes.indexOf('txt') >= 0) {
     const hasS2 = matched.some(r => (r.subjects || []).some(su => /\bS2\b|texte/i.test(su)));
-    return bnfVerdictResult('texte', hasS2 ? 'BnF : texte imprim\u00e9 (sujet S2 d\u00e9tect\u00e9, \u00e0 v\u00e9rifier)' : 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)', 'text', matched, hasS2 ? 'Sujet S2 d\u00e9tect\u00e9, genre po\u00e9tique \u00e0 confirmer' : 'Texte imprimé sans sujet poétique explicite');
+    const hasPoetrySubject = matched.some(r => (r.subjects || []).some(su => /po[e\u00e8\u00e9]sie/i.test(su)));
+    if (hasPoetrySubject) return bnfVerdictResult('poetic', 'BnF : texte imprim\u00e9 avec sujet po\u00e9sie', 'subject', matched, 'Sujet BnF explicite : poésie');
+    return bnfVerdictResult('texte', hasS2 ? 'BnF : texte imprim\u00e9 (sujet S2 d\u00e9tect\u00e9, \u00e0 v\u00e9rifier)' : 'BnF : texte imprim\u00e9 (sujet S2 \u00e0 v\u00e9rifier)', 'text', matched, hasS2 ? 'Sujet S2 détecté, genre poétique à confirmer' : 'Texte imprimé sans sujet poétique explicite');
   }
   if (matched.some(r => bnfRecordTitles(r).some(title => WORK_POETRY_RE.test(title)))) return bnfVerdictResult('texte', 'BnF : titre sans sujet 606/608 — indice seulement', 'title', matched, 'Le titre ne suffit pas à certifier une œuvre poétique');
   return null;
@@ -1018,7 +1020,7 @@ function bnfNoticeUrl(ark) {
 
 async function bnfWorkVerdictWithNotice(records, workTitle, authorName, opts) {
   const initial = bnfWorkVerdict(records, workTitle, authorName);
-  if (!initial || initial.verdict !== 'texte') return initial;
+  if (!initial || (initial.verdict !== 'texte' && initial.verdict !== 'poetic')) return initial;
   const ark = (initial.arks || []).find(value => BNF_REAL_ARK_RE.test(value));
   if (!ark) return initial;
   const options = opts || {};
@@ -1044,7 +1046,7 @@ async function bnfWorkVerdictWithNotice(records, workTitle, authorName, opts) {
     deweys: Array.from(new Set((record.deweys || []).concat(notice.deweys || [])))
   }));
   const result = bnfWorkVerdict(merged.length ? merged : records, workTitle, authorName);
-  if (result) result.noticeChecked = true;
+  if (result && result.verdict === 'poetic') result.noticeChecked = true;
   return result;
 }
 
