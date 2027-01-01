@@ -1,3 +1,12 @@
+## V122 — 2027-01-01
+- Ajoute dans le certificateur desktop l’ajout local d’auteurs et d’œuvres, la possession des
+  œuvres au clic et les drapeaux de nationalité avec image de secours emoji.
+- Stocke ces ajouts et possessions dans `~/.laniakeon/certificateur-personnel.json`, fusionnés à
+  l’affichage sans modifier `base.json`, `removals.json` ni publier de données.
+- Ajoute les routes locales `/api/authors`, `/api/works`, `/api/owned` et `/api/countries`,
+  le module `personnel.js` et ses tests avec fixtures temporaires.
+- La PWA reste en **v96**.
+
 ## Correctif PWA v96 — 2027-01-01
 - Normalise en mémoire les collections `works`, `owned`, `manualWorks`, `ignoredWorks` et
   `natQids` lorsqu'une fiche importée ou synchronisée les contient sous une forme non-tableau.
