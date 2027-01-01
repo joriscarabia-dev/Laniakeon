@@ -1,3 +1,13 @@
+## V126 — 2027-01-01
+- Élargit la découverte aux occupations de poète spécialisées, aux descriptions FR/EN et à toutes
+  les nationalités connues d’un auteur, y compris dans les candidats transmis au second agent.
+- Ajoute une source complémentaire bornée pour les poètes actifs au XXe siècle dont la naissance est
+  absente ou antérieure à 1830 ; elle n’est interrogée qu’une fois par passage.
+- Adapte l’intervalle de l’agent à la charge et aux erreurs, avec trois erreurs consécutives maximum
+  avant interruption, et ajoute les compteurs de requêtes/candidats ainsi que le prochain intervalle.
+- Oriente le Jardinier vers la recall, l’efficacité réseau et l’auto-tuning, avec deux pistes futures
+  bornées dans `suggestions-jardinier.md`. Aucune base de données réelle n’est modifiée.
+
 ## V125 — 2027-01-01
 - Remplace le sélecteur natif de tri de la PWA par un menu compact et défilant, sans liste plein écran.
 - Rend le titre de chaque revue un bouton interne explicite dans le certificateur et la PWA ; les cartes

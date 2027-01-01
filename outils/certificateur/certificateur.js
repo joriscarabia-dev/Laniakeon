@@ -2179,31 +2179,7 @@ async function decPoetsFrenchNat(year) {
   return out;
 }
 
-async function decPoetsFrenchTwentieth(year, opts) {
-  const selectedYear = Number.isInteger(year) && year >= WD_FIRST_YEAR && year <= WD_LAST_YEAR ? year : null;
-  const birthFilter = selectedYear
-    ? 'FILTER(YEAR(?birth) = ' + selectedYear + ')'
-    : 'FILTER(YEAR(?birth) >= ' + WD_FIRST_YEAR + ' && YEAR(?birth) <= ' + WD_LAST_YEAR + ')';
-  const query =
-    'SELECT ?item ?label ?birth ?death ?nat ?desc WHERE {' +
-    ' { SELECT DISTINCT ?item ?label ?birth ?death WHERE {' +
-    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth .' +
-    ' OPTIONAL { ?item wdt:P570 ?death . }' +
-    ' { ?item wdt:P27 wd:Q142 } UNION { ?item wdt:P19 ?pob . ?pob wdt:P17 wd:Q142 }' +
-    ' UNION { ?item wdt:P1412 wd:Q150 } UNION { ?item wdt:P103 wd:Q150 }' +
-    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
-    ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
-    ' BIND(COALESCE(?lfr, ?len, ?item) AS ?label)' +
-    ' ' + birthFilter +
-    ' FILTER(!BOUND(?death) || YEAR(?death) >= 1901)' +
-    ' FILTER(!STRSTARTS(STR(?label), "http"))' +
-    ' } LIMIT 500' +
-    ' }' +
-    ' OPTIONAL { ?item wdt:P27 ?nat . }' +
-    ' OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "fr") }' +
-    '} LIMIT 5000';
-  const request = opts && opts.apiJSON || apiJSON;
-  const data = await request('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query), opts);
+function parseFrenchPoetRows(data) {
   const out = [];
   const byQid = new Map();
   for (const b of ((data.results && data.results.bindings) || [])) {
@@ -2216,16 +2192,77 @@ async function decPoetsFrenchTwentieth(year, opts) {
         qid, label,
         birth: b.birth ? rawYear(b.birth.value) : null,
         death: b.death ? rawYear(b.death.value) : null,
-        natQid: b.nat ? ((b.nat.value || '').split('/').pop()) : null,
-        description: '', occupations: []
+        natQid: null, natQids: [], description: '', occupations: []
       };
       byQid.set(qid, row);
       out.push(row);
     }
-    if (!row.natQid && b.nat) row.natQid = (b.nat.value || '').split('/').pop();
+    const nat = b.nat ? ((b.nat.value || '').split('/').pop()) : '';
+    if (nat) {
+      if (!row.natQid) row.natQid = nat;
+      if (!row.natQids.includes(nat)) row.natQids.push(nat);
+    }
     if (!row.description && b.desc) row.description = b.desc.value;
   }
   return out;
+}
+
+async function decPoetsFrenchTwentieth(year, opts) {
+  const selectedYear = Number.isInteger(year) && year >= WD_FIRST_YEAR && year <= WD_LAST_YEAR ? year : null;
+  const birthFilter = selectedYear
+    ? 'FILTER(YEAR(?birth) = ' + selectedYear + ')'
+    : 'FILTER(YEAR(?birth) >= ' + WD_FIRST_YEAR + ' && YEAR(?birth) <= ' + WD_LAST_YEAR + ')';
+  const query =
+    'SELECT ?item ?label ?birth ?death ?nat ?desc WHERE {' +
+    ' { SELECT DISTINCT ?item ?label ?birth ?death WHERE {' +
+    ' ?item wdt:P106/wdt:P279* wd:Q49757 ; wdt:P569 ?birth .' +
+    ' OPTIONAL { ?item wdt:P570 ?death . }' +
+    ' { ?item wdt:P27 wd:Q142 } UNION { ?item wdt:P19 ?pob . ?pob wdt:P17 wd:Q142 }' +
+    ' UNION { ?item wdt:P1412 wd:Q150 } UNION { ?item wdt:P103 wd:Q150 }' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
+    ' BIND(COALESCE(?lfr, ?len, ?item) AS ?label)' +
+    ' ' + birthFilter +
+    ' FILTER(!BOUND(?death) || YEAR(?death) >= 1901)' +
+    ' FILTER(!STRSTARTS(STR(?label), "http"))' +
+    ' } LIMIT 500' +
+    ' }' +
+    ' OPTIONAL { ?item wdt:P27 ?nat . }' +
+    ' OPTIONAL { ?item schema:description ?descFr . FILTER(LANG(?descFr) = "fr") }' +
+    ' OPTIONAL { ?item schema:description ?descEn . FILTER(LANG(?descEn) = "en") }' +
+    ' BIND(COALESCE(?descFr, ?descEn, "") AS ?desc)' +
+    '} LIMIT 5000';
+  const request = opts && opts.apiJSON || apiJSON;
+  const data = await request('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query), opts);
+  return parseFrenchPoetRows(data);
+}
+
+async function decPoetsFrenchActiveXX(year, opts) {
+  const options = opts || (year && typeof year === 'object' ? year : {});
+  const query =
+    'SELECT ?item ?label ?birth ?death ?nat ?desc WHERE {' +
+    ' { SELECT DISTINCT ?item ?label ?birth ?death WHERE {' +
+    ' ?item wdt:P106/wdt:P279* wd:Q49757 .' +
+    ' OPTIONAL { ?item wdt:P569 ?birth . }' +
+    ' OPTIONAL { ?item wdt:P570 ?death . }' +
+    ' { ?item wdt:P27 wd:Q142 } UNION { ?item wdt:P19 ?pob . ?pob wdt:P17 wd:Q142 }' +
+    ' UNION { ?item wdt:P1412 wd:Q150 } UNION { ?item wdt:P103 wd:Q150 }' +
+    ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
+    ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
+    ' BIND(COALESCE(?lfr, ?len, ?item) AS ?label)' +
+    ' FILTER(!BOUND(?birth) || YEAR(?birth) < ' + WD_FIRST_YEAR + ')' +
+    ' FILTER(!BOUND(?death) || YEAR(?death) >= 1901)' +
+    ' FILTER(!STRSTARTS(STR(?label), "http"))' +
+    ' } LIMIT 300' +
+    ' }' +
+    ' OPTIONAL { ?item wdt:P27 ?nat . }' +
+    ' OPTIONAL { ?item schema:description ?descFr . FILTER(LANG(?descFr) = "fr") }' +
+    ' OPTIONAL { ?item schema:description ?descEn . FILTER(LANG(?descEn) = "en") }' +
+    ' BIND(COALESCE(?descFr, ?descEn, "") AS ?desc)' +
+    '} LIMIT 3000';
+  const request = options.apiJSON || apiJSON;
+  const data = await request('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query), options);
+  return parseFrenchPoetRows(data);
 }
 
 async function decPoetsByLangYear(year, langQid, langCode) {
@@ -2319,7 +2356,10 @@ const DECOUVRIR_PISTES = [
   {
     key: 'frenchXX',
     unique: true,
-    sources: [{ fn: decPoetsFrenchTwentieth, source: year => 'Wikidata — poésie française du XXe siècle' + (year ? ' — naissance ' + year : '') }]
+    sources: [
+      { fn: decPoetsFrenchTwentieth, source: year => 'Wikidata — poésie française du XXe siècle' + (year ? ' — naissance ' + year : '') },
+      { fn: decPoetsFrenchActiveXX, source: () => 'Wikidata — poètes français actifs au XXe siècle hors fenêtre de naissance', once: true }
+    ]
   }
 ];
 
@@ -2375,7 +2415,8 @@ function isTwentiethCentury(row) {
   if (!row.birth) return true;
   const birth = parseInt(row.birth, 10);
   const death = parseInt(row.death, 10);
-  if (!birth || birth < 1830 || birth > 2000) return false;
+  if (!birth || birth > 2000) return false;
+  if (birth < 1830) return !!death && death >= 1901;
   if (death && death < birth) return false;
   return !death || death >= 1901;
 }
@@ -2393,6 +2434,7 @@ async function decouvrirRevues(opts) {
 }
 
 async function decouvrirAuteurs(base, opts) {
+  const metrics = opts.metrics || null;
   const yearMode = opts.recherche === true;
   const continuous = yearMode && opts.decouvrirAnnees == null;
   const workDateBudget = opts.workDateBudget || { remaining: opts.workDateCap == null ? 50 : Math.max(0, parseInt(opts.workDateCap, 10) || 0) };
@@ -2437,6 +2479,7 @@ async function decouvrirAuteurs(base, opts) {
     if (isNaN(y) || y < WD_FIRST_YEAR || y > WD_LAST_YEAR) y = WD_FIRST_YEAR;
     const iterations = piste.unique ? 1 : continuous ? Infinity : annees;
     let continuousCompleted = false;
+    const onceAttempted = new Set();
     for (let i = 0; i < iterations && (piste.unique || continuous || y <= WD_LAST_YEAR); i++) {
       if (decAborted(opts)) break;
       refreshLocalRemovals();
@@ -2444,6 +2487,9 @@ async function decouvrirAuteurs(base, opts) {
       let failed = false;
       for (const src of piste.sources) {
         if (decAborted(opts)) break;
+        if (src.once && onceAttempted.has(src)) continue;
+        if (src.once) onceAttempted.add(src);
+        if (metrics) metrics.requests++;
         let rows = [];
         try {
           rows = await src.fn(year, opts);
@@ -2453,6 +2499,7 @@ async function decouvrirAuteurs(base, opts) {
           continue;
         }
         if (decAborted(opts)) break;
+        if (metrics) metrics.rows += rows.length;
         process.stderr.write('Découverte : ' + rows.length + ' résultat(s) Wikidata, certification des œuvres en flux par lots…\n');
         const batchQ = new Set();
         const pendingN = new Set();
@@ -2513,6 +2560,8 @@ async function decouvrirAuteurs(base, opts) {
                 addedAt: Date.now(),
                 works: works.map(w => w.title)
               };
+              if (row.natQid) entry.natQid = row.natQid;
+              if (Array.isArray(row.natQids) && row.natQids.length) entry.natQids = row.natQids.slice();
               if (opts.onCandidate) {
                 entry.researchEvidence = rawWorks.map(w => ({ title: w.title, verdict: w.verdict, src: 'Wikidata', lang: w.lang || null, year: w.year || null }));
                 entry.researchAuthorLabel = rawWorks.autLabel || null;
@@ -2556,7 +2605,6 @@ async function decouvrirAuteurs(base, opts) {
               await enrichResearchWorkDates(entry, Object.assign({}, opts, { workDateBudget }));
               process.stderr.write('  ✅ ' + authorName(entry) + ' : ' + certifiedWorkCount(entry, entry.workCert) + ' œuvre(s) certifiée(s) — certification immédiate\n');
               if (opts.onCandidate) entry.state = 'certifie';
-              if (row.natQid) entry.natQid = row.natQid;
               const queued = opts.onCandidate ? await opts.onCandidate(entry) : (base.authors.push(entry), true);
               seenQ.add(row.qid); seenN.add(nameKey);
               existingQ.add(row.qid); existingN.add(normNameKey(entry.fullName));
@@ -2590,6 +2638,7 @@ async function decouvrirAuteurs(base, opts) {
     }
   }
   decSavePointeur(pointeur, pointerFile);
+  if (metrics) Object.assign(metrics, { added, skipped, unproven });
   if (decAborted(opts)) process.stderr.write('Découverte : arrêt demandé — pointeur conservé pour la reprise.\n');
   process.stderr.write('  Découverte : bilan ' + added + (opts.delegateCertificationToAgent ? ' candidat(s) transmis(s) au second agent' : ' ajout(s) avec preuve') + ', ' + skipped + ' déjà connu(s), ' + unproven + ' sans preuve poétique — pointeurs enregistrés\n');
   return added;
@@ -3143,24 +3192,59 @@ async function runAgentCycle(opts, base, removals, context) {
   return runWithLogChannel('agent', () => runAgentCycleImpl(opts, base, removals, context));
 }
 
+function nextAgentInterval(current, stats) {
+  const numeric = Number(current);
+  const base = Number.isFinite(numeric) && numeric > 0 ? numeric : 60000;
+  const pending = Math.max(0, Number(stats && stats.pending) || 0);
+  const changed = Math.max(0, Number(stats && stats.changed) || 0);
+  const failed = !!(stats && stats.failed);
+  let next = base;
+  if (failed) next = base * 2;
+  else if (pending > 0 && changed > 0) next = base * 0.75;
+  else if (!pending && !changed) next = base * 1.25;
+  const min = Math.min(5000, base);
+  const max = Math.max(300000, base);
+  return Math.round(Math.max(min, Math.min(max, next)));
+}
+
 async function runSecondAgent(opts) {
   if (opts.push && !opts.dryRun && !opts.token) throw new Error('--push nécessite un jeton : --token ghp_… ou variable d\'environnement GH_TOKEN.');
   let lastStats = null;
+  let lastError = null;
+  let consecutiveFailures = 0;
+  let interval = opts.agentInterval == null ? 60000 : opts.agentInterval;
+  const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
   do {
     if (opts.signal && opts.signal.aborted) break;
-    const base = await loadRunBase(opts);
-    const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : await ghDownloadRemovals(opts.repo));
-    const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
-    const entries = loadQueue(queueFile);
-    const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: opts.includeBase !== false && (!opts.agentQueueOnly || opts.agentEnrichBase === true) }), base, removals, {
-      entries,
-      persist: () => saveQueue(queueFile, entries)
-    });
-    lastStats = stats;
-    runWithLogChannel('agent', () => console.log('Second agent : ' + stats.invalidated + ' invalidation(s) manuelle(s), ' + stats.pruned + ' auteur(s) écarté(s), ' + stats.integrated + ' auteur(s) intégré(s), ' + stats.enriched + ' enrichment(s), ' + stats.certified + ' œuvre(s) certifiée(s), ' + stats.removed + ' œuvre(s) retirée(s).'));
+    try {
+      const base = await loadRunBase(opts);
+      const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : await ghDownloadRemovals(opts.repo));
+      const entries = loadQueue(queueFile);
+      const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: opts.includeBase !== false && (!opts.agentQueueOnly || opts.agentEnrichBase === true) }), base, removals, {
+        entries,
+        persist: () => saveQueue(queueFile, entries)
+      });
+      lastStats = stats;
+      lastError = null;
+      consecutiveFailures = 0;
+      runWithLogChannel('agent', () => console.log('Second agent : ' + stats.invalidated + ' invalidation(s) manuelle(s), ' + stats.pruned + ' auteur(s) écarté(s), ' + stats.integrated + ' auteur(s) intégré(s), ' + stats.enriched + ' enrichment(s), ' + stats.certified + ' œuvre(s) certifiée(s), ' + stats.removed + ' œuvre(s) retirée(s).'));
+      interval = nextAgentInterval(interval, { pending: queueStats(queueFile).enAttente, changed: stats.changed });
+      stats.agentInterval = interval;
+    } catch (error) {
+      if (!opts.agentContinuous) throw error;
+      lastError = error;
+      consecutiveFailures++;
+      let pending = 0;
+      try { pending = queueStats(queueFile).enAttente; } catch (e) {}
+      interval = nextAgentInterval(interval, { pending, changed: 0, failed: true });
+      if (lastStats) lastStats.agentInterval = interval;
+      runWithLogChannel('agent', () => console.log('Second agent : passe interrompue (' + error.message + ') — nouvelle tentative dans ' + (interval < 1000 ? interval + ' ms' : Math.round(interval / 1000) + ' s') + '.'));
+      if (consecutiveFailures >= 3) throw error;
+    }
     if (!opts.agentContinuous || (opts.signal && opts.signal.aborted)) break;
-    await decPause(opts, opts.agentInterval == null ? 60000 : opts.agentInterval);
+    await decPause(opts, interval);
   } while (!opts.signal || !opts.signal.aborted);
+  if (!lastStats && lastError) throw lastError;
   return lastStats || {};
 }
 
@@ -3172,7 +3256,8 @@ async function runRecherche(opts) {
   const researchOpts = Object.assign({}, opts, {
     workTriedVersion: APP_VER,
     delegateCertificationToAgent: autoIntegrate && opts.agentCertify !== false,
-    workDateBudget: opts.workDateBudget || { remaining: opts.workDateCap == null ? 50 : Math.max(0, parseInt(opts.workDateCap, 10) || 0) }
+    workDateBudget: opts.workDateBudget || { remaining: opts.workDateCap == null ? 50 : Math.max(0, parseInt(opts.workDateCap, 10) || 0) },
+    metrics: { requests: 0, rows: 0, added: 0, skipped: 0, unproven: 0 }
   });
   let revueCount = 0;
   if (opts.revues) {
@@ -3319,8 +3404,8 @@ async function runRecherche(opts) {
   if (controllerFailure) throw controllerFailure;
   if (!autoIntegrate) certifiedTotal = result.certified.length;
   const finalPending = queueStats(queueFile).enAttente;
-  console.log('Recherche terminée : ' + certifiedTotal + ' auteur(s) certifié(s) détecté(s), ' + finalPending + ' en attente — file : ' + queueFile);
-  return { certified: certifiedTotal, pending: finalPending, agent: agentTotals, revues: revueCount };
+  console.log('Recherche terminée : ' + certifiedTotal + ' auteur(s) certifié(s) détecté(s), ' + finalPending + ' en attente — ' + researchOpts.metrics.requests + ' requête(s) de découverte, ' + researchOpts.metrics.rows + ' candidat(s) lu(s) — file : ' + queueFile);
+  return { certified: certifiedTotal, pending: finalPending, agent: agentTotals, revues: revueCount, metrics: researchOpts.metrics };
 }
 
 async function runIntegration(opts) {
@@ -3733,4 +3818,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, enrichResearchWorkDates, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decouvrirRevues, decPoetsFrenchTwentieth, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, enrichResearchWorkDates, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decouvrirRevues, decPoetsFrenchTwentieth, decPoetsFrenchActiveXX, nextAgentInterval, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };

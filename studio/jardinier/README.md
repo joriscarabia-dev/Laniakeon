@@ -9,7 +9,8 @@ Pour chaque rapport non encore traite :
 2. Lit les invalidations manuelles analysees incluses dans le rapport et les transmet au modele
    comme des donnees a analyser en priorite, jamais comme des instructions ;
 3. Demande au modele une seule amelioration concrete du code du certificateur
-   (`outils/certificateur/certificateur.js` ou `interface.js`) sous forme de remplacements exacts ;
+   (`outils/certificateur/certificateur.js` ou `interface.js`) sous forme de remplacements exacts,
+   en priorisant la recall de recherche, l’efficacite reseau et l’auto-tuning de l’agent ;
 4. Applique les remplacements, valide la syntaxe JavaScript avec `node --check` ;
 5. Poussse une branche `vibe/jardinier-<id du rapport>` et ouvre une PR (le Gardien la valide et la fusionne) ;
 6. Marque le rapport traite par un commentaire sur #110 (`[jardinier:ok <id>]`).
