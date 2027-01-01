@@ -1,3 +1,11 @@
+## V128 — 2027-01-01 19:47 UTC (Jardinier, rapport #8283365226)
+- Ajout du calcul du **taux global** de certification (certifiées/total) pour **tous les auteurs** de la base
+- Ajout du calcul de **l'évolution** de ce taux depuis le dernier passage
+- Intégration des deux nouvelles métriques dans le **résumé de fin de passage**
+- Stockage minimaliste via réutilisation de `certificationStats` avec les données existantes
+- Conservation du style de code existant (pas de commentaires ajoutés)
+- Ajoute le taux global de certification et son évolution dans le résumé final, via un calcul simple et un stockage minimaliste.
+
 ## V127 — 2027-01-01
 - Le certificateur recherche désormais uniquement une issue de journal **ouverte** avant d’en créer une,
   au lieu de réutiliser un ancien canal fermé. Le canal actif est **#211**.
