@@ -13,6 +13,11 @@ async function main() {
   const desktopScript = page.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(desktopScript && desktopScript[1], 'le script-inline du certificateur doit exister');
   new vm.Script(desktopScript[1], { filename: 'interface-page-inline.js' });
+  const yearLine = desktopScript[1].split('\n').find(line => line.includes('const match = title.match'));
+  assert.ok(yearLine, 'la séparation titre/année doit être présente');
+  const yearLiteral = yearLine.match(/title\.match\((\/.*)\);/)[1];
+  const yearRegex = vm.runInNewContext(yearLiteral, {});
+  assert.strictEqual('Recueil test, 1950'.match(yearRegex)[1], '1950');
 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-robustesse-'));
   try {

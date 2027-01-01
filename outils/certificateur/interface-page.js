@@ -42,7 +42,9 @@ module.exports = `<!doctype html>
   .aut-photo { width:54px; height:54px; border-radius:10px; object-fit:cover; background:#efe9db; flex:0 0 auto; }
   .fiche-photo { width:160px; max-width:40vw; border-radius:10px; object-fit:cover; background:#efe9db; flex:0 0 auto; }
   .works-box { max-height:340px; overflow-y:auto; border:1px solid #e4ded2; border-radius:8px; padding:6px 12px; background:#faf7f0; }
-  .works-box li { margin:4px 0; }
+  .works-box li { margin:4px 0; padding:6px 4px; border-bottom:1px solid #eee7d8; cursor:pointer; }
+  .works-box li.owned { color:var(--ok); }
+  .works-box li:focus { outline:2px solid var(--acc); outline-offset:2px; }
   .tabs { display:flex; gap:8px; margin:14px 0 4px; flex-wrap:wrap; }
   .tab { padding:8px 16px; border-radius:99px; border:1px solid #d8d2c2; background:#fff; cursor:pointer; font-size:14.5px; color:var(--ink); }
   .tab.active { background:var(--acc); color:#fff; border-color:var(--acc); }
@@ -50,6 +52,8 @@ module.exports = `<!doctype html>
   a { color:var(--acc); }
   .muted { color:var(--mut); font-size:13.5px; }
   .nationalite { display:inline-flex; align-items:center; gap:3px; font-size:12px; color:var(--mut); font-family:'Noto Color Emoji','Apple Color Emoji','Segoe UI Emoji',sans-serif; }
+  .nationalite img { width:20px; height:14px; object-fit:cover; border-radius:2px; vertical-align:middle; }
+  .nationalite img + .flag-fallback { display:none; }
   .invalid-entry { border-top:1px solid #eee7d8; padding:12px 0; }
 </style></head><body><div class="wrap">
   <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
@@ -110,6 +114,17 @@ module.exports = `<!doctype html>
   </div>
 
   <div id="tab-base" style="display:none">
+    <div class="card">
+      <h2>Ajouter un auteur</h2>
+      <p class="muted">L’ajout reste dans le stockage personnel local du certificateur, sans modifier la base partagée.</p>
+      <div class="row">
+        <div><label for="add-first">Prénom</label><input type="text" id="add-first" autocomplete="off"></div>
+        <div><label for="add-last">Nom</label><input type="text" id="add-last" autocomplete="off"></div>
+        <div><label for="add-pays">Nationalité</label><select id="add-pays"><option value="">Non précisée</option></select></div>
+      </div>
+      <button id="add-author" style="margin-top:12px">＋ Ajouter l’auteur</button>
+      <p class="muted" id="add-author-status" style="margin-bottom:0"></p>
+    </div>
     <div class="card">
       <h2>Base des poètes</h2>
       <p class="muted">Consultez les fiches et invalidez un auteur si le contrôle est incorrect.</p>
@@ -206,7 +221,10 @@ const countryHtml = country => {
   const flag = /^[A-Z]{2}$/.test(code) ? FLAG(code) : '';
   if (!flag) return '';
   const label = 'Nationalité : ' + country.name;
-  return '<span class="nationalite" role="img" aria-label="' + escHtml(label) + '" title="' + escHtml(label) + '">' + flag + '</span>';
+  const image = 'https://flagcdn.com/w40/' + code.toLowerCase() + '.png';
+  return '<span class="nationalite" role="img" aria-label="' + escHtml(label) + '" title="' + escHtml(label) + '">' +
+    '<img src="' + escHtml(image) + '" alt="" width="20" height="14" loading="lazy" onerror="this.remove()">' +
+    '<span class="flag-fallback">' + flag + '</span></span>';
 };
 const workDateRangeLabel = author => {
   const min = Number(author.workYearMin) || null;
@@ -369,7 +387,7 @@ function fillBaseCountryOptions(countries) {
   for (const country of list) {
     const option = document.createElement('option');
     option.value = country.q || '';
-    option.textContent = (country.code ? FLAG(String(country.code).toUpperCase()) : '') + ' ' + country.name;
+    option.textContent = country.name;
     select.appendChild(option);
   }
   select.value = current;
@@ -431,19 +449,120 @@ async function doFiche(id) {
     if (d.bio) h += '<div style="margin-top:12px;font-size:14px"><b>Biographie</b><div class="muted" style="margin-top:4px;max-height:220px;overflow-y:auto">' + escHtml(d.bio) + '</div></div>';
     if ((d.oeuvresListe || []).length) {
       h += '<div style="margin-top:12px"><b style="font-size:14.5px">Œuvres (' + d.oeuvresListe.length + ')</b><div class="works-box" style="margin-top:6px"><ul style="margin:0;padding-left:18px;font-size:13.5px">' +
-        d.oeuvresListe.map(w => '<li>' + escHtml(w.t) + (w.year ? ' <span class="muted">(' + escHtml(w.year) + ')</span>' : '') + (w.periode ? ' ' + periodHtml(w.periode) : '') + (w.c ? ' <span class="muted">(' + (WCERT[w.c] || w.c) + ')</span>' : ' <span class="muted">(❓ non vérifiée)</span>') + workProofHtml(w)).join('') + '</ul></div></div>';
+        d.oeuvresListe.map(w => '<li data-work-title="' + escHtml(w.t) + '" class="' + (w.owned ? 'owned' : '') + '" role="button" tabindex="0" title="Cliquer pour ' + (w.owned ? 'retirer la possession' : 'marquer comme possédée') + '">' +
+          (w.owned ? '📖' : '🤍') + ' ' + escHtml(w.t) + (w.year ? ' <span class="muted">(' + escHtml(w.year) + ')</span>' : '') +
+          (w.periode ? ' ' + periodHtml(w.periode) : '') + (w.c ? ' <span class="muted">(' + (WCERT[w.c] || w.c) + ')</span>' : ' <span class="muted">(❓ non vérifiée)</span>') +
+          ' <span class="muted">' + (w.owned ? 'possédée' : 'posséder') + '</span>' + workProofHtml(w)).join('') + '</ul></div></div>';
     }
-    h += '<div class="card" style="margin-top:18px;background:#faf7f0"><h2>Invalider cet auteur</h2><p class="muted">L’invalidation retire la fiche de la base et conserve sa copie dans le journal d’analyse.</p>' +
-      '<label>Pourquoi cet auteur doit-il être invalidé ?<textarea id="invalid-raison"></textarea></label>' +
-      '<label>Quelle erreur le certificateur a-t-il commise ?<textarea id="invalid-erreur"></textarea></label>' +
-      '<label>Quelle correction empêchera sa répétition ?<textarea id="invalid-analyse"></textarea></label>' +
-      '<button class="stop" id="binvalidconfirm">Enregistrer l’invalidation et son analyse</button></div>';
+    h += '<div class="row" style="margin-top:12px"><input type="text" id="in-new-work" placeholder="Titre de l’œuvre, année" autocomplete="off"><button id="btn-add-work" style="flex:0 0 auto">＋ Ajouter l’œuvre</button></div><p class="muted" id="work-status" style="margin-bottom:0">Touchez une œuvre pour la marquer ou la dé-marquer comme possédée.</p>';
+    if (!d.localOnly) {
+      h += '<div class="card" style="margin-top:18px;background:#faf7f0"><h2>Invalider cet auteur</h2><p class="muted">L’invalidation retire la fiche de la base et conserve sa copie dans le journal d’analyse.</p>' +
+        '<label>Pourquoi cet auteur doit-il être invalidé ?<textarea id="invalid-raison"></textarea></label>' +
+        '<label>Quelle erreur le certificateur a-t-il commise ?<textarea id="invalid-erreur"></textarea></label>' +
+        '<label>Quelle correction empêchera sa répétition ?<textarea id="invalid-analyse"></textarea></label>' +
+        '<button class="stop" id="binvalidconfirm">Enregistrer l’invalidation et son analyse</button></div>';
+    }
     $('bres').innerHTML = h;
     $('bback').addEventListener('click', () => { if (!showListeCachee()) { doBase.lastSig = null; doBase(bOffset); } });
-    $('binvalidconfirm').addEventListener('click', invalidateAuthor);
+    if ($('binvalidconfirm')) $('binvalidconfirm').addEventListener('click', invalidateAuthor);
+    $('bres').querySelectorAll('[data-work-title]').forEach(li => {
+      const toggle = () => toggleWorkOwned(li);
+      li.addEventListener('click', toggle);
+      li.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle(); }
+      });
+    });
+    $('btn-add-work').addEventListener('click', addWorkManual);
+    $('in-new-work').addEventListener('keydown', event => { if (event.key === 'Enter') addWorkManual(); });
   } catch (e) {
     $('bres').innerHTML = '<p style="color:#a33">Erreur : ' + escHtml(e.message) + '</p>';
     ficheId = null;
+  }
+}
+async function toggleWorkOwned(li) {
+  if (!ficheId || li.style.pointerEvents === 'none') return;
+  const title = li.getAttribute('data-work-title');
+  const owned = li.classList.contains('owned');
+  li.style.pointerEvents = 'none';
+  try {
+    const response = await localFetch('/api/owned', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: ficheId, title, owned: !owned })
+    });
+    const data = await response.json();
+    if (data.error) throw new Error(data.error);
+    await doFiche(ficheId);
+  } catch (error) {
+    alert('Possession impossible : ' + error.message);
+    li.style.pointerEvents = '';
+  }
+}
+async function addWorkManual() {
+  const input = $('in-new-work');
+  if (!input || !ficheId) return;
+  let title = input.value.trim();
+  if (!title) { $('work-status').textContent = 'Indiquez un titre d’œuvre.'; return; }
+  let year = '';
+  const match = title.match(/[,;]\\s*((?:18|19|20)\\d{2})\\s*$/);
+  if (match) { year = match[1]; title = title.slice(0, match.index).trim(); }
+  const button = $('btn-add-work');
+  button.disabled = true;
+  $('work-status').textContent = 'Ajout en cours…';
+  try {
+    const response = await localFetch('/api/works', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: ficheId, title, year })
+    });
+    const data = await response.json();
+    if (data.error) throw new Error(data.error);
+    input.value = '';
+    await doFiche(ficheId);
+  } catch (error) {
+    $('work-status').textContent = 'Ajout impossible : ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+async function addAuthorManual() {
+  const first = $('add-first').value.trim();
+  const last = $('add-last').value.trim();
+  const status = $('add-author-status');
+  if (!first && !last) { status.textContent = 'Indiquez au moins un prénom ou un nom.'; return; }
+  const button = $('add-author');
+  button.disabled = true;
+  status.textContent = 'Ajout en cours…';
+  try {
+    const response = await localFetch('/api/authors', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ first, last, natQid: $('add-pays').value })
+    });
+    const data = await response.json();
+    if (data.error) throw new Error(data.error);
+    $('add-first').value = '';
+    $('add-last').value = '';
+    $('add-pays').value = '';
+    status.textContent = 'Auteur ajouté au stockage personnel local.';
+    doBase.lastSig = null;
+    doBase.lastHtml = null;
+    await doBase(0, true);
+  } catch (error) {
+    status.textContent = 'Ajout impossible : ' + error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+async function loadAddCountries() {
+  try {
+    const data = await (await fetch('/api/countries')).json();
+    const select = $('add-pays');
+    for (const country of data.pays || []) {
+      const option = document.createElement('option');
+      option.value = country.q;
+      option.textContent = country.name;
+      select.appendChild(option);
+    }
+  } catch (error) {
+    $('add-author-status').textContent = 'Nationalités indisponibles : ' + error.message;
   }
 }
 async function invalidateAuthor() {
@@ -475,6 +594,9 @@ async function doInvalidations() {
       '<div class="muted" style="margin-top:6px">Correction : ' + escHtml(x.correction || '') + ' · Catégorie : ' + escHtml(x.categorie || 'autre') + '</div></div>').join('');
   } catch (e) { $('invalidres').innerHTML = '<p style="color:#a33">Analyse impossible : ' + escHtml(e.message) + '</p>'; }
 }
+$('add-author').addEventListener('click', addAuthorManual);
+for (const id of ['add-first', 'add-last']) $(id).addEventListener('keydown', event => { if (event.key === 'Enter') addAuthorManual(); });
+loadAddCountries();
 $('bbtn').addEventListener('click', () => { doBase.lastSig = null; doBase(0, true); });
 $('brefresh').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset, true); });
 $('bstatut').addEventListener('change', () => { doBase.lastSig = null; doBase(0, true); });

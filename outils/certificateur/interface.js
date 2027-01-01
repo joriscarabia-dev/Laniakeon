@@ -21,6 +21,7 @@ const { createLogStreamDecoder } = require('./log-channel');
 const { updateRepository } = require('./git-update');
 const { requestIsTrusted, requestIsMutating } = require('./securite');
 const { filterRevues, fetchWikidataRevues } = require('./revues');
+const { readPersonal, writePersonal, applyPersonal, addAuthor, addWork, setOwned } = require('./personnel');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -74,6 +75,7 @@ const LOCAL_BASE = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'base.json')
 const AGENT_LOCAL_BASE = path.join(os.homedir(), '.laniakeon', 'base-agent.json');
 const LOCAL_REMOVALS = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'removals.json');
 const LOCAL_REVUES = path.join(DIR, '..', '..', 'poesie-xxe', 'data', 'revues.json');
+const PERSONAL_FILE = process.env.LANIAKEON_PERSONAL_FILE || path.join(os.homedir(), '.laniakeon', 'certificateur-personnel.json');
 function activeLocalBasePath() {
   return !ghToken() && fs.existsSync(AGENT_LOCAL_BASE) ? AGENT_LOCAL_BASE : LOCAL_BASE;
 }
@@ -172,6 +174,10 @@ async function loadBase(fresh) {
   return fetchRemoteBase();
 }
 
+function withPersonal(base) {
+  return applyPersonal(base, readPersonal(PERSONAL_FILE));
+}
+
 function normTxt(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
@@ -206,9 +212,15 @@ function isBadWikiPage(urlOrTitle) {
 }
 
 function authorCountries(a) {
-  const qids = ((a.natQids || []).concat(a.natQid ? [a.natQid] : []));
+  const qids = [];
+  for (const value of [a.natQids, a.natQid]) {
+    for (const item of (Array.isArray(value) ? value : value ? [value] : [])) {
+      const q = String((item && item.id) || item || '');
+      if (NAT_MAP[q] && !qids.includes(q)) qids.push(q);
+    }
+  }
   const out = [];
-  for (const q of qids) { if (NAT_MAP[q] && out.findIndex(x => x.q === q) < 0) out.push({ q, code: NAT_MAP[q][0], name: NAT_MAP[q][1] }); }
+  for (const q of qids) out.push({ q, code: NAT_MAP[q][0], name: NAT_MAP[q][1] });
   return out.sort((x, y) => {
     if (x.q === 'Q142' && y.q !== 'Q142') return -1;
     if (y.q === 'Q142' && x.q !== 'Q142') return 1;
@@ -262,6 +274,7 @@ function searchBase(base, params) {
       pays: authorCountries(a),
       description: (a.description || '').slice(0, 140),
       oeuvres: (a.works || []).length,
+      owned: (a.owned || []).length,
       certifiees: certifiedWorkCount(a),
       certifieesXXe: certifiedWorkCount(a, 'xxe'),
       certifieesXXI: certifiedWorkCount(a, 'xxi'),
@@ -775,6 +788,22 @@ function scheduleAutomaticAgent() {
   }, 3000);
 }
 
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      try { resolve(JSON.parse(body || '{}')); }
+      catch (error) { reject(new Error('Corps JSON invalide.')); }
+    });
+    req.on('error', reject);
+  });
+}
+function sendJson(res, status, payload) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(payload));
+}
+
 const PAGE = require('./interface-page');
 
 const server = http.createServer((req, res) => {
@@ -895,6 +924,31 @@ const server = http.createServer((req, res) => {
     broadcast({ type: 'state', state: publicState() });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
+  } else if (u.pathname === '/api/countries') {
+    sendJson(res, 200, { pays: Object.entries(NAT_MAP).map(([q, value]) => ({ q, code: value[0], name: value[1] })).sort((x, y) => x.name.localeCompare(y.name, 'fr')) });
+  } else if (u.pathname === '/api/authors' && req.method === 'POST') {
+    readJsonBody(req).then(async (input) => {
+      const natQid = String(input.natQid || '').trim();
+      if (natQid && !NAT_MAP[natQid]) throw new Error('Nationalité inconnue.');
+      const base = await loadBase(true);
+      const result = addAuthor(readPersonal(PERSONAL_FILE), Object.assign({}, input, { natQid: natQid || null }), base);
+      writePersonal(PERSONAL_FILE, result.personal);
+      sendJson(res, 200, { ok: true, id: result.author.id });
+    }).catch((error) => sendJson(res, 400, { error: error.message }));
+  } else if (u.pathname === '/api/works' && req.method === 'POST') {
+    readJsonBody(req).then(async (input) => {
+      const base = await loadBase(true);
+      const result = addWork(readPersonal(PERSONAL_FILE), base, String(input.id || ''), input);
+      writePersonal(PERSONAL_FILE, result.personal);
+      sendJson(res, 200, { ok: true, work: result.work });
+    }).catch((error) => sendJson(res, 400, { error: error.message }));
+  } else if (u.pathname === '/api/owned' && req.method === 'POST') {
+    readJsonBody(req).then(async (input) => {
+      const base = await loadBase(true);
+      const result = setOwned(readPersonal(PERSONAL_FILE), base, String(input.id || ''), String(input.title || ''), input.owned);
+      writePersonal(PERSONAL_FILE, result.personal);
+      sendJson(res, 200, { ok: true, owned: result.owned, title: result.title });
+    }).catch((error) => sendJson(res, 400, { error: error.message }));
   } else if (u.pathname === '/api/revues') {
     revueCatalogResponse(u.searchParams).then((payload) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -906,7 +960,7 @@ const server = http.createServer((req, res) => {
   } else if (u.pathname === '/api/search') {
     loadBase(u.searchParams.get('fresh') === '1').then((base) => {
       let payload;
-      try { payload = JSON.stringify(searchBase(base, u.searchParams)); }
+      try { payload = JSON.stringify(searchBase(withPersonal(base), u.searchParams)); }
       catch (se) { console.error('Erreur searchBase:', se.stack || se.message); payload = JSON.stringify({ error: 'Erreur interne : ' + se.message }); }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(payload);
@@ -916,8 +970,11 @@ const server = http.createServer((req, res) => {
     });
   } else if (u.pathname === '/api/author') {
     loadBase(true).then((base) => {
+      const personal = readPersonal(PERSONAL_FILE);
+      const merged = applyPersonal(base, personal);
       const id = u.searchParams.get('id') || '';
-      const a = (base.authors || []).find(x => x.id === id);
+      const a = (merged.authors || []).find(x => x.id === id);
+      const localOnly = personal.authors.some(author => author.id === id);
       if (!a) {
         res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'Auteur introuvable' }));
@@ -940,6 +997,8 @@ const server = http.createServer((req, res) => {
         statutSrc: (a.authorCert && a.authorCert.src) || '',
         sources: (['bnfArk', 'isniId', 'viafId', 'wikidataId']).filter(k => a[k]),
         oeuvres: (a.works || []).length,
+        owned: (a.owned || []).length,
+        localOnly,
         certifiees: certifiedWorkCount(a),
         certifieesXXe: certifiedWorkCount(a, 'xxe'),
         certifieesXXI: certifiedWorkCount(a, 'xxi'),
@@ -951,7 +1010,7 @@ const server = http.createServer((req, res) => {
           const value = certEntry.value;
           const valid = value && (value === 'fiable' || value === 'admin' || hasReliableWorkCert(a, { [certEntry.key]: value }));
           const trace = valid && a.workCertTrace ? a.workCertTrace[certEntry.key] : null;
-          return { t, c: valid ? value : null, trace: trace || null, year: getWorkYear(a, t), periode: getWorkPeriod(a, t) };
+          return { t, c: valid ? value : null, trace: trace || null, year: getWorkYear(a, t), periode: getWorkPeriod(a, t), owned: (a.owned || []).some(work => normWorkKey(work) === normWorkKey(t)) };
         })
       };
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -1037,7 +1096,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     res.end(t);
   } else if (u.pathname === '/api/etat') {
-    loadBase(true).then((base) => {
+    loadBase(true).then((base) => withPersonal(base)).then((base) => {
       const authors = base.authors || [];
       const attente = queueStats();
       let aTraiter = 0, certifies = 0, poetes = 0, ecartes = 0, inconnus = 0, aVerif = 0, sansVerdict = 0, oeuvresPoetiques = 0, oeuvresXXe = 0, oeuvresXXI = 0, oeuvresInconnues = 0;

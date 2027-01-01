@@ -128,7 +128,11 @@ chaque œuvre sur sa fiche et permet de marquer les numéros de revues comme pos
 
 L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider un auteur en répondant
 à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction
-empêchera sa répétition. Le journal complet reste disponible avec les décisions et leurs sources.
+empêchera sa répétition. Le formulaire **Ajouter un auteur** et le champ d'ajout d'œuvre de chaque
+fiche écrivent dans `~/.laniakeon/certificateur-personnel.json`, un stockage local séparé qui est
+fusionné à l'affichage sans modifier la base partagée. Toucher une œuvre bascule sa possession
+📖. Les nationalités utilisent une image de drapeau avec repli emoji et nom accessible.
+Le journal complet reste disponible avec les décisions et leurs sources.
 Il indique explicitement la fin de la recherche, de la certification ou de la mise à jour.
 Le rapport de fin de passage agrège les certifications du chercheur et du second agent, ainsi que
 le nombre d’auteurs intégrés, au lieu de laisser ces activités hors du bilan.
