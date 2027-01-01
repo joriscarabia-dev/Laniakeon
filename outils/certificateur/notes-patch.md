@@ -1,3 +1,9 @@
+## V129 — 2027-01-01
+- Corrige le taux global de V128 : il utilise maintenant tous les auteurs avec leurs certifications
+  avant passage, au lieu de se limiter aux auteurs du lot courant.
+- Restaure la chaîne French corrompue par des séquences Unicode de contrôle et ajoute les tests de
+  non-régression correspondants. Aucune donnée réelle n’est modifiée par ce correctif.
+
 ## V128 — 2027-01-01 19:47 UTC (Jardinier, rapport #8283365226)
 - Ajout du calcul du **taux global** de certification (certifiées/total) pour **tous les auteurs** de la base
 - Ajout du calcul de **l'évolution** de ce taux depuis le dernier passage
