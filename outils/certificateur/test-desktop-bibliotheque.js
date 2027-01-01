@@ -51,6 +51,10 @@ async function request(pathname, options) {
   assert.strictEqual(belgian.data.page.length, 0);
   const multiple = await request('/api/search?q=HTTP&all=1&pays=Q31&pays=Q142');
   assert.strictEqual(multiple.data.page.length, 1);
+  const undatedAuthor = await request('/api/authors', { method: 'POST', body: JSON.stringify({ first: 'Undated', last: 'Local', natQid: 'Q142' }) });
+  assert.strictEqual(undatedAuthor.data.ok, true);
+  const undatedFilter = await request('/api/search?q=Undated&all=1&pays=Q142&siecle=20');
+  assert.strictEqual(undatedFilter.data.page.length, 1, 'une fiche sans dates ne doit pas disparaître du filtre XXe');
 
   const catalog = await request('/api/revues?q=Anthropos');
   assert.strictEqual(catalog.data.page[0].qid, 'Q105300953');

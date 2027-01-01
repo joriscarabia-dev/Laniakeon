@@ -101,6 +101,6 @@ assert.ok(apk.includes('mselState.pays.has(x.q)'));
 assert.ok(apk.includes('data-tab="owned"'));
 assert.ok(apk.includes('id="revue-detail"'));
 assert.ok(!apk.includes("? 'AR' : 'FR'"));
-assert.ok(apk.includes("const APP_VERSION = 'v96';"));
+assert.ok(apk.includes("const APP_VERSION = 'v97';"));
 
 console.log('Tests de la bibliothèque, des revues et des possessions : OK');

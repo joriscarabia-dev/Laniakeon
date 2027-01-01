@@ -58,6 +58,8 @@ leur enrichissement et leur second contrôle sans retraiter toute la base à cha
 recherche, il ne traite que les lots transmis, sans rebalayage des fiches hors lot. Le chercheur recherche
 automatiquement les dates de publication des œuvres après sa certification via Wikidata, BnF, OpenLibrary
 et Google Books, avec un budget partagé borné ; le marqueur évite au second agent de refaire ces recherches.
+Le mode automatique active aussi `--agent-enrich-base` avec `--agent-no-base-certify` : les fiches
+existantes sont complétées par lots bornés, sans recertification massive de la base.
 Le mode complet `--agent` reste disponible en ligne de commande. Pendant **Rechercher** avec intégration
 automatique, les nouvelles découvertes sont transmises brutes au second agent, qui effectue sa passe rapide
 puis, si nécessaire, une certification complète bornée via BnF, OpenLibrary et Google Books (au maximum 8
@@ -128,7 +130,9 @@ ajouts non certifiés et les protections habituelles.
 Les nationalités sont affichées avec un drapeau emoji uniquement ; le nom du pays reste disponible
 dans l'infobulle et le texte d'accessibilité, y compris lorsqu'un auteur en a plusieurs. L'onglet
 **Base et invalidations** propose aussi un filtre de nationalité par cases à cocher avec drapeaux
-(plusieurs pays peuvent être combinés). Les cartes et les
+(plusieurs pays peuvent être combinés). Une fiche sans dates reste visible dans le filtre
+**XXe siècle** au lieu d’être exclue silencieusement ; les dates de vie et les dates d’œuvres
+connues sont utilisées dès qu’elles sont disponibles. Les cartes et les
 fiches affichent la plage allant de l'œuvre poétique certifiée la plus ancienne à la plus récente,
 au lieu des anciens compteurs de siècles. L'application `poesie-xxe` affiche également l'époque de
 chaque œuvre sur sa fiche. Le desktop et l'application `poesie-xxe` permettent de marquer les
@@ -217,6 +221,8 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--sans-dates-oeuvres` | désactive l’enrichissement des dates d’œuvres du chercheur et de l’agent 2 |
 | `--agent-full` | avec `--agent`, autorise les recherches web complètes au lieu de la passe rapide bornée |
 | `--agent-queue-only` | avec `--agent`, limite le second agent à la file et aux fiches associées, sans retraiter toute la base |
+| `--agent-enrich-base` | avec `--agent-queue-only`, autorise aussi le backfill des fiches de la base par lots bornés |
+| `--agent-no-base-certify` | avec `--agent-enrich-base`, enrichit les fiches sans lancer leur certification |
 | `--agent-continuous` | avec `--agent`, répète les passes jusqu’à l’arrêt ; l’interface l’active au lancement |
 | `--agent-interval N` | délai entre deux passes automatiques en millisecondes (défaut 60000) |
 | `--decouvrir-annees N` | avec `--recherche`, borne l’exploration à N années au lieu de continuer jusqu’à l’arrêt |

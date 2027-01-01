@@ -1,3 +1,12 @@
+## V124 — 2027-01-01
+- Corrige la requête SPARQL des profils : les dates sont désormais lues dans `?birth` et `?death`,
+  au lieu de variables jamais sélectionnées. Le backfill remplit réellement les dates Wikidata.
+- Ajoute le mode `--agent-enrich-base` avec `--agent-no-base-certify` : le second agent automatique
+  complète par lots les fiches existantes sans recertifier toute la base.
+- Les fiches sans dates ne disparaissent plus du filtre **XXe siècle** ; les dates de vie et les
+  dates d’œuvres connues sont utilisées lorsqu’elles existent. La PWA passe en **v97**.
+- Ajoute les tests de mapping SPARQL, de backfill sans certification et de filtre avec dates inconnues.
+
 ## V123 — 2027-01-01
 - Le second agent enrichit désormais les candidats encore présents dans la file avant leur
   certification et leur intégration, pas seulement les fiches déjà présentes dans la base.

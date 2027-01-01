@@ -157,7 +157,13 @@ function authorCenturies(author) {
   const workCenturies = authorWorkCenturies(author);
   if (workCenturies.length) return workCenturies;
   const birthCentury = centuryOfYear(author && author.birth);
-  return birthCentury ? [birthCentury] : [];
+  const deathCentury = centuryOfYear(author && author.death);
+  if (!birthCentury && !deathCentury) return [];
+  const first = Math.min(birthCentury || deathCentury, deathCentury || birthCentury);
+  const last = Math.max(birthCentury || deathCentury, deathCentury || birthCentury);
+  const centuries = [];
+  for (let century = first; century <= last && centuries.length < 10; century++) centuries.push(century);
+  return centuries;
 }
 
 function authorCentury(author) {
@@ -165,9 +171,10 @@ function authorCentury(author) {
   return centuries.length ? centuries[0] : null;
 }
 
-function authorHasCentury(author, century) {
+function authorHasCentury(author, century, includeUnknown) {
   const expected = Number(century);
-  return expected > 0 && authorCenturies(author).includes(expected);
+  const centuries = authorCenturies(author);
+  return expected > 0 && (centuries.includes(expected) || !!(includeUnknown && !centuries.length));
 }
 
 module.exports = {
