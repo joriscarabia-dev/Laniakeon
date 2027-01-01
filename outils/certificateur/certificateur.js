@@ -85,7 +85,13 @@ function certificationStats(authors, previousCerts) {
   const certificationRate = rate(certifiedWorks);
   const previousRate = rate(previousCertifiedWorks);
   const rateEvolution = totalWorks > 0 ? ((certifiedWorks - previousCertifiedWorks) / totalWorks * 100).toFixed(1) : '0.0';
-  return { totalWorks, certifiedWorks, previousCertifiedWorks, certificationRate, previousRate, rateEvolution };
+  const allAuthors = authors || [];
+  const allTotalWorks = allAuthors.reduce((sum, a) => sum + (a.works || []).length, 0);
+  const allCertifiedWorks = allAuthors.reduce((sum, a) => sum + countCertified(a.workCert, a), 0);
+  const allPreviousCertifiedWorks = allAuthors.reduce((sum, a) => sum + countCertified(previous.get(a), a), 0);
+  const globalRate = allTotalWorks > 0 ? (allCertifiedWorks / allTotalWorks * 100).toFixed(1) : '0.0';
+  const globalRateEvolution = allTotalWorks > 0 ? ((allCertifiedWorks - allPreviousCertifiedWorks) / allTotalWorks * 100).toFixed(1) : '0.0';
+  return { totalWorks, certifiedWorks, previousCertifiedWorks, certificationRate, previousRate, rateEvolution, globalRate, globalRateEvolution };
 }
 
 function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
@@ -3716,6 +3722,7 @@ async function main() {
   console.log('    ' + statusLine);
   const stats = certificationStats(activeTargets, certsBeforePassage);
   console.log('    Taux de certification : ' + stats.certificationRate + '% (' + (Number(stats.rateEvolution) >= 0 ? '+' : '') + stats.rateEvolution + 'pp vs dernier passage) — priorité 1 : piloter ce taux.');
+  console.log('    Taux global d\u0019\u0153uvres certifi\u001ees : ' + stats.globalRate + '% (' + (Number(stats.globalRateEvolution) >= 0 ? '+' : '') + stats.globalRateEvolution + 'pp vs dernier passage)');
   if (opts.push) console.log('    La base nettoyée a été publiée — l\'application la récupérera via « Mettre à jour la base ».');
   else if (!opts.out) console.log('    Aperçu uniquement : aucune donnée publiée.');
   console.log(endLine);
