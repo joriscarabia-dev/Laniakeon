@@ -1,3 +1,11 @@
+## V127 — 2027-01-01
+- Le certificateur recherche désormais uniquement une issue de journal **ouverte** avant d’en créer une,
+  au lieu de réutiliser un ancien canal fermé. Le canal actif est **#211**.
+- Aligne le Jardinier, sa documentation et son trigger Studio sur #211, avec la variable
+  `JARDINIER_REPORTS_ISSUE` pour surcharger le numéro si nécessaire.
+- Ajoute des tests de routage sans réseau pour vérifier la sélection de l’issue ouverte et la création
+  d’un nouveau canal lorsque nécessaire.
+
 ## V126 — 2027-01-01
 - Élargit la découverte aux occupations de poète spécialisées, aux descriptions FR/EN et à toutes
   les nationalités connues d’un auteur, y compris dans les candidats transmis au second agent.

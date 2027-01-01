@@ -44,15 +44,15 @@ function ghReq(method, urlPath, token, body) {
   });
 }
 
-async function findOrCreateIssue(token) {
-  const r = await ghReq('GET', '/repos/' + REPO + '/issues?state=all&per_page=100&sort=created&direction=desc', token);
+async function findOrCreateIssue(token, request = ghReq) {
+  const r = await request('GET', '/repos/' + REPO + '/issues?state=open&per_page=100&sort=created&direction=desc', token);
   if (r.status === 200 && Array.isArray(r.data)) {
-    const found = r.data.find((i) => !i.pull_request && i.title === ISSUE_TITLE);
+    const found = r.data.find((i) => !i.pull_request && i.state === 'open' && i.title === ISSUE_TITLE);
     if (found) return found.number;
   } else if (r.status === 401 || r.status === 403) {
     throw new Error('jeton refusé par GitHub (code ' + r.status + ') — vérifiez le jeton et sa permission « Issues »');
   }
-  const c = await ghReq('POST', '/repos/' + REPO + '/issues', token, {
+  const c = await request('POST', '/repos/' + REPO + '/issues', token, {
     title: ISSUE_TITLE,
     body: 'Rapports de fin de passage du certificateur, envoyés automatiquement à chaque arrêt (naturel ou manuel).\n\nCanal réservé au journal : les publications de base sont suivies dans #86.\n\U0001F916 Les entrées sont préfixées 🤖 et adressées à l\'agent (Vibe).',
   });
@@ -220,4 +220,4 @@ async function sendReport(rep) {
   return { ok: true, issue: num, comments: posted };
 }
 
-module.exports = { sendReport, header, chunk, ghReq, ISSUE_TITLE, REPO, formatInvalidations, publicInvalidation, updateReportStats, maskSecrets };
+module.exports = { sendReport, header, chunk, ghReq, findOrCreateIssue, ISSUE_TITLE, REPO, formatInvalidations, publicInvalidation, updateReportStats, maskSecrets };
