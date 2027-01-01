@@ -1,3 +1,15 @@
+## V121 — 2027-01-01 12:29 UTC
+- Remplace les compteurs brouillons des cartes d'auteurs par la plage allant de l'œuvre poétique
+  certifiée la plus ancienne à la plus récente, calculée depuis les certifications fiables et leurs dates.
+- Retire le badge de période à côté des noms d'auteurs dans le certificateur et ajoute un filtre de
+  nationalité par drapeau ; les initiales de langue de la PWA sont remplacées par des libellés lisibles.
+- La PWA passe en **v95** : les cases de nationalité utilisent les QID et les drapeaux, les fiches
+  revues ouvrent une biographie, le nombre de numéros et des cases de possession, et un onglet
+  **Possédés** réunit les œuvres d'auteurs et les numéros cochés. Les ajouts et possessions restent
+  locaux à l'appareil ; `base.json`, `removals.json`, `revues.json` et la file réelle ne sont pas modifiés.
+- Ajoute `test-bibliotheque.js` pour les dates certifiées, les drapeaux/QID et la persistance locale
+  des numéros de revues.
+
 ## V120 — 2026-12-31 23:06 UTC
 - Répare `safeUrl` dans le template `interface-page.js` en supprimant la regex fragile : l’URL est analysée avec `new URL`, puis seuls les protocoles HTTP(S) sont acceptés, dans le template comme dans les tests.
 - Cette erreur de syntaxe empêchait l’installation de tous les listeners du certificateur desktop ; les onglets et boutons sont de nouveau fonctionnels.

@@ -16,7 +16,7 @@ const { URL } = require('url');
 const { sendReport, ghReq, REPO, updateReportStats, maskSecrets } = require('./journal');
 const { analyzeInvalidation, authorName, hasReliableWorkCert } = require('./controleur');
 const { queueStats, DEFAULT_QUEUE_FILE, mergeRemovalsData } = require('./pipeline');
-const { getWorkYear, getWorkPeriod, findWorkCert, countCertifiedByPeriod, authorPeriod, authorHasPeriod, authorCentury: authorCenturyFromWorks, authorCenturies, authorHasCentury } = require('./periods');
+const { getWorkYear, getWorkPeriod, findWorkCert, countCertifiedByPeriod, certifiedWorkYearRange, authorPeriod, authorHasPeriod, authorCentury: authorCenturyFromWorks, authorCenturies, authorHasCentury } = require('./periods');
 const { createLogStreamDecoder } = require('./log-channel');
 const { updateRepository } = require('./git-update');
 const { requestIsTrusted, requestIsMutating } = require('./securite');
@@ -181,8 +181,21 @@ function normWorkKey(s) {
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
 }
 
+function reliableCertifiedWorkValue(author, key, value) {
+  return value === 'fiable' || value === 'admin' || hasReliableWorkCert(author, { [key]: value });
+}
+
 function certifiedWorkCount(a, period) {
-  return countCertifiedByPeriod(a, a && a.workCert || {}, period, (author, key, value) => value === 'fiable' || value === 'admin' || hasReliableWorkCert(author, { [key]: value }));
+  return countCertifiedByPeriod(a, a && a.workCert || {}, period, reliableCertifiedWorkValue);
+}
+
+function certifiedWorkYears(a) {
+  return certifiedWorkYearRange(a, a && a.workCert || {}, reliableCertifiedWorkValue);
+}
+
+function certifiedWorkYearFields(a) {
+  const range = certifiedWorkYears(a);
+  return { workYearMin: range.min, workYearMax: range.max };
 }
 
 function isBadWikiPage(urlOrTitle) {
@@ -253,6 +266,7 @@ function searchBase(base, params) {
       certifieesXXe: certifiedWorkCount(a, 'xxe'),
       certifieesXXI: certifiedWorkCount(a, 'xxi'),
       certifieesInconnues: certifiedWorkCount(a, 'inconnu'),
+      ...certifiedWorkYearFields(a),
       periode: authorPeriod(a),
       bio: Boolean(a.bio),
       photo: a.imageUrl || null,
@@ -930,6 +944,7 @@ const server = http.createServer((req, res) => {
         certifieesXXe: certifiedWorkCount(a, 'xxe'),
         certifieesXXI: certifiedWorkCount(a, 'xxi'),
         certifieesInconnues: certifiedWorkCount(a, 'inconnu'),
+        ...certifiedWorkYearFields(a),
         periode: authorPeriod(a),
         oeuvresListe: (a.works || []).map(t => {
           const certEntry = findWorkCert(cert, t);

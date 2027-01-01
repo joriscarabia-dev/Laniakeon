@@ -111,6 +111,20 @@ function countCertifiedByPeriod(author, cert, period, isReliable) {
   }).length;
 }
 
+function certifiedWorkYearRange(author, cert, isReliable) {
+  const known = new Set([].concat(author && author.works || [], author && author.manualWorks || [], author && author.owned || [])
+    .map(periodWorkKey).filter(Boolean));
+  const years = [];
+  for (const [key, value] of Object.entries(cert || {})) {
+    if (!known.has(periodWorkKey(key)) || !isReliable(author, key, value)) continue;
+    const year = yearOf(getWorkYear(author, key));
+    if (year) years.push(year);
+  }
+  return years.length
+    ? { min: Math.min(...years), max: Math.max(...years) }
+    : { min: null, max: null };
+}
+
 function authorPeriod(author) {
   const periods = new Set();
   for (const work of (author && author.works) || []) {
@@ -167,6 +181,7 @@ module.exports = {
   setWorkYear,
   syncWorkYears,
   countCertifiedByPeriod,
+  certifiedWorkYearRange,
   authorPeriod,
   authorHasPeriod,
   centuryOfYear,

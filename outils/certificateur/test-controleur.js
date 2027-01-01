@@ -99,10 +99,10 @@ vm.runInContext(flagDeclaration + '\n' + countryDeclaration + '\nthis.flagHtml =
 assert.strictEqual(flagContext.flagHtml.replace(/<[^>]*>/g, ''), '🇫🇷');
 const apk = fs.readFileSync(__dirname + '/../../poesie-xxe/index.html', 'utf8');
 assert.ok(!apk.includes("n.flag + ' ' + esc(n.name)"));
-assert.ok(apk.includes("const APP_VERSION = 'v94';"));
-assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v94"));
-assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v94"}');
-assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v94.json'));
+assert.ok(apk.includes("const APP_VERSION = 'v95';"));
+assert.ok(fs.readFileSync(__dirname + '/../../poesie-xxe/sw.js', 'utf8').includes("poetes-xxe-v95"));
+assert.strictEqual(fs.readFileSync(__dirname + '/../../poesie-xxe/app-version.json', 'utf8').trim(), '{"version": "v95"}');
+assert.ok(fs.existsSync(__dirname + '/../../poesie-xxe/maj/v95.json'));
 assert.ok(!page.includes('id="e-oeuvres-xxe"'));
 assert.ok(!page.includes('id="e-oeuvres-xxi"'));
 assert.ok(page.includes('id="bperiode"'));
