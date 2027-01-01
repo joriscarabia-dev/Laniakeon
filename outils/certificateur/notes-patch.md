@@ -1,3 +1,11 @@
+## Correctif PWA v96 — 2027-01-01
+- Normalise en mémoire les collections `works`, `owned`, `manualWorks`, `ignoredWorks` et
+  `natQids` lorsqu'une fiche importée ou synchronisée les contient sous une forme non-tableau.
+- Empêche ainsi `sweepJunkWorks` et le rendu de s'interrompre, ce qui rétablit les ajouts,
+  la possession des œuvres et l'affichage des drapeaux. Les fichiers de données réels ne sont pas modifiés.
+- Remplace l'appel `main.scrollTo` par un repli `scrollTop` pour les WebView Android qui ne l'implémentent pas.
+- La PWA passe en **v96** ; le certificateur reste en **V121**.
+
 ## V121 — 2027-01-01 12:29 UTC
 - Remplace les compteurs brouillons des cartes d'auteurs par la plage allant de l'œuvre poétique
   certifiée la plus ancienne à la plus récente, calculée depuis les certifications fiables et leurs dates.

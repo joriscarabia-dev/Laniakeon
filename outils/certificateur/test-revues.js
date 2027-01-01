@@ -146,9 +146,9 @@ async function main() {
   assert.ok(apk.includes('id="view-revues"'));
   assert.ok(apk.includes('data-tab="revues"'));
   assert.ok(apk.includes('id="in-revue-search"'));
-  assert.ok(apk.includes("const APP_VERSION = 'v95';"));
+  assert.ok(apk.includes("const APP_VERSION = 'v96';"));
   const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'sw.js'), 'utf8');
-  assert.ok(sw.includes("poetes-xxe-v95"));
+  assert.ok(sw.includes("poetes-xxe-v96"));
   assert.ok(sw.includes("'./data/revues.json'"));
 
   console.log('Tests des revues : OK');

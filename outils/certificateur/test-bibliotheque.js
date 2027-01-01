@@ -25,6 +25,26 @@ invalidBnf.workCertTrace.poeme.proofType = 'subject';
 assert.deepStrictEqual(certifiedWorkYearRange(invalidBnf, invalidBnf.workCert, reliable), { min: 1950, max: 1950 });
 
 const apk = fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'index.html'), 'utf8');
+const normalizeStart = apk.indexOf('function collectionArray');
+const normalizeEnd = apk.indexOf('function authorCompleteness', normalizeStart);
+assert.ok(normalizeStart >= 0 && normalizeEnd > normalizeStart);
+const normalizeContext = {
+  db: { authors: [{
+    id: 'malformed', status: 'library', works: { 0: 'Oeuvre' }, manualWorks: { Manuel: true },
+    owned: { Oeuvre: true }, natQids: { Q142: 'France' }, natQid: ['Q142'], workCert: 'invalide'
+  }, { id: 'normal', status: 'library' }] }
+};
+vm.createContext(normalizeContext);
+vm.runInContext(apk.slice(normalizeStart, normalizeEnd) + '\nthis.normalized = normalizeDb(db);', normalizeContext);
+const normalized = normalizeContext.normalized.authors[0];
+assert.deepStrictEqual(Array.from(normalized.works), ['Oeuvre']);
+assert.deepStrictEqual(Array.from(normalized.manualWorks), ['Manuel']);
+assert.deepStrictEqual(Array.from(normalized.owned), ['Oeuvre']);
+assert.deepStrictEqual(Array.from(normalized.natQids), ['Q142']);
+assert.strictEqual(normalized.natQid, 'Q142');
+assert.strictEqual(Object.keys(normalized.workCert).length, 0);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(normalizeContext.normalized.authors[1], 'works'), false);
+
 const workStart = apk.indexOf('function normWorkKey');
 const workEnd = apk.indexOf('function authorCertified', workStart);
 assert.ok(workStart >= 0 && workEnd > workStart);
@@ -81,6 +101,6 @@ assert.ok(apk.includes('mselState.pays.has(x.q)'));
 assert.ok(apk.includes('data-tab="owned"'));
 assert.ok(apk.includes('id="revue-detail"'));
 assert.ok(!apk.includes("? 'AR' : 'FR'"));
-assert.ok(apk.includes("const APP_VERSION = 'v95';"));
+assert.ok(apk.includes("const APP_VERSION = 'v96';"));
 
 console.log('Tests de la bibliothèque, des revues et des possessions : OK');
