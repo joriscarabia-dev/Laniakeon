@@ -653,6 +653,7 @@ function needsEnrich(a) { return !a.imageUrl || !a.birth || !a.death || !a.descr
 
 async function enrichAuthorProfiles(base, opts) {
   const authors = base.authors || [];
+  const loadRows = opts && opts.sparqlRows || sparqlRows;
   const BATCH = 150;
   const qidTargets = [], arkTargets = [];
   const byQid = new Map(), byArk = new Map();
@@ -694,11 +695,11 @@ async function enrichAuthorProfiles(base, opts) {
   let anyProcessed = false;
   for (const ch of chunks(qidTargets, BATCH)) {
     const q = 'SELECT ?item ?qid ?image ?birth ?death ?desc WHERE { VALUES ?item { ' + ch.map(x => 'wd:' + x).join(' ') +
-      ' } OPTIONAL { ?item wdt:P18 ?image. } OPTIONAL { ?item wdt:P569 ?b. } OPTIONAL { ?item wdt:P570 ?d. }' +
+      ' } OPTIONAL { ?item wdt:P18 ?image. } OPTIONAL { ?item wdt:P569 ?birth. } OPTIONAL { ?item wdt:P570 ?death. }' +
       ' OPTIONAL { ?item schema:description ?desc. FILTER(LANG(?desc) = "fr") }' +
       ' BIND(REPLACE(STR(?item), "http://www.wikidata.org/entity/", "") AS ?qid) }';
     try {
-      const rows = await sparqlRows(q);
+      const rows = await loadRows(q);
       if (rows.length > 0) anyProcessed = true;
       await applyRows(rows, row => {
         const qq = rowVal(row, 'qid');
@@ -710,11 +711,11 @@ async function enrichAuthorProfiles(base, opts) {
   }
   for (const ch of chunks(arkTargets, BATCH)) {
     const q = 'SELECT ?item ?ark ?qid ?image ?birth ?death ?desc WHERE { VALUES ?ark { ' + ch.map(x => JSON.stringify(x)).join(' ') +
-      ' } ?item wdt:P268 ?ark. OPTIONAL { ?item wdt:P18 ?image. } OPTIONAL { ?item wdt:P569 ?b. } OPTIONAL { ?item wdt:P570 ?d. }' +
+      ' } ?item wdt:P268 ?ark. OPTIONAL { ?item wdt:P18 ?image. } OPTIONAL { ?item wdt:P569 ?birth. } OPTIONAL { ?item wdt:P570 ?death. }' +
       ' OPTIONAL { ?item schema:description ?desc. FILTER(LANG(?desc) = "fr") }' +
       ' BIND(REPLACE(STR(?item), "http://www.wikidata.org/entity/", "") AS ?qid) }';
     try {
-      const rows = await sparqlRows(q);
+      const rows = await loadRows(q);
       if (rows.length > 0) anyProcessed = true;
       await applyRows(rows, row => {
         const ark = String(rowVal(row, 'ark') || '').replace(/^.*\//, '');
@@ -2934,6 +2935,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
   const stats = { invalidated: 0, excluded: 0, pruned: 0, integrated: 0, enriched: 0, certified: 0, removed: 0, flagged: 0, statusChanged: 0, changed: 0, finalized: 0, published: false, written: false, processed: [], excludedAuthors: [] };
   const entries = ctx.entries;
   const needsEnrichment = author => agentNeedsEnrichment(author) || (options.enrichWorkDates === true && agentNeedsWorkDates(author));
+  const certifyBase = options.agentCertifyBase !== false;
   let dirty = false;
   const persist = async () => {
     if (options.dryRun || (!options.push && !options.out)) {
@@ -3064,7 +3066,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
       .filter(author => actionableEntries.some(entry => agentMatchesEntry(author, entry)));
     const baseAuthors = options.includeBase ? Array.from(new Set([
       ...agentTargets(base, needsEnrichment, options.enrichLimit || options.bioCap || 300),
-      ...agentTargets(base, agentNeedsCertification, options.agentLimit || 200)
+      ...(certifyBase ? agentTargets(base, agentNeedsCertification, options.agentLimit || 200) : [])
     ])) : [];
     const priorityAuthors = Array.from(new Set(entryAuthors.concat(baseAuthors)));
     const certificationAuthors = priorityAuthors.filter(author => {
@@ -3072,7 +3074,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
       if (!agentNeedsCertification(author)) return false;
       const entryMatch = actionableEntries.some(entry => agentMatchesEntry(author, entry));
       const baseOnly = options.includeBase && !entryMatch && baseAuthors.includes(author);
-      if (baseOnly) return agentNeedsCertification(author);
+      if (baseOnly) return certifyBase && agentNeedsCertification(author);
       const previouslyCertifiedMatch = actionableEntries.some(entry => previouslyCertified.has(entry) && agentMatchesEntry(author, entry));
       if (options.includeBase && previouslyCertifiedMatch && !existingAuthors.has(author)) return false;
       return existingAuthors.has(author) || previouslyCertifiedMatch;
@@ -3123,7 +3125,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
       stats.changed += enriched.changed;
       if (enriched.changed) dirty = true;
     }
-    if (options.includeBase !== false && options.agentCertify !== false && !agentAborted(options)) {
+    if (options.includeBase !== false && certifyBase && options.agentCertify !== false && !agentAborted(options)) {
       const targets = agentTargets(base, agentNeedsCertification, options.agentLimit || 200);
       const certification = await certifyAgentAuthors(targets, certificationOptions);
       accumulate(certification);
@@ -3150,7 +3152,7 @@ async function runSecondAgent(opts) {
     const removals = opts.removals !== undefined ? opts.removals : (opts.in ? emptyRemovalsData() : await ghDownloadRemovals(opts.repo));
     const queueFile = opts.attenteFile || DEFAULT_QUEUE_FILE;
     const entries = loadQueue(queueFile);
-    const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: opts.includeBase !== false && !opts.agentQueueOnly }), base, removals, {
+    const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: opts.includeBase !== false && (!opts.agentQueueOnly || opts.agentEnrichBase === true) }), base, removals, {
       entries,
       persist: () => saveQueue(queueFile, entries)
     });
@@ -3384,6 +3386,8 @@ function parseArgs(argv) {
     else if (a === '--enrich-limit') o.enrichLimit = parseInt(argv[++i], 10) || 300;
     else if (a === '--agent-full') o.agentFull = true;
     else if (a === '--agent-queue-only') o.agentQueueOnly = true;
+    else if (a === '--agent-enrich-base') o.agentEnrichBase = true;
+    else if (a === '--agent-no-base-certify') o.agentCertifyBase = false;
     else if (a === '--agent-continuous') o.agentContinuous = true;
     else if (a === '--agent-interval') o.agentInterval = parseInt(argv[++i], 10) || 60000;
     else if (a === '--integrer-attente') o.integrerAttente = true;

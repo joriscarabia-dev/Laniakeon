@@ -250,7 +250,7 @@ function searchBase(base, params) {
     if (pays.length && !cs.some(c => pays.includes(c.q) || pays.includes(c.code))) continue;
     const ast = (a.authorCert && a.authorCert.status) || 'sans-info';
     if (statut && ast !== statut) continue;
-    if (siecle && !authorHasCentury(a, siecle)) continue;
+    if (siecle && !authorHasCentury(a, siecle, siecle === 20)) continue;
     if (periode === 'mixte' || periode === 'inconnu') {
       if (authorPeriod(a) !== periode) continue;
     } else if (periode && !authorHasPeriod(a, periode)) continue;
@@ -677,6 +677,8 @@ function startJob(opts) {
   }
   if (opts.agent) args.push('--agent');
   if (opts.agentQueueOnly) args.push('--agent-queue-only');
+  if (opts.agentEnrichBase) args.push('--agent-enrich-base');
+  if (opts.agentCertifyBase === false) args.push('--agent-no-base-certify');
   if (opts.agentContinuous) args.push('--agent-continuous');
   if (opts.agentInterval) args.push('--agent-interval', String(+opts.agentInterval || 60000));
   if (opts.autoIntegrate) args.push('--auto-integrate');
@@ -826,7 +828,7 @@ function normalizeAutomaticAgentOptions(opts) {
 function automaticAgentJobOptions(opts) {
   const push = Boolean(ghToken());
   return Object.assign({
-    integrerAttente: true, agent: true, agentContinuous: true, agentInterval: 60000, autoIntegrate: true, bioCap: 50, agentQueueOnly: true
+    integrerAttente: true, agent: true, agentContinuous: true, agentInterval: 60000, autoIntegrate: true, bioCap: 50, agentQueueOnly: true, agentEnrichBase: true, agentCertifyBase: false
   }, normalizeAutomaticAgentOptions(opts), { push, out: push ? null : AGENT_LOCAL_BASE });
 }
 function startAutomaticAgent(opts) {

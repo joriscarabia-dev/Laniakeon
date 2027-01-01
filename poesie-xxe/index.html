@@ -570,7 +570,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v96';
+const APP_VERSION = 'v97';
 const BUILD_DATE = '01/01/2027';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -1274,14 +1274,22 @@ function authorCenturiesOf(a) {
   const workCenturies = authorWorkCenturiesOf(a);
   if (workCenturies.length) return workCenturies;
   const birthCentury = centuryOfYear(a && a.birth);
-  return birthCentury ? [birthCentury] : [];
+  const deathCentury = centuryOfYear(a && a.death);
+  if (!birthCentury && !deathCentury) return [];
+  const first = Math.min(birthCentury || deathCentury, deathCentury || birthCentury);
+  const last = Math.max(birthCentury || deathCentury, deathCentury || birthCentury);
+  const centuries = [];
+  for (let century = first; century <= last && centuries.length < 10; century++) centuries.push(century);
+  return centuries;
 }
 function authorCenturyOf(a) {
   const centuries = authorCenturiesOf(a);
   return centuries.length ? centuries[0] : null;
 }
 function authorHasCenturyOf(a, century) {
-  return authorCenturiesOf(a).includes(Number(century));
+  const expected = Number(century);
+  const centuries = authorCenturiesOf(a);
+  return centuries.includes(expected) || (expected === 20 && !centuries.length);
 }
 function romanCentury(n) {
   const map = { 1: 'I', 5: 'V', 10: 'X', 50: 'L', 100: 'C' };

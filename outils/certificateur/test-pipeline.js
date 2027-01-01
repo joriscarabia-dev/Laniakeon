@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { runParallelResearch, integrateCertified, finalizeIntegration, queueStats, saveQueue } = require('./pipeline');
 const { quickAuthorDecision, normKey } = require('./controleur');
-const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, runSecondAgent, runAgentCycle, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth, enrichAgentAuthors } = require('./certificateur');
+const { certificationStats, certifyAuthor, parseArgs, runRecherche, runIntegration, runSecondAgent, runAgentCycle, loadRunBase, responseText, isTwentiethCentury, wikidataAuthorsWorksBulk, parseWikidataWorksRows, decouvrirAuteurs, decPoetsFrenchTwentieth, enrichAgentAuthors, enrichAuthorProfiles } = require('./certificateur');
 const { getWorkYear } = require('./periods');
 
 async function main() {
@@ -1188,6 +1188,29 @@ async function main() {
   }
 
   {
+    const author = { fullName: 'Dates Wikidata', wikidataId: 'Qdates', status: 'library', works: ['Poemes'] };
+    const queries = [];
+    const stats = await enrichAuthorProfiles({ authors: [author] }, {
+      sparqlRows: async query => {
+        queries.push(query);
+        return [{
+          qid: { value: 'Qdates' },
+          image: { value: 'https://commons.wikimedia.org/wiki/Special:FilePath/Test.jpg' },
+          birth: { value: '+1943-07-24T00:00:00Z' },
+          death: { value: '+2020-01-01T00:00:00Z' },
+          desc: { value: 'poète français' }
+        }];
+      }
+    });
+    assert.strictEqual(author.birth, '1943');
+    assert.strictEqual(author.death, '2020');
+    assert.strictEqual(stats.dates, 2);
+    assert.ok(queries[0].includes('wdt:P569 ?birth'));
+    assert.ok(queries[0].includes('wdt:P570 ?death'));
+    assert.ok(!queries[0].includes('wdt:P569 ?b.'));
+  }
+
+  {
     const base = { authors: [] };
     const entry = {
       id: 'raw-candidate', fullName: 'Candidat Brut', wikidataId: 'Qrawcandidate',
@@ -1306,6 +1329,41 @@ async function main() {
     assert.strictEqual(parseArgs(['node', 'x', '--agent-queue-only']).agentQueueOnly, true);
   } finally {
     fs.rmSync(queueOnlyDir, { recursive: true, force: true });
+  }
+
+  const backfillDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-backfill-'));
+  try {
+    const baseFile = path.join(backfillDir, 'base.json');
+    const outputFile = path.join(backfillDir, 'out.json');
+    const queueFile = path.join(backfillDir, 'attente.json');
+    fs.writeFileSync(baseFile, JSON.stringify({ authors: [{ id: 'backfill', fullName: 'Fiche À Compléter', wikidataId: 'Qbackfill', status: 'library', works: ['Poemes'], workCert: {} }] }));
+    saveQueue(queueFile, []);
+    let profileCalls = 0;
+    let certificationCalls = 0;
+    await runSecondAgent({
+      in: baseFile, out: outputFile, attenteFile: queueFile,
+      removals: { ecartes: [], invalidations: [] },
+      agentQueueOnly: true, agentEnrichBase: true, agentCertifyBase: false,
+      workers: 1, enrichWorkDates: false,
+      enrichProfiles: async ({ authors }) => {
+        profileCalls++;
+        for (const author of authors) author.birth = '1943';
+        return { dates: authors.length };
+      },
+      enrichAuthorities: async () => ({}),
+      certifyAgent: async author => {
+        certificationCalls++;
+        return { works: author.works, cert: {}, authorDecision: { status: 'inconnu' } };
+      }
+    });
+    const output = JSON.parse(fs.readFileSync(outputFile, 'utf8'));
+    assert.strictEqual(output.authors[0].birth, '1943');
+    assert.strictEqual(profileCalls, 1);
+    assert.strictEqual(certificationCalls, 0, 'le backfill ne doit pas recertifier toute la base');
+    assert.strictEqual(parseArgs(['node', 'x', '--agent-enrich-base', '--agent-no-base-certify']).agentEnrichBase, true);
+    assert.strictEqual(parseArgs(['node', 'x', '--agent-no-base-certify']).agentCertifyBase, false);
+  } finally {
+    fs.rmSync(backfillDir, { recursive: true, force: true });
   }
 
   const agentRetryDir = fs.mkdtempSync(path.join(os.tmpdir(), 'laniakeon-agent-retry-'));
