@@ -1,3 +1,10 @@
+## V130 — 2027-01-01
+- Fiabilise l’ouverture des fiches de revues dans le certificateur et la PWA grâce à une délégation
+  des clics conservée après chaque re-rendu de la liste.
+- La PWA privilégie désormais la version réseau de son shell, avec repli sur le cache hors ligne,
+  pour éviter de rester sur une interface ancienne dont les titres de revues ne réagissaient plus.
+- La PWA passe en **v99** et le certificateur en **V130**.
+
 ## V129 — 2027-01-01
 - Corrige le taux global de V128 : il utilise maintenant tous les auteurs avec leurs certifications
   avant passage, au lieu de se limiter aux auteurs du lot courant.

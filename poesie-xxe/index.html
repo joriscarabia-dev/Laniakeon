@@ -584,7 +584,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v98';
+const APP_VERSION = 'v99';
 const BUILD_DATE = '01/01/2027';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -5298,17 +5298,22 @@ function renderRevueBrowser(rows, statusText) {
       '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">' + esc(r.description || '') + ' · ' + esc(r.qid) + '</div>' +
       '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">📰 ' + issues.length + ' numéro(s) recensé(s)' + (owned ? ' · 📖 ' + owned + ' possédé(s)' : '') + ' — ouvrir la fiche</div></div>';
   }).join('') || '<p class="hint">Aucune revue ne correspond à cette recherche.</p>';
-  if (list.querySelectorAll) {
-    list.querySelectorAll('[data-revue-qid]').forEach(card => {
-      card.addEventListener('click', event => {
-        if (event.target.closest && event.target.closest('a,button,input,label')) return;
-        openRevue(card.getAttribute('data-revue-qid'));
-      });
-    });
-    list.querySelectorAll('[data-revue-open]').forEach(button => {
-      button.addEventListener('click', () => openRevue(button.getAttribute('data-revue-open')));
-    });
-  }
+}
+function bindRevueBrowserEvents() {
+  const list = $('revue-list');
+  if (!list || !list.addEventListener || list.revueBrowserEventsBound) return;
+  list.revueBrowserEventsBound = true;
+  list.addEventListener('click', event => {
+    const target = event.target;
+    const openButton = target && target.closest ? target.closest('[data-revue-open]') : null;
+    if (openButton && (!list.contains || list.contains(openButton))) {
+      openRevue(openButton.getAttribute('data-revue-open'));
+      return;
+    }
+    if (target && target.closest && target.closest('a,button,input,label')) return;
+    const card = target && target.closest ? target.closest('[data-revue-qid]') : null;
+    if (card && (!list.contains || list.contains(card))) openRevue(card.getAttribute('data-revue-qid'));
+  });
 }
 async function loadRevues(fresh) {
   const status = $('revue-status');
@@ -5353,6 +5358,7 @@ async function loadRevues(fresh) {
   const filtered = filterRevueBrowser(rows, '');
   renderRevueBrowser(filtered, filtered.length + ' revue(s) — ' + source + (warning ? ' — ' + warning : '') + (source === 'Wikidata' ? ' — catalogue local et résultats Wikidata fusionnés, résultats bornés, notices non datées exclues.' : ' — catalogue partiel, actualisation Wikidata disponible.'));
 }
+bindRevueBrowserEvents();
 if ($('btn-revue-search')) $('btn-revue-search').addEventListener('click', () => loadRevues(false));
 if ($('btn-revue-wikidata')) $('btn-revue-wikidata').addEventListener('click', () => loadRevues(true));
 if ($('in-revue-search')) $('in-revue-search').addEventListener('keydown', event => { if (event.key === 'Enter') loadRevues(false); });
