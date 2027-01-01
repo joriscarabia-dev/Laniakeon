@@ -896,6 +896,18 @@ async function main() {
   assert.strictEqual(llmOnlyStats.certifiedWorks, 0);
   assert.strictEqual(llmOnlyStats.certificationRate, '0.0');
 
+  const globalAuthor = { works: ['Global'], workCert: { global: 'wd' } };
+  const globalAuthors = statsAuthors.concat(globalAuthor);
+  const globalPreviousCerts = new Map(previousCerts);
+  globalPreviousCerts.set(globalAuthor, {});
+  const globalStats = certificationStats(statsAuthors, previousCerts, globalAuthors, globalPreviousCerts);
+  assert.strictEqual(globalStats.totalWorks, 3);
+  assert.strictEqual(globalStats.globalRate, '75.0');
+  assert.strictEqual(globalStats.globalRateEvolution, '50.0');
+  const certificateurSource = fs.readFileSync(__dirname + '/certificateur.js', 'utf8');
+  assert.ok(!certificateurSource.includes(String.fromCharCode(92) + 'u0019'));
+  assert.ok(!certificateurSource.includes(String.fromCharCode(92) + 'u001e'));
+
   const parallelId = Date.now().toString(36);
   const parallelTitle1 = 'Poème un ' + parallelId;
   const parallelTitle2 = 'Poème deux ' + parallelId;

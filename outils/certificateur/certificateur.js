@@ -75,23 +75,27 @@ function normWorkKey(s) {
     .replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(le|la|les|l|un|une|du|de la|des|d) /, '');
 }
 
-function certificationStats(authors, previousCerts) {
+function certificationStats(authors, previousCerts, globalAuthors, globalPreviousCerts) {
   const previous = previousCerts || new Map();
+  const globalPrevious = globalPreviousCerts || previous;
   const countCertified = (cert, author) => Object.entries(cert || {}).filter(([key, value]) => hasReliableWorkCert(author, { [key]: value }) || USER_CERTS.has(value)).length;
-  const totalWorks = (authors || []).reduce((sum, a) => sum + (a.works || []).length, 0);
-  const certifiedWorks = (authors || []).reduce((sum, a) => sum + countCertified(a.workCert, a), 0);
-  const previousCertifiedWorks = (authors || []).reduce((sum, a) => sum + countCertified(previous.get(a), a), 0);
-  const rate = count => totalWorks > 0 ? (count / totalWorks * 100).toFixed(1) : '0.0';
-  const certificationRate = rate(certifiedWorks);
-  const previousRate = rate(previousCertifiedWorks);
-  const rateEvolution = totalWorks > 0 ? ((certifiedWorks - previousCertifiedWorks) / totalWorks * 100).toFixed(1) : '0.0';
-  const allAuthors = authors || [];
-  const allTotalWorks = allAuthors.reduce((sum, a) => sum + (a.works || []).length, 0);
-  const allCertifiedWorks = allAuthors.reduce((sum, a) => sum + countCertified(a.workCert, a), 0);
-  const allPreviousCertifiedWorks = allAuthors.reduce((sum, a) => sum + countCertified(previous.get(a), a), 0);
-  const globalRate = allTotalWorks > 0 ? (allCertifiedWorks / allTotalWorks * 100).toFixed(1) : '0.0';
-  const globalRateEvolution = allTotalWorks > 0 ? ((allCertifiedWorks - allPreviousCertifiedWorks) / allTotalWorks * 100).toFixed(1) : '0.0';
-  return { totalWorks, certifiedWorks, previousCertifiedWorks, certificationRate, previousRate, rateEvolution, globalRate, globalRateEvolution };
+  const summarize = (list, previousMap) => {
+    const totalWorks = list.reduce((sum, a) => sum + (a.works || []).length, 0);
+    const certifiedWorks = list.reduce((sum, a) => sum + countCertified(a.workCert, a), 0);
+    const previousCertifiedWorks = list.reduce((sum, a) => sum + countCertified(previousMap.get(a), a), 0);
+    const rate = count => totalWorks > 0 ? (count / totalWorks * 100).toFixed(1) : '0.0';
+    return {
+      totalWorks,
+      certifiedWorks,
+      previousCertifiedWorks,
+      certificationRate: rate(certifiedWorks),
+      previousRate: rate(previousCertifiedWorks),
+      rateEvolution: totalWorks > 0 ? ((certifiedWorks - previousCertifiedWorks) / totalWorks * 100).toFixed(1) : '0.0'
+    };
+  };
+  const current = summarize(authors || [], previous);
+  const global = summarize(globalAuthors || authors || [], globalPrevious);
+  return Object.assign(current, { globalRate: global.certificationRate, globalRateEvolution: global.rateEvolution });
 }
 
 function authorName(a) { return [a.first, a.last].filter(Boolean).join(' ') || a.fullName || '—'; }
@@ -3651,6 +3655,7 @@ async function main() {
   process.stderr.write('Étape 3/4 : certification des œuvres (' + activeTargets.length + ' auteurs, ' + (opts.workers || 3) + ' requêtes en parallèle)…\n');
   let totalCertified = 0, totalRemoved = 0, totalFlagged = 0, done = 0;
   const certsBeforePassage = new Map();
+  const globalCertsBeforePassage = new Map(authors.map(a => [a, Object.assign({}, a.workCert || {})]));
   await pool(activeTargets, opts.workers, async a => {
     certsBeforePassage.set(a, Object.assign({}, a.workCert || {}));
     const before = detail.length;
@@ -3720,9 +3725,9 @@ async function main() {
   console.log('✔  PASSAGE TERMINÉ');
   console.log('    ' + summary);
   console.log('    ' + statusLine);
-  const stats = certificationStats(activeTargets, certsBeforePassage);
+  const stats = certificationStats(activeTargets, certsBeforePassage, authors, globalCertsBeforePassage);
   console.log('    Taux de certification : ' + stats.certificationRate + '% (' + (Number(stats.rateEvolution) >= 0 ? '+' : '') + stats.rateEvolution + 'pp vs dernier passage) — priorité 1 : piloter ce taux.');
-  console.log('    Taux global d\u0019\u0153uvres certifi\u001ees : ' + stats.globalRate + '% (' + (Number(stats.globalRateEvolution) >= 0 ? '+' : '') + stats.globalRateEvolution + 'pp vs dernier passage)');
+  console.log('    Taux global d\u0153uvres certifi\u00e9es : ' + stats.globalRate + '% (' + (Number(stats.globalRateEvolution) >= 0 ? '+' : '') + stats.globalRateEvolution + 'pp vs dernier passage)');
   if (opts.push) console.log('    La base nettoyée a été publiée — l\'application la récupérera via « Mettre à jour la base ».');
   else if (!opts.out) console.log('    Aperçu uniquement : aucune donnée publiée.');
   console.log(endLine);
