@@ -120,8 +120,11 @@ par le certificateur. Sans ce déblocage, les invités et les comptes utilisateu
 ajouts non certifiés et les protections habituelles.
 
 Les nationalités sont affichées avec un drapeau emoji uniquement ; le nom du pays reste disponible
-dans l'infobulle et le texte d'accessibilité, y compris lorsqu'un auteur en a plusieurs. L'application
-`poesie-xxe` affiche également l'époque de chaque œuvre sur sa fiche.
+dans l'infobulle et le texte d'accessibilité, y compris lorsqu'un auteur en a plusieurs. L'onglet
+**Base et invalidations** propose aussi un filtre de nationalité par drapeau. Les cartes et les
+fiches affichent la plage allant de l'œuvre poétique certifiée la plus ancienne à la plus récente,
+au lieu des anciens compteurs de siècles. L'application `poesie-xxe` affiche également l'époque de
+chaque œuvre sur sa fiche et permet de marquer les numéros de revues comme possédés.
 
 L'onglet **Base et invalidations** permet de consulter les fiches et d'invalider un auteur en répondant
 à trois questions : pourquoi, quelle erreur le certificateur a-t-il commise, et quelle correction

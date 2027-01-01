@@ -131,6 +131,7 @@ module.exports = `<!doctype html>
           <option value="mixte">XXe + XXIe</option>
           <option value="inconnu">Date inconnue</option>
         </select></div>
+        <div><label>Nationalité</label><select id="bpays"><option value="">Tous les pays</option></select></div>
       </div>
       <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
         <button id="bbtn">Afficher</button>
@@ -198,13 +199,6 @@ module.exports = `<!doctype html>
 const $ = (id) => document.getElementById(id);
 const FLAG = (code) => String.fromCodePoint(...code.split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
 const PERIOD_LABEL = { xxe: 'XXe', xxi: 'XXIe', mixte: 'XXe + XXIe', inconnu: 'date inconnue' };
-const ROMAN_CENTURIES = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX', 'XXI'];
-const siecleLabel = author => {
-  if (Array.isArray(author.siecles) && author.siecles.length) {
-    return author.siecles.map(n => (ROMAN_CENTURIES[n - 1] || String(n)) + 'e s.').join(' + ');
-  }
-  return author.siecle ? author.siecle + 'e s.' : '';
-};
 const periodLabel = value => PERIOD_LABEL[value] || 'date inconnue';
 const periodHtml = value => '<span class="badge" style="font-size:11px">' + escHtml(periodLabel(value)) + '</span>';
 const countryHtml = country => {
@@ -214,12 +208,14 @@ const countryHtml = country => {
   const label = 'Nationalité : ' + country.name;
   return '<span class="nationalite" role="img" aria-label="' + escHtml(label) + '" title="' + escHtml(label) + '">' + flag + '</span>';
 };
-const certCounts = author => {
-  const xxe = author.certifieesXXe || 0;
-  const xxi = author.certifieesXXI || 0;
-  const unknown = author.certifieesInconnues == null ? Math.max(0, (author.certifiees || 0) - xxe - xxi) : author.certifieesInconnues;
-  return (author.certifiees || 0) + ' certifiée(s) · ' + xxe + ' XXe · ' + xxi + ' XXIe' + (unknown ? ' · ' + unknown + ' date(s) inconnue(s)' : '');
+const workDateRangeLabel = author => {
+  const min = Number(author.workYearMin) || null;
+  const max = Number(author.workYearMax) || null;
+  if (!min && !max) return 'dates des œuvres poétiques non documentées';
+  if (!max || min === max) return String(min || max);
+  return min + ' – ' + max;
 };
+const workDateRangeHtml = author => '<div class="muted">Œuvres poétiques : ' + escHtml(workDateRangeLabel(author)) + '</div>';
 const NEWLINE = String.fromCharCode(10);
 let paramsLoaded = false;
 let baseTabActive = false;
@@ -361,6 +357,23 @@ function showListeCachee() {
   bindCards();
   return true;
 }
+function fillBaseCountryOptions(countries) {
+  const select = $('bpays');
+  if (!select) return;
+  const list = Array.isArray(countries) ? countries : [];
+  const signature = list.map(country => [country.q, country.code, country.name].join(':')).join('|');
+  if (select._signature === signature && select.options.length > 1) return;
+  const current = select.value;
+  select._signature = signature;
+  select.innerHTML = '<option value="">Tous les pays</option>';
+  for (const country of list) {
+    const option = document.createElement('option');
+    option.value = country.q || '';
+    option.textContent = (country.code ? FLAG(String(country.code).toUpperCase()) : '') + ' ' + country.name;
+    select.appendChild(option);
+  }
+  select.value = current;
+}
 async function doBase(off, fresh) {
   bOffset = off || 0;
   ficheId = null;
@@ -370,11 +383,13 @@ async function doBase(off, fresh) {
     u.searchParams.set('q', $('bq').value);
     u.searchParams.set('statut', $('bstatut').value);
     u.searchParams.set('periode', $('bperiode').value);
+    u.searchParams.set('pays', $('bpays').value);
     u.searchParams.set('all', '1');
     if (fresh) u.searchParams.set('fresh', '1');
     const d = await (await fetch(u)).json();
     if (d.error) { $('bres').innerHTML = '<p style="color:#a33">' + escHtml(d.error) + '</p>'; return; }
-    const sig = d.total + '|' + d.page.map(a => [a.id, a.statut, a.certifiees, a.certifieesXXe, a.certifieesXXI, a.certifieesInconnues, a.periode, a.siecle, (a.siecles || []).join('/'), (a.pays || []).map(p => p.q || p.code || p.name).join('/')].join(':')).join(',');
+    fillBaseCountryOptions(d.pays);
+    const sig = d.total + '|' + d.page.map(a => [a.id, a.statut, a.certifiees, a.certifieesXXe, a.certifieesXXI, a.certifieesInconnues, a.workYearMin, a.workYearMax, a.periode, a.siecle, (a.siecles || []).join('/'), (a.pays || []).map(p => p.q || p.code || p.name).join('/')].join(':')).join(',');
     if (sig === doBase.lastSig) return;
     doBase.lastSig = sig;
     const y = window.scrollY;
@@ -382,9 +397,9 @@ async function doBase(off, fresh) {
     html += d.page.map(a => {
       const bl = BSTAT[a.statut] || BSTAT['sans-info'];
       return '<div class="aut-card" data-id="' + escHtml(a.id) + '" role="button" tabindex="0" aria-label="Ouvrir la fiche de ' + escHtml(a.nom) + '">' + photoHtml(a.photo, 'aut-photo') +
-        '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">' + escHtml(a.nom) + '</b>' + (a.periode ? periodHtml(a.periode) : '') +
+        '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:16px">' + escHtml(a.nom) + '</b>' +
         (a.pays || []).map(countryHtml).join('') + '<span class="badge ' + bl[1] + '" style="font-size:12px;margin-left:auto">' + bl[0] + '</span></div>' +
-        '<div class="muted">' + (siecleLabel(a) ? escHtml(siecleLabel(a)) + ' · ' : '') + a.oeuvres + ' œuvre(s), ' + certCounts(a) + '</div>' +
+        workDateRangeHtml(a) +
         (a.description ? '<div class="muted">' + escHtml(a.description) + '</div>' : '') + '</div></div>';
     }).join('');
     $('bres').innerHTML = html;
@@ -405,9 +420,9 @@ async function doFiche(id) {
     const bl = BSTAT[d.statut] || BSTAT['sans-info'];
     let h = '<p><button class="secondary" id="bback">← Retour à la liste</button></p>';
     h += '<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">' + photoHtml(d.photo, 'fiche-photo') + '<div style="flex:1;min-width:220px">';
-    h += '<div style="font-size:22px"><b>' + escHtml(d.nom) + '</b> ' + periodHtml(d.periode) + ' ' + (d.pays || []).map(countryHtml).join('') + '</div>';
+    h += '<div style="font-size:22px"><b>' + escHtml(d.nom) + '</b> ' + (d.pays || []).map(countryHtml).join('') + '</div>';
     h += '<div style="margin-top:4px"><span class="badge ' + bl[1] + '">' + bl[0] + '</span> ' + (d.statutSrc ? '<span class="muted">' + escHtml(d.statutSrc) + '</span>' : '') + '</div>';
-    h += '<div class="muted" style="margin-top:4px">' + (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') + (siecleLabel(d) ? ' · ' + escHtml(siecleLabel(d)) : '') + ' · ' + d.oeuvres + ' œuvre(s), ' + certCounts(d) + '</div>';
+    h += '<div class="muted" style="margin-top:4px">' + (d.naissance ? escHtml(d.naissance) + '–' + escHtml(d.deces || '?') : '') + '</div>' + workDateRangeHtml(d);
     if ((d.occupations || []).length) h += '<div class="muted" style="margin-top:4px">' + d.occupations.map(o => escHtml(o)).join(' · ') + '</div>';
     if (d.description) h += '<div class="muted" style="margin-top:6px">' + escHtml(d.description) + '</div>';
     const wikiUrl = safeUrl(d.wikiUrl);
@@ -464,6 +479,7 @@ $('bbtn').addEventListener('click', () => { doBase.lastSig = null; doBase(0, tru
 $('brefresh').addEventListener('click', () => { doBase.lastSig = null; doBase(bOffset, true); });
 $('bstatut').addEventListener('change', () => { doBase.lastSig = null; doBase(0, true); });
 $('bperiode').addEventListener('change', () => { doBase.lastSig = null; doBase(0, true); });
+$('bpays').addEventListener('change', () => { doBase.lastSig = null; doBase(0, true); });
 $('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0, true); });
 $('binvalidations').addEventListener('click', doInvalidations);
 $('rsearch').addEventListener('click', () => doRevues(false));

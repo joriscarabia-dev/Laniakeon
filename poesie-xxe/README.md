@@ -7,13 +7,16 @@ données restent sur votre appareil (stockage local du navigateur).
 ## Fonctionnalités
 
 - **Bibliothèque** : saisie des prénoms et noms d'auteurs, liste, filtre, fiche détaillée.
-  Chaque carte affiche le **nombre de recueils** (✒︎) et d'œuvres possédées (✓), ainsi qu'une
-  étiquette de langue (FR / AR). Un filtre de langue (« Toutes langues / Français / Arabes /
-  Autres ») permet de ne voir qu'un groupe. Un bouton
-  « ☕ Enrichir toute la base » lance la recherche de bios & œuvres pour tous les auteurs,
-  avec progression et arrêt au toucher. Les dates de naissance restent sur la fiche détaillée et ne
-  sont pas répétées dans les cartes compactes ; les nationalités sont affichées en drapeaux emoji,
-  avec le nom du pays en infobulle et en libellé accessible.
+  Chaque carte affiche la période allant de l'œuvre poétique certifiée la plus ancienne à la plus
+  récente, les drapeaux de nationalité et les marqueurs de certification et de possession. Les
+  langues sont écrites en toutes lettres plutôt qu'avec des codes de pays. Un filtre de langue
+  (« Toutes langues / Français / Arabe / Autres ») permet de ne voir qu'un groupe. Les cases de
+  nationalité utilisent les drapeaux et les identifiants Wikidata : cocher 🇫🇷, par exemple,
+  ne conserve que les auteurs français. Un bouton « ☕ Enrichir toute la base » lance la recherche
+  de bios & œuvres pour tous les auteurs, avec progression et arrêt au toucher. Les dates de
+  naissance restent sur la fiche détaillée et ne sont pas répétées dans les cartes compactes ; les
+  nationalités sont affichées en drapeaux emoji, avec le nom du pays en infobulle et en libellé
+  accessible.
 - **Ajouts administrateur** : après avoir déverrouillé le mode administrateur, un auteur ajouté
   manuellement ou depuis une notice, ainsi qu’une œuvre ajoutée depuis sa fiche, est certifié
   d’office avec une preuve `admin`. Les ajouts des invités et des comptes utilisateurs ne sont pas
@@ -29,9 +32,12 @@ données restent sur votre appareil (stockage local du navigateur).
   œuvre contemporaine ne fait pas exclure son auteur et l’année de naissance ne déduit pas celle
   de l’œuvre. Le filtre de siècle utilise ces dates d’œuvres, avec la naissance seulement en repli
   si aucune œuvre n’est datée ; un auteur peut ainsi apparaître dans plusieurs siècles.
-- **Œuvres possédées** : sur la fiche d'un auteur, touchez une œuvre pour la marquer
-  « possédée » ✓ (re-touchez pour dé-marquer). Le marquage est conservé dans la base et
-  l'export JSON.
+- **Œuvres et numéros possédés** : sur la fiche d'un auteur, touchez une œuvre pour la marquer
+  « possédée » 📖 (re-touchez pour dé-marquer). La fiche de chaque revue permet de consulter sa
+  biographie, son nombre de numéros et de cocher les numéros possédés ; un numéro absent du
+  catalogue peut aussi être ajouté manuellement. L'onglet **Possédés** réunit toutes les œuvres
+  d'auteurs et tous les numéros cochés. Les marquages sont conservés dans la base locale et
+  l'export JSON, sans modifier le catalogue publié des revues.
 - **Recherche de bios et d'œuvres** (bouton « Rechercher bio & œuvres » sur chaque fiche) :
   interroge Wikipédia (biographie, dates, description) et Wikidata (œuvres notables,
   professions, photo, dates de naissance et de décès). Quand Wikidata ne liste pas assez
@@ -62,7 +68,7 @@ données restent sur votre appareil (stockage local du navigateur).
   s'étaient arrêtées** au lancement suivant. Les résultats arrivent dans une file de
   **suggestions à valider** (valider, modifier le nom, ignorer, filtrer). Rien n'entre dans
   votre base sans votre validation.
-- **Revues poétiques** (onglet « Revues ») : consultation des revues et magazines poétiques dont la période chevauche le XXe siècle, avec recherche par titre, description ou QID. Le catalogue local `data/revues.json` est un secours partiel sourcé par Wikipédia et Wikidata ; le bouton « Actualiser Wikidata » effectue une requête bornée et le catalogue local reste disponible hors ligne. Ces revues ne sont pas ajoutées à la bibliothèque des auteurs.
+- **Revues poétiques** (onglet « Revues ») : consultation des revues et magazines poétiques dont la période chevauche le XXe siècle, avec recherche par titre, description ou QID. Chaque notice ouvre une fiche avec une biographie courte (complétée depuis Wikipédia si nécessaire), les dates, les liens sources, le nombre de numéros et les cases de possession. Le catalogue local `data/revues.json` est un secours partiel sourcé par Wikipédia et Wikidata ; le bouton « Actualiser Wikidata » effectue une requête bornée et le catalogue local reste disponible hors ligne. Ces revues ne sont pas ajoutées à la bibliothèque des auteurs.
 - **Reprise après interruption** : si le système suspend l'app (écran éteint, autre
   application), la position de la recherche est mémorisée en permanence (année Wikidata en
   cours, notice BnF en cours, pages de catégorie déjà traitées). Rien ne redémarre tout seul :

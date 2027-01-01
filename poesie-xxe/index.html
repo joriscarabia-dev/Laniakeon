@@ -289,7 +289,7 @@
         <button type="button" class="btn secondary msel-btn" id="msb-lang">Toutes langues ▾</button>
         <div class="msel-pop hidden" id="msp-lang">
           <label><input type="checkbox" value="fr"> Français</label>
-          <label><input type="checkbox" value="ar"> Arabes</label>
+          <label><input type="checkbox" value="ar"> Arabe</label>
           <label><input type="checkbox" value="other"> Autres</label>
         </div>
       </div>
@@ -447,6 +447,14 @@
     </div>
   </section>
 
+  <section class="view" id="view-owned">
+    <h2 class="sub">Mes livres et numéros possédés</h2>
+    <div class="card">
+      <p class="hint" style="font-size:13px;color:var(--ink-dim);font-style:italic;margin:0 0 10px">Cette liste est personnelle et conservée sur cet appareil. Touchez une œuvre dans la fiche d’un auteur, ou cochez un numéro dans la fiche d’une revue, pour l’ajouter ici.</p>
+      <div id="owned-list"></div>
+    </div>
+  </section>
+
   <section class="view" id="view-credit">
     <div class="card" style="text-align:center;padding:24px 16px">
       <button class="btn secondary small" id="btn-credit-back" style="margin-bottom:14px">← Retour</button>
@@ -519,6 +527,13 @@
   <div id="detail-body"></div>
 </div>
 
+<div class="detail-overlay" id="revue-detail">
+  <div class="close-bar">
+    <button class="btn secondary small" id="btn-revue-detail-back">← Retour</button>
+  </div>
+  <div id="revue-detail-body"></div>
+</div>
+
 <div id="login-gate" style="display:none;position:fixed;inset:0;z-index:1000;background:#141021;padding:24px;overflow:auto">
   <div class="card" style="max-width:420px;margin:40px auto">
     <h2 class="sub" style="margin:4px 0 12px">Connexion</h2>
@@ -546,6 +561,7 @@
   <button class="active" data-tab="library"><span class="ic">✒︎</span>Bibliothèque</button>
   <button data-tab="discover" id="tab-discover"><span class="ic">✦</span>Découvrir<span class="badge hidden" id="tab-badge">0</span></button>
   <button data-tab="revues" id="tab-revues"><span class="ic">📰</span>Revues</button>
+  <button data-tab="owned" id="tab-owned"><span class="ic">📖</span>Possédés</button>
 </nav>
 
 <script>
@@ -554,8 +570,8 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v94';
-const BUILD_DATE = '31/12/2026';
+const APP_VERSION = 'v95';
+const BUILD_DATE = '01/01/2027';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
   document.getElementById('credit-date').textContent = 'Version publiée le ' + BUILD_DATE;
@@ -785,6 +801,7 @@ function switchTab(name) {
   main.scrollTo({ top: 0 });
   if (name === 'discover') loadRemovalsGuard(false);
   if (name === 'revues') loadRevues(false);
+  if (name === 'owned') renderOwnedList();
   if (name === 'settings') renderSettingsStats();
 }
 $('btn-credit-back').addEventListener('click', () => switchTab('library'));
@@ -931,6 +948,13 @@ const NAT_MAP = {
   Q912: ['ML', 'Mali'], Q1008: ['CI', 'Côte d’Ivoire'], Q1006: ['GN', 'Guinée'], Q1009: ['CM', 'Cameroun'],
   Q1019: ['MG', 'Madagascar'], Q27: ['IE', 'Irlande']
 };
+function flagForCode(code) {
+  return String(code || '').toUpperCase().split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65);
+}
+function flagEmoji(code) {
+  const points = flagForCode(code);
+  return points.length === 2 ? String.fromCodePoint(...points) : '';
+}
 function natInfo(a) {
   const qids = [];
   for (const q of ((a.natQids || []).concat(a.natQid ? [a.natQid] : []))) {
@@ -944,8 +968,7 @@ function natInfo(a) {
   });
   return qids.map(q => {
     const e = NAT_MAP[q];
-    const flag = String.fromCodePoint(...e[0].split('').map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
-    return { q: q, code: e[0], flag: flag, name: e[1] };
+    return { q: q, code: e[0], flag: flagEmoji(e[0]), name: e[1] };
   });
 }
 
@@ -1131,6 +1154,41 @@ function workPeriodOfYear(value) {
 function workPeriodOf(a, title) {
   return workPeriodOfYear(workYearOf(a, title));
 }
+function workCertTraceOf(a, title) {
+  const traces = (a && a.workCertTrace) || {};
+  const key = normWorkKey(title);
+  const raw = String(title || '').toLowerCase().trim();
+  const direct = traces[title] || traces[key] || traces[raw];
+  if (direct) return direct;
+  const match = Object.entries(traces).find(([stored]) =>
+    (key && normWorkKey(stored) === key) || String(stored).toLowerCase().trim() === raw);
+  return match ? match[1] : null;
+}
+function workCertIsReliable(a, title) {
+  const cert = workCertOf(a, title);
+  if (!cert || cert === 'llm') return false;
+  if (cert === 'bnf') {
+    const trace = workCertTraceOf(a, title) || {};
+    return (trace.proofType === 'subject' || trace.proofType === 'genre') &&
+      String(trace.sourceCode || '').toLowerCase() === 'bnf' && trace.verdict === 'poetic';
+  }
+  return ['wd', 'ol', 'gb', 'fiable', 'admin'].includes(cert);
+}
+function workDateRangeLabel(a) {
+  const titles = [].concat((a && a.works) || [], (a && a.manualWorks) || [], (a && a.owned) || []);
+  const seen = new Set();
+  const years = [];
+  for (const title of titles) {
+    const key = normWorkKey(title);
+    if (!key || seen.has(key) || !workCertIsReliable(a, title)) continue;
+    seen.add(key);
+    const match = String(workYearOf(a, title) || '').match(/(\d{4})/);
+    if (match) years.push(Number(match[1]));
+  }
+  if (!years.length) return 'dates des œuvres poétiques non documentées';
+  const min = Math.min(...years), max = Math.max(...years);
+  return min === max ? String(min) : min + ' – ' + max;
+}
 const CERT_SRC_LABEL = { bnf: 'BnF', wd: 'Wikidata', ol: 'OpenLibrary', gb: 'Google Books', fiable: 'Référence fiable', llm: 'IA historique', gnd: 'GND', idref: 'IdRef', admin: 'Admin' };
 function workCertOf(a, w) {
   const wc = a && a.workCert;
@@ -1195,8 +1253,15 @@ function updateMselButtons() {
     $(btnId).textContent = s.size === 0 ? all : Array.from(s).join(', ');
   };
   lbl('msb-lang', 'lang', 'Toutes langues \u25be');
-  lbl('msb-pays', 'pays', 'Tous pays \u25be');
   lbl('msb-siecle', 'siecle', 'Tous si\u00e8cles \u25be');
+  const selected = Array.from(mselState.pays).map(q => {
+    const entry = NAT_MAP[q];
+    return entry ? { q: q, name: entry[1], flag: flagEmoji(entry[0]) } : null;
+  }).filter(Boolean);
+  const countryButton = $('msb-pays');
+  countryButton.textContent = selected.length ? selected.map(country => country.flag).join(' ') : 'Tous pays \u25be';
+  countryButton.title = selected.length ? selected.map(country => country.name).join(', ') : 'Filtrer par nationalité';
+  countryButton.setAttribute('aria-label', countryButton.title);
 }
 function mselBind(btnId, popId, key) {
   const btn = $(btnId), pop = $(popId);
@@ -1222,14 +1287,17 @@ document.addEventListener('click', e => {
 function fillFilterOptions(lib) {
   const popP = $('msp-pays'), popS = $('msp-siecle');
   if (popP) {
-    const names = {};
-    for (const a of lib) { const n = natInfo(a); if (n) for (const country of n) names[country.name] = true; }
-    const list = Object.keys(names).sort((x, y) => x.localeCompare(y, 'fr'));
+    const countries = {};
+    for (const a of lib) { const n = natInfo(a); if (n) for (const country of n) countries[country.q] = country; }
+    const list = Object.keys(countries).sort((x, y) => countries[x].name.localeCompare(countries[y].name, 'fr'));
     const sig = list.join('|');
     if (popP._sig !== sig) {
       popP._sig = sig;
-      popP.innerHTML = list.map(n =>
-        '<label><input type="checkbox" value="' + esc(n) + '"' + (mselState.pays.has(n) ? ' checked' : '') + '> ' + esc(n) + '</label>').join('');
+      popP.innerHTML = list.map(q => {
+        const country = countries[q];
+        return '<label><input type="checkbox" value="' + esc(q) + '"' + (mselState.pays.has(q) ? ' checked' : '') + '> ' +
+          '<span role="img" aria-label="' + esc(country.name) + '" title="' + esc(country.name) + '">' + country.flag + '</span> ' + esc(country.name) + '</label>';
+      }).join('');
     }
   }
   if (popS) {
@@ -1263,7 +1331,7 @@ function renderLibrary() {
     .filter(a => {
       if (!mselState.pays.size) return true;
       const n = natInfo(a);
-      return !!(n && n.some(x => mselState.pays.has(x.name)));
+      return !!(n && n.some(x => mselState.pays.has(x.q)));
     })
     .filter(a => {
       if (!mselState.siecle.size) return true;
@@ -1312,12 +1380,12 @@ function renderLibrary() {
         '<div class="avatar">' + esc(initials || '?') + (imageUrl ? '<img src="' + esc(imageUrl) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</div>' +
         '<div class="meta">' +
           '<div class="name">' + esc(displayName(a)) + '</div>' +
+          '<div class="dates">Œuvres poétiques : ' + esc(workDateRangeLabel(a)) + '</div>' +
           ((nat && nat.length) ? nat.map(n => '<span class="tag gold flag" role="img" aria-label="Nationalit\u00e9 : ' + esc(n.name) + '" title="Nationalit\u00e9 : ' + esc(n.name) + '">' + n.flag + '</span>').join('') : '') +
-          (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? 'AR' : 'FR') + '</span>' : '') +
-          (a.works && a.works.length ? '<span class="tag gold">\u2726 ' + a.works.length + ' recueil(s)</span>' : '') +
-          (authorCertified(a) ? '<span class="tag cert" title="Certifié par le certificateur — ' + esc((a.authorCert || {}).src || '') + '">\u2713 Certifié</span>' : '') +
+          (authorLangTag(a) !== 'other' ? '<span class="tag purple" title="Langue : ' + (authorLangTag(a) === 'ar' ? 'arabe' : 'fran\u00e7aise') + '">' + (authorLangTag(a) === 'ar' ? '🌐 Arabe' : '🌐 Français') + '</span>' : '') +
+          (authorCertified(a) ? '<span class="tag cert" title="Certifié par le certificateur — ' + esc((a.authorCert || {}).src || '') + '">✅ Certifié</span>' : '') +
           (authorPoeteBio(a) ? '<span class="tag purple" title="' + esc((a.authorCert || {}).src || 'Poète confirmé par sa biographie') + '">\u2720 Poète</span>' : '') +
-          (a.owned && a.owned.length ? '<span class="tag purple">\u2713 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
+          (a.owned && a.owned.length ? '<span class="tag purple">📖 ' + a.owned.length + ' poss\u00e9d\u00e9e(s)</span>' : '') +
         '</div>' +
       '</div>';
   }
@@ -1368,7 +1436,7 @@ function renderSettingsStats() {
     '<div>Œuvres recensées : <b>' + fmt(totalWorks) + '</b> — possédées : <b>' + fmt(totalOwned) + '</b></div>' +
     '<div>Couverture : bio <b>' + fmt(withBio) + '/' + fmt(lib.length) + '</b> · œuvres <b>' + fmt(withWorks) + '/' + fmt(lib.length) + '</b></div>' +
     '<div>Fiches à compléter : <b>' + fmt(empty) + '</b></div>' +
-    '<div>Langues : FR <b>' + fmt(nFr) + '</b> · AR <b>' + fmt(nAr) + '</b> · autre <b>' + fmt(lib.length - nFr - nAr) + '</b></div>' +
+    '<div>Langues : Français <b>' + fmt(nFr) + '</b> · Arabe <b>' + fmt(nAr) + '</b> · autre <b>' + fmt(lib.length - nFr - nAr) + '</b></div>' +
     ((baseVer || baseUp) ? '<div>Base GitHub : ' + (baseVer ? '<b>v' + esc(baseVer) + '</b>' : 'version inconnue') + (baseUp ? ' — publiée le <b>' + fmtDate(baseUp) + '</b>' : '') + '</div>' : '') +
     (lastCheck ? '<div>Dernière vérification : <b>' + agoTxt(lastCheck) + '</b></div>' : '');
 }
@@ -2175,7 +2243,7 @@ $('btn-gh-load').addEventListener('click', async () => {
   try {
     const parsed = JSON.parse(await ghRawFile(c.path));
     if (!Array.isArray(parsed.authors)) throw new Error('format inattendu');
-    db = parsed;
+    db = mergeRevuePersonalData(parsed);
     save();
     renderLibrary();
     renderSuggestions();
@@ -3580,7 +3648,7 @@ function renderDetail(id) {
       : '<div class="empty">Aucune œuvre répertoriée pour l\'instant.</div>') +
     '<div class="row" style="margin-top:10px">' +
       '<input type="text" id="in-new-work" placeholder="Œuvre manquante ? « Titre, 1946 »" autocomplete="off" aria-label="Titre de l’œuvre à ajouter" title="Ajouter une œuvre manquante">' +
-      '<button class="btn secondary" id="btn-add-work" style="flex:0 0 auto" aria-label="Ajouter cette œuvre" title="Ajouter cette œuvre">＋</button>' +
+      '<button class="btn secondary" id="btn-add-work" style="flex:0 0 auto" aria-label="Ajouter cette œuvre" title="Ajouter cette œuvre">＋ Ajouter</button>' +
     '</div>' +
     '<div class="src-links">' +
       (wikiUrl && !isBadWikiPage(wikiUrl) ? '<a href="' + esc(wikiUrl) + '" target="_blank" rel="noopener noreferrer">Article Wikipédia ↗</a>' : '') +
@@ -3628,6 +3696,7 @@ function renderDetail(id) {
     else a.owned.push(w);
     save();
     renderDetail(id);
+    renderOwnedList();
   }));
   body.querySelectorAll('.works-list .wk-x').forEach(btn => btn.addEventListener('click', e => {
     e.stopPropagation();
@@ -3640,6 +3709,7 @@ function renderDetail(id) {
     a.owned = (a.owned || []).filter(x => x !== w);
     save();
     renderDetail(id);
+    renderOwnedList();
     toast('Œuvre écartée — elle ne reviendra pas aux prochaines recherches.');
   }));
   const wsort = $('in-works-sort');
@@ -5084,6 +5154,8 @@ function normalizeRevueBrowser(row) {
     inception: revueYear(source.inception || source.annee || source.year),
     fin: revueYear(source.fin || source.end || source.death),
     description: String(val(source.desc || source.description || '') || '').trim(),
+    bio: String(val(source.bio || source.desc || source.description || '') || '').trim(),
+    issues: Array.isArray(source.issues) ? source.issues : [],
     url: String(val(source.url || '') || 'https://www.wikidata.org/wiki/' + qid),
     wikiUrl: /^https?:\/\//i.test(wiki) ? wiki : null
   };
@@ -5114,11 +5186,26 @@ function renderRevueBrowser(rows, statusText) {
     const url = safeUrl(r.url);
     const wiki = safeUrl(r.wikiUrl);
     const dates = r.inception ? String(r.inception) + (r.fin ? ' – ' + String(r.fin) : ' –') : 'date non documentée';
-    return '<div class="card" style="margin:0 0 8px;padding:12px"><b>' + esc(r.titre) + '</b> <span class="badge">' + esc(dates) + '</span>' +
+    const issues = revueIssues(r);
+    const owned = issues.filter(issue => issue.owned).length;
+    return '<div class="card revue-card" data-revue-qid="' + esc(r.qid) + '" role="button" tabindex="0" style="margin:0 0 8px;padding:12px;cursor:pointer"><b>' + esc(r.titre) + '</b> <span class="badge">' + esc(dates) + '</span>' +
       '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">' + esc(r.description || '') + ' · ' + esc(r.qid) + '</div>' +
+      '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">📰 ' + issues.length + ' numéro(s) recensé(s)' + (owned ? ' · 📖 ' + owned + ' possédé(s)' : '') + ' — ouvrir la fiche</div>' +
       (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
       (wiki ? ' · <a href="' + esc(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') + '</div>';
   }).join('') || '<p class="hint">Aucune revue ne correspond à cette recherche.</p>';
+  if (list.querySelectorAll) {
+    list.querySelectorAll('[data-revue-qid]').forEach(card => {
+      const open = () => openRevue(card.getAttribute('data-revue-qid'));
+      card.addEventListener('click', event => {
+        if (event.target.closest && event.target.closest('a,button,input,label')) return;
+        open();
+      });
+      card.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+      });
+    });
+  }
 }
 async function loadRevues(fresh) {
   const status = $('revue-status');
@@ -5166,6 +5253,253 @@ async function loadRevues(fresh) {
 if ($('btn-revue-search')) $('btn-revue-search').addEventListener('click', () => loadRevues(false));
 if ($('btn-revue-wikidata')) $('btn-revue-wikidata').addEventListener('click', () => loadRevues(true));
 if ($('in-revue-search')) $('in-revue-search').addEventListener('keydown', event => { if (event.key === 'Enter') loadRevues(false); });
+
+/* ================= Fiches revues, numéros et livres possédés ================= */
+
+let revueDetailId = null;
+const revueBioRequests = new Set();
+function mergeRevuePersonalData(base) {
+  const local = typeof db === 'undefined' ? {} : db;
+  const merged = Object.assign({}, base || {});
+  for (const key of ['revueIssues', 'revueOwned']) {
+    const result = Object.assign({}, (base && base[key]) || {});
+    for (const [qid, values] of Object.entries(local[key] || {})) {
+      const remoteValues = Array.isArray(result[qid]) ? result[qid] : [];
+      result[qid] = Array.isArray(values)
+        ? Array.from(new Set(remoteValues.concat(values)))
+        : (result[qid] || values);
+    }
+    merged[key] = result;
+  }
+  merged.revueBios = Object.assign({}, (base && base.revueBios) || {}, local.revueBios || {});
+  return merged;
+}
+function revueStore() {
+  if (typeof db === 'undefined') return { revueIssues: {}, revueOwned: {}, revueBios: {} };
+  if (!db.revueIssues || typeof db.revueIssues !== 'object') db.revueIssues = {};
+  if (!db.revueOwned || typeof db.revueOwned !== 'object') db.revueOwned = {};
+  if (!db.revueBios || typeof db.revueBios !== 'object') db.revueBios = {};
+  return db;
+}
+function revueIssueKey(qid, title, year) {
+  return String(qid || '').toUpperCase() + '|' + revueNorm(title) + '|' + (year ? String(revueYear(year) || year) : '');
+}
+function normalizeRevueIssue(qid, raw) {
+  const source = typeof raw === 'string' ? { title: raw } : (raw || {});
+  const title = String(source.title || source.titre || source.nom || source.label || '').trim();
+  if (!title) return null;
+  const year = source.year || source.annee || source.date || source.inception || '';
+  return { key: revueIssueKey(qid, title, year), title: title, year: year ? String(year) : '' };
+}
+function revueIssues(revue) {
+  const store = revueStore();
+  const qid = String((revue && revue.qid) || '').toUpperCase();
+  const owned = new Set(store.revueOwned[qid] || []);
+  const seen = new Set();
+  const issues = [];
+  const rawIssues = [].concat((revue && revue.issues) || [], store.revueIssues[qid] || []);
+  for (const raw of rawIssues) {
+    const issue = normalizeRevueIssue(qid, raw);
+    if (!issue || seen.has(issue.key)) continue;
+    seen.add(issue.key);
+    issue.owned = owned.has(issue.key);
+    issues.push(issue);
+  }
+  issues.sort((a, b) => {
+    const ay = revueYear(a.year), by = revueYear(b.year);
+    if (ay && by && ay !== by) return ay - by;
+    if (ay && !by) return -1;
+    if (!ay && by) return 1;
+    return a.title.localeCompare(b.title, 'fr');
+  });
+  return issues;
+}
+function findRevueRow(qid) {
+  const wanted = String(qid || '').toUpperCase();
+  for (const raw of revueCatalogRows || []) {
+    const revue = normalizeRevueBrowser(raw);
+    if (revue && revue.qid.toUpperCase() === wanted) return revue;
+  }
+  return null;
+}
+function refreshRevueBrowser() {
+  const list = $('revue-list');
+  if (!list || !revueCatalogRows.length) return;
+  renderRevueBrowser(filterRevueBrowser(revueCatalogRows, ''), $('revue-status') ? $('revue-status').textContent : '');
+}
+function setRevueIssueOwned(qid, key, owned) {
+  const store = revueStore();
+  const values = new Set(store.revueOwned[qid] || []);
+  if (owned) values.add(key); else values.delete(key);
+  store.revueOwned[qid] = Array.from(values);
+  if (typeof save === 'function') save();
+}
+function addRevueIssue(qid, rawTitle, rawYear) {
+  let title = String(rawTitle || '').trim();
+  let year = String(rawYear || '').trim();
+  if (!title) { toast('Indiquez le titre du numéro.'); return; }
+  const match = title.match(/[,;]\s*((?:18|19|20)\d{2})\s*$/);
+  if (match) {
+    year = match[1];
+    title = title.slice(0, match.index).trim();
+  }
+  const store = revueStore();
+  const issue = normalizeRevueIssue(qid, { title: title, year: year });
+  if (!issue) return;
+  const existing = revueIssues({ qid: qid, issues: [] });
+  if (existing.some(item => item.key === issue.key)) { toast('Ce numéro est déjà dans la fiche.'); return; }
+  store.revueIssues[qid] = store.revueIssues[qid] || [];
+  store.revueIssues[qid].push({ title: title, year: year || null });
+  if (typeof save === 'function') save();
+  renderRevueDetail(qid);
+  refreshRevueBrowser();
+  renderOwnedList();
+  toast('Numéro ajouté à la fiche de la revue.');
+}
+function renderRevueDetail(qid) {
+  const revue = findRevueRow(qid);
+  const body = $('revue-detail-body');
+  if (!revue || !body) return;
+  const store = revueStore();
+  const issues = revueIssues(revue);
+  const owned = issues.filter(issue => issue.owned).length;
+  const bio = store.revueBios[revue.qid] || revue.bio || revue.description || '';
+  const dates = revue.inception ? String(revue.inception) + (revue.fin ? ' – ' + String(revue.fin) : ' –') : 'date non documentée';
+  const url = safeUrl(revue.url), wiki = safeUrl(revue.wikiUrl);
+  body.innerHTML =
+    '<h3>' + esc(revue.titre) + '</h3>' +
+    '<div class="dates">' + esc(dates) + ' · ' + esc(revue.qid) + '</div>' +
+    '<h2 class="sub">Biographie</h2>' +
+    (bio ? '<p class="bio">' + esc(bio) + '</p>' : '<div class="empty">Aucune biographie disponible pour cette revue.</div>') +
+    '<div class="src-links">' +
+      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
+      (wiki ? '<a href="' + esc(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') +
+    '</div>' +
+    '<h2 class="sub">Numéros recensés (' + issues.length + ')' + (owned ? ' — 📖 ' + owned + ' possédé(s)' : '') + '</h2>' +
+    '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic">Cochez les numéros que vous possédez. Les ajouts et les cases sont conservés sur cet appareil.</p>' +
+    (issues.length
+      ? '<ul class="works-list">' + issues.map(issue =>
+          '<li' + (issue.owned ? ' class="owned"' : '') + '><label style="display:flex;align-items:baseline;gap:8px;flex:1;cursor:pointer">' +
+            '<input type="checkbox" data-issue-key="' + esc(issue.key) + '"' + (issue.owned ? ' checked' : '') + ' aria-label="Marquer ' + esc(issue.title) + ' comme possédé">' +
+            '<span>' + esc(issue.title) + (issue.year ? ' <span style="color:var(--ink-dim);font-size:12px">· ' + esc(issue.year) + '</span>' : '') + '</span>' +
+          '</label></li>').join('') + '</ul>'
+      : '<div class="empty">Aucun numéro recensé. Ajoutez le premier ci-dessous.</div>') +
+    '<div class="row" style="margin-top:12px">' +
+      '<input type="text" id="in-revue-issue" placeholder="Numéro : titre, année" autocomplete="off" aria-label="Titre du numéro à ajouter">' +
+      '<button class="btn secondary" id="btn-add-revue-issue" style="flex:0 0 auto">＋ Ajouter</button>' +
+    '</div>';
+  body.querySelectorAll('[data-issue-key]').forEach(input => input.addEventListener('change', () => {
+    setRevueIssueOwned(revue.qid, input.getAttribute('data-issue-key'), input.checked);
+    renderRevueDetail(revue.qid);
+    refreshRevueBrowser();
+    renderOwnedList();
+  }));
+  const add = () => {
+    const input = $('in-revue-issue');
+    addRevueIssue(revue.qid, input ? input.value : '', '');
+  };
+  const addButton = $('btn-add-revue-issue');
+  if (addButton) addButton.addEventListener('click', add);
+  const addInput = $('in-revue-issue');
+  if (addInput) addInput.addEventListener('keydown', event => { if (event.key === 'Enter') add(); });
+}
+async function enrichRevueBio(revue) {
+  const store = revueStore();
+  const qid = revue.qid;
+  if (!revue.wikiUrl || store.revueBios[qid] || revueBioRequests.has(qid) || typeof apiJSON !== 'function') return;
+  revueBioRequests.add(qid);
+  try {
+    let title = revue.titre;
+    try {
+      const wiki = new URL(revue.wikiUrl);
+      const part = wiki.pathname.split('/wiki/')[1];
+      if (part) title = decodeURIComponent(part).replace(/_/g, ' ');
+    } catch (e) { /* utilise le titre du catalogue */ }
+    const url = 'https://fr.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=1&explaintext=1&format=json&origin=*&titles=' + encodeURIComponent(title);
+    const data = await apiJSON(url);
+    const pages = (data.query && data.query.pages) || {};
+    const page = Object.values(pages)[0];
+    const extract = String((page && page.extract) || '').trim().slice(0, 1400);
+    if (extract) {
+      store.revueBios[qid] = extract;
+      if (typeof save === 'function') save();
+      if (revueDetailId === qid) renderRevueDetail(qid);
+    }
+  } catch (e) {
+    console.warn('Bio de revue indisponible', e);
+  } finally {
+    revueBioRequests.delete(qid);
+  }
+}
+async function openRevue(qid) {
+  let revue = findRevueRow(qid);
+  if (!revue) {
+    await loadRevues(false);
+    revue = findRevueRow(qid);
+  }
+  if (!revue) { toast('Revue introuvable dans le catalogue.'); return; }
+  revueDetailId = revue.qid;
+  renderRevueDetail(revue.qid);
+  const overlay = $('revue-detail');
+  if (overlay) { overlay.classList.add('open'); overlay.scrollTop = 0; }
+  enrichRevueBio(revue);
+}
+function closeRevueDetailUI() {
+  const overlay = $('revue-detail');
+  if (overlay) overlay.classList.remove('open');
+  revueDetailId = null;
+}
+if ($('btn-revue-detail-back')) $('btn-revue-detail-back').addEventListener('click', closeRevueDetailUI);
+
+async function renderOwnedList() {
+  const list = $('owned-list');
+  if (!list) return;
+  if (!revueCatalogLoaded && typeof loadRevues === 'function') {
+    try { await loadRevues(false); } catch (e) { /* les livres d’auteurs restent affichés */ }
+  }
+  const entries = [];
+  const seen = new Set();
+  for (const author of libraryAuthors()) {
+    for (const title of author.owned || []) {
+      const key = 'author|' + author.id + '|' + normWorkKey(title);
+      if (!title || seen.has(key)) continue;
+      seen.add(key);
+      entries.push({ kind: 'author', id: author.id, qid: '', title: title, year: workYearOf(author, title), owner: authorName(author) });
+    }
+  }
+  const store = revueStore();
+  const qids = new Set();
+  for (const raw of revueCatalogRows || []) {
+    const revue = normalizeRevueBrowser(raw);
+    if (revue) qids.add(revue.qid);
+  }
+  for (const qid of Object.keys(store.revueOwned || {})) qids.add(qid);
+  for (const qid of Object.keys(store.revueIssues || {})) qids.add(qid);
+  for (const qid of qids) {
+    const revue = findRevueRow(qid) || { qid: qid, titre: qid, issues: [] };
+    for (const issue of revueIssues(revue)) {
+      if (!issue.owned) continue;
+      const key = 'revue|' + qid + '|' + issue.key;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      entries.push({ kind: 'revue', id: '', qid: qid, title: issue.title, year: issue.year, owner: revue.titre });
+    }
+  }
+  entries.sort((a, b) => a.owner.localeCompare(b.owner, 'fr') || a.title.localeCompare(b.title, 'fr'));
+  list.innerHTML = entries.length
+    ? '<p class="hint" style="display:block;font-size:13px;color:var(--ink-dim)">' + entries.length + ' livre(s) ou numéro(s) possédé(s).</p>' + entries.map(entry =>
+        '<div class="card" style="margin:0 0 8px;padding:12px"><b>📖 ' + esc(entry.title) + '</b>' +
+        (entry.year ? ' <span style="color:var(--ink-dim);font-size:13px">· ' + esc(entry.year) + '</span>' : '') +
+        '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">' + (entry.kind === 'author' ? 'Œuvre de ' : 'Numéro de ') + esc(entry.owner) + '</div>' +
+        '<button class="btn secondary small" data-owned-open="' + entry.kind + '" data-id="' + esc(entry.id) + '" data-qid="' + esc(entry.qid) + '" style="margin-top:8px">Ouvrir la fiche</button></div>').join('')
+    : '<div class="empty">Aucun livre marqué comme possédé. Touchez une œuvre dans une fiche auteur ou cochez un numéro de revue.</div>';
+  if (list.querySelectorAll) {
+    list.querySelectorAll('[data-owned-open]').forEach(button => button.addEventListener('click', () => {
+      if (button.getAttribute('data-owned-open') === 'author') openDetail(button.getAttribute('data-id'));
+      else openRevue(button.getAttribute('data-qid'));
+    }));
+  }
+}
 
 /* ================= Service worker & démarrage ================= */
 
@@ -5581,7 +5915,7 @@ async function userLogin(create) {
       try { base = await idbGet(localBaseKey(userId)); } catch (e) { base = null; }
     }
     if (create && !base) base = (db && Array.isArray(db.authors)) ? db : { authors: [] };
-    db = base || { authors: [] };
+    db = mergeRevuePersonalData(base || { authors: [] });
     localStorage.setItem('poesie_xxe_user', JSON.stringify({ id: userId, name }));
     save();
     renderLibrary();
