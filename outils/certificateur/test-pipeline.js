@@ -1188,6 +1188,71 @@ async function main() {
   }
 
   {
+    const base = { authors: [] };
+    const entry = {
+      id: 'raw-candidate', fullName: 'Candidat Brut', wikidataId: 'Qrawcandidate',
+      status: 'library', works: ['Poemes'], workCert: {}, state: 'attente'
+    };
+    const events = [];
+    await runAgentCycle({
+      includeBase: false,
+      agentFallback: false,
+      workers: 1,
+      enrichWorkDates: false,
+      enrichProfiles: async ({ authors }) => {
+        events.push('profiles');
+        for (const author of authors) {
+          author.imageUrl = 'https://example.test/portrait.jpg';
+          author.birth = '1900';
+          author.death = '1980';
+          author.description = 'poète français';
+        }
+        return { photos: authors.length, dates: authors.length * 2, descs: authors.length };
+      },
+      enrichAuthorities: async authors => {
+        events.push('authorities');
+        for (const author of authors) { author.natQid = 'Q142'; author.bio = 'Biographie du candidat'; }
+        return { natFlags: authors.length, nBio: authors.length };
+      },
+      certifyAgent: async author => {
+        events.push('certify');
+        return {
+          works: author.works,
+          cert: { poemes: 'wd' },
+          certTrace: { poemes: { sourceCode: 'wd', verdict: 'poetic', proofType: 'source' } },
+          authorDecision: { status: 'certifie', src: 'fixture' }
+        };
+      }
+    }, base, { ecartes: [], invalidations: [] }, { entries: [entry], persist: () => {} });
+    assert.deepStrictEqual(events, ['profiles', 'authorities', 'certify'], 'la candidate brute doit être enrichie avant sa certification');
+    assert.strictEqual(base.authors.length, 1, 'la candidate certifiée doit être intégrée');
+    assert.strictEqual(base.authors[0].bio, 'Biographie du candidat');
+    assert.strictEqual(base.authors[0].natQid, 'Q142');
+    assert.strictEqual(base.authors[0].imageUrl, 'https://example.test/portrait.jpg');
+  }
+
+  {
+    const author = { fullName: 'Reprise Source', wikidataId: 'Qretry', status: 'library', works: ['Poemes'] };
+    let fail = true;
+    const options = {
+      enrichWorkDates: false,
+      enrichProfiles: async () => {
+        if (fail) throw new Error('panne fixture');
+        author.imageUrl = 'https://example.test/retry.jpg';
+        return { photos: 1 };
+      },
+      enrichAuthorities: async () => ({})
+    };
+    const first = await enrichAgentAuthors([author], options);
+    assert.strictEqual(first.failed, true);
+    assert.strictEqual(author.enrichTried, undefined, 'une panne ne doit pas marquer la fiche comme enrichie');
+    fail = false;
+    const second = await enrichAgentAuthors([author], options);
+    assert.strictEqual(second.failed, false);
+    assert.ok(author.enrichTried, 'la reprise réussie doit pouvoir marquer la fiche');
+  }
+
+  {
     const currentVersion = fs.readFileSync(path.join(__dirname, 'VERSION'), 'utf8').trim();
     const author = { id: 'repeat', fullName: 'Fiche Répétée', wikidataId: 'Qrepeat', status: 'library', works: ['Poemes'] };
     const base = { authors: [author] };

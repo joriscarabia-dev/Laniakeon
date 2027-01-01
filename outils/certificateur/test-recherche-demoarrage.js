@@ -63,8 +63,12 @@ async function main() {
     });
     assert.ok(result);
     assert.ok(events.includes('discover'), 'la découverte doit être lancée');
-    assert.ok(!events.includes('enrich-profiles'), 'aucun enrichissement long ne doit bloquer le démarrage');
-    assert.ok(!events.includes('enrich-authorities'), 'aucune autorité longue ne doit bloquer le démarrage');
+    assert.ok(events.includes('enrich-profiles'), 'le second agent doit enrichir le candidat délégué');
+    assert.ok(events.includes('enrich-authorities'), 'le second agent doit enrichir les autorités du candidat délégué');
+    const firstEnrichment = events.indexOf('enrich-profiles');
+    assert.ok(events.indexOf('discover') < firstEnrichment, 'la découverte ne doit pas attendre les enrichissements longs');
+    assert.ok(events.indexOf('research:Ancien Auteur') < firstEnrichment, 'la certification du chercheur ne doit pas attendre les enrichissements longs');
+    assert.ok(firstEnrichment < events.indexOf('agent:Nouvel Auteur'), 'le candidat brut doit être enrichi avant la certification de l’agent');
     assert.ok(fs.existsSync(queueFile), 'la file doit être sauvegardée');
     console.log('Test de démarrage immédiat de la recherche : OK');
   } finally {

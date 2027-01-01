@@ -671,9 +671,10 @@ async function enrichAuthorProfiles(base, opts) {
       arkTargets.push(ark);
     }
   }
-  const stats = { photos: 0, dates: 0, qids: 0, descs: 0 };
+  const stats = { photos: 0, dates: 0, qids: 0, descs: 0, attempted: false, failed: false };
   const total = qidTargets.length + arkTargets.length;
   if (!total) { process.stderr.write('Enrichissement : toutes les fiches sont d\u00e9j\u00e0 compl\u00e8tes.\n'); return stats; }
+  stats.attempted = true;
   process.stderr.write('Enrichissement Wikidata : ' + total + ' fiche(s) \u00e0 compl\u00e9ter (' + qidTargets.length + ' par QID, ' + arkTargets.length + ' par notice BnF)\u2026\n');
 
   async function applyRows(rows, getAuthors) {
@@ -703,7 +704,7 @@ async function enrichAuthorProfiles(base, opts) {
         const qq = rowVal(row, 'qid');
         return (byQid.get(qq) || []);
       });
-    } catch (e) { process.stderr.write('  Enrichissement : lot QID ignor\u00e9 (' + e.message + ')\n'); }
+    } catch (e) { stats.failed = true; process.stderr.write('  Enrichissement : lot QID ignor\u00e9 (' + e.message + ')\n'); }
     done += ch.length;
     if (done % (BATCH * 5) === 0) process.stderr.write('  Enrichissement : ' + done + '/' + total + '\u2026\n');
   }
@@ -719,7 +720,7 @@ async function enrichAuthorProfiles(base, opts) {
         const ark = String(rowVal(row, 'ark') || '').replace(/^.*\//, '');
         return (byArk.get(ark) || []);
       });
-    } catch (e) { process.stderr.write('  Enrichissement : lot BnF ignor\u00e9 (' + e.message + ')\n'); }
+    } catch (e) { stats.failed = true; process.stderr.write('  Enrichissement : lot BnF ignor\u00e9 (' + e.message + ')\n'); }
     done += ch.length;
     if (done % (BATCH * 5) === 0) process.stderr.write('  Enrichissement : ' + done + '/' + total + '\u2026\n');
   }
@@ -1625,6 +1626,7 @@ function bioTrim(txt) {
 
 async function enrichAuthorAuthorities(authors, opts) {
   const cap = opts.bioCap || 300;
+  let failed = false;
   const needNat = authors.filter(a => !a.natQid && !(a.natQids || []).length && a.wikidataId);
   const nNatChunks = [];
   for (let i = 0; i < needNat.length; i += 50) nNatChunks.push(needNat.slice(i, i + 50));
@@ -1648,7 +1650,7 @@ async function enrichAuthorAuthorities(authors, opts) {
         if (qids.length > 1) a.natQids = qids;
         natAuthors++; natFlags += qids.length;
       }
-    } catch (e) { process.stderr.write('  drapeaux : service Wikidata indisponible (' + e.message + ') \u2014 fiches conserv\u00e9es sans drapeau (reprise au prochain passage)\n'); }
+    } catch (e) { failed = true; process.stderr.write('  drapeaux : service Wikidata indisponible (' + e.message + ') \u2014 fiches conserv\u00e9es sans drapeau (reprise au prochain passage)\n'); }
   });
   const flagJob = async (label, host, list, run) => {
     let ok = 0, fails = 0, down = false, done = 0;
@@ -1663,6 +1665,7 @@ async function enrichAuthorAuthorities(authors, opts) {
         ok += r.ok; natFlags += r.flags;
       } catch (e) {
         if (/^HTTP 404\b/.test(e.message)) return;
+        failed = true;
         fails++;
         if (fails >= 4) { down = true; process.stderr.write('  drapeaux ' + label + ' : ' + host + ' injoignable \u2014 abandon de ce sous-passage (reprise au prochain passage)\n'); }
       }
@@ -1721,6 +1724,7 @@ async function enrichAuthorAuthorities(authors, opts) {
             '&titles=' + encodeURIComponent(titles.join('|'));
           data = await apiJSON(url);
         } catch (e) {
+          failed = true;
           bioFails++;
           if (bioFails >= 3) {
             bioDown = true;
@@ -1766,7 +1770,7 @@ async function enrichAuthorAuthorities(authors, opts) {
   } else {
     process.stderr.write('  enrichissement : fiches d\u00e9j\u00e0 \u00e0 jour\n');
   }
-  return { natAuthors, natFlags, nBio };
+  return { natAuthors, natFlags, nBio, failed };
 }
 /* ================= Validation des auteurs par sources officielles ================= */
 
@@ -2692,6 +2696,24 @@ function agentMatchesEntry(author, entry) {
   return normNameKey(authorName(author)) === normNameKey(authorName(entry));
 }
 
+const AUTHOR_ENRICHMENT_FIELDS = [
+  'wikidataId', 'bnfArk', 'viafId', 'isniId', 'gndId', 'idrefId', 'imageUrl',
+  'birth', 'death', 'description', 'natQid', 'natQids', 'natSrc', 'bio',
+  'wikiTitle', 'wikiUrl', 'occupations', 'bnfEvidence', 'authorProof'
+];
+
+function copyAuthorEnrichment(source, target) {
+  for (const field of AUTHOR_ENRICHMENT_FIELDS) {
+    const value = source && source[field];
+    if (value === undefined || value === null || value === '') continue;
+    if (Array.isArray(value) && !value.length) continue;
+    target[field] = value;
+  }
+  if (source && source.workYears) target.workYears = Object.assign({}, source.workYears, target.workYears || {});
+  if (source && source.enrichTried) target.enrichTried = source.enrichTried;
+  else delete target.enrichTried;
+}
+
 function agentProtected(author) {
   const values = Object.values(author.workCert || {});
   return (author.owned || []).length > 0 || (author.manualWorks || []).length > 0 || author.addedBy === 'admin' || /^u\d+/.test(String(author.addedBy || '')) || values.some(value => value === 'fiable' || value === 'admin' || RELIABLE_CERTS.has(value));
@@ -2836,11 +2858,12 @@ async function enrichAgentAuthors(authors, opts) {
       process.stderr.write('Enrichissement des dates d’œuvres indisponible (' + error.message + ') — certification poursuivie.\n');
     }
   }
+  failed = failed || !!(profileStats && profileStats.failed) || !!(authorityStats && authorityStats.failed) || !!dateStats.failed;
   if (!failed) for (const author of authors) author.enrichTried = APP_VER;
   const p = profileStats || {};
   const a = authorityStats || {};
   const changed = (p.photos || 0) + (p.dates || 0) + (p.qids || 0) + (p.descs || 0) + (a.natFlags || 0) + (a.nBio || 0) + dateStats.changed;
-  return { changed, profiles: p, authorities: a, workDates: dateStats };
+  return { changed, profiles: p, authorities: a, workDates: dateStats, failed };
 }
 
 function reliableCertificationResult(author, result) {
@@ -2996,6 +3019,28 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     const pendingEntries = actionableEntries
       .filter(entry => !previouslyCertified.has(entry) && entry.workTried !== APP_VER)
       .slice(0, pendingLimit);
+    const enrichmentAttempts = [];
+    if (options.agentEnrich !== false && !agentAborted(options)) {
+      const enrichmentEntries = [];
+      for (const entry of actionableEntries) {
+        if (previouslyCertified.has(entry) || !needsEnrichment(entry)) continue;
+        if (enrichmentEntries.some(target => agentMatchesEntry(target, entry))) continue;
+        enrichmentEntries.push(entry);
+        if (enrichmentEntries.length >= pendingLimit) break;
+      }
+      if (enrichmentEntries.length) {
+        enrichmentAttempts.push(...enrichmentEntries);
+        const enriched = await enrichAgentAuthors(enrichmentEntries, options);
+        for (const entry of enrichmentEntries) {
+          for (const author of base.authors) {
+            if (agentMatchesEntry(author, entry)) copyAuthorEnrichment(entry, author);
+          }
+        }
+        stats.enriched += enriched.changed;
+        stats.changed += enriched.changed;
+        if (enriched.changed) dirty = true;
+      }
+    }
     if (pendingEntries.length && options.agentCertify !== false && !agentAborted(options)) {
       const certification = await certifyAgentAuthors(pendingEntries, Object.assign({}, certificationOptions, { agentFallback: options.agentFallback !== false }));
       accumulate(certification);
@@ -3034,8 +3079,11 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     });
     const enrichPriorityAuthors = async () => {
       if (options.agentEnrich === false || agentAborted(options)) return;
-      const enriched = await enrichAgentAuthors(priorityAuthors.filter(author => base.authors.includes(author) && needsEnrichment(author)), options);
-      stats.enriched = enriched.changed;
+      const enriched = await enrichAgentAuthors(priorityAuthors.filter(author =>
+        base.authors.includes(author) && needsEnrichment(author) &&
+        !enrichmentAttempts.some(entry => agentMatchesEntry(author, entry))
+      ), options);
+      stats.enriched += enriched.changed;
       stats.changed += enriched.changed;
       if (enriched.changed) dirty = true;
     };
@@ -3071,7 +3119,7 @@ async function runAgentCycleImpl(opts, base, removals, context) {
     await checkpoint();
     if (options.includeBase !== false && options.agentEnrich !== false && !agentAborted(options)) {
       const enriched = await enrichAgentAuthors(agentTargets(base, needsEnrichment, options.enrichLimit || options.bioCap || 300), options);
-      stats.enriched = enriched.changed;
+      stats.enriched += enriched.changed;
       stats.changed += enriched.changed;
       if (enriched.changed) dirty = true;
     }
@@ -3188,7 +3236,7 @@ async function runRecherche(opts) {
     if (!batch.length) return;
     controllerRunning = true;
     try {
-      const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: false, agentEnrich: false, agentFallback: opts.agentFallback !== false, agentLimit: Math.min(opts.agentLimit || 20, 20), enrichResearchDates: true, workDateBudget: researchOpts.workDateBudget }), base, removals, {
+      const stats = await runAgentCycle(Object.assign({}, opts, { includeBase: false, agentEnrich: opts.agentEnrich !== false, agentFallback: opts.agentFallback !== false, agentLimit: Math.min(opts.agentLimit || 20, 20), enrichResearchDates: true, workDateBudget: researchOpts.workDateBudget }), base, removals, {
         entries: batch.map(item => item.entry),
         persist: () => persistBatch(batch)
       });

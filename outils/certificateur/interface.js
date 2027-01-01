@@ -20,8 +20,8 @@ const { getWorkYear, getWorkPeriod, findWorkCert, countCertifiedByPeriod, certif
 const { createLogStreamDecoder } = require('./log-channel');
 const { updateRepository } = require('./git-update');
 const { requestIsTrusted, requestIsMutating } = require('./securite');
-const { filterRevues, fetchWikidataRevues } = require('./revues');
-const { readPersonal, writePersonal, applyPersonal, addAuthor, addWork, setOwned } = require('./personnel');
+const { filterRevues, fetchWikidataRevues, fetchRevueBio } = require('./revues');
+const { readPersonal, writePersonal, applyPersonal, addAuthor, addWork, setOwned, addRevueIssue, setRevueIssueOwned } = require('./personnel');
 
 const PORT = 8477;
 const DIR = __dirname;
@@ -234,7 +234,8 @@ function authorCentury(a) {
 
 function searchBase(base, params) {
   const q = normTxt(params.get('q') || '');
-  const pays = params.get('pays') || '';
+  const pays = params.getAll('pays').flatMap(value => String(value || '').split(','))
+    .map(value => value.trim()).filter(Boolean);
   const statut = params.get('statut') || '';
   const periode = params.get('periode') || '';
   const siecle = parseInt(params.get('siecle') || '0', 10);
@@ -246,7 +247,7 @@ function searchBase(base, params) {
     if (a.status !== 'library') continue;
     const cs = authorCountries(a);
     for (const c of cs) countries.set(c.q, c);
-    if (pays && !cs.some(c => c.q === pays)) continue;
+    if (pays.length && !cs.some(c => pays.includes(c.q) || pays.includes(c.code))) continue;
     const ast = (a.authorCert && a.authorCert.status) || 'sans-info';
     if (statut && ast !== statut) continue;
     if (siecle && !authorHasCentury(a, siecle)) continue;
@@ -301,20 +302,80 @@ function readRevueCatalog() {
   };
 }
 
+function revueRowsWithPersonal(rows, personal) {
+  const catalogIssues = {};
+  for (const row of rows || []) {
+    const qid = String(row && row.qid || '').toUpperCase();
+    if (qid) catalogIssues[qid] = Array.isArray(row.issues) ? row.issues : [];
+  }
+  const merged = applyPersonal({ authors: [], revueIssues: catalogIssues }, personal || {});
+  return (rows || []).map(row => {
+    const qid = String(row.qid || '').toUpperCase();
+    const owned = new Set((merged.revueOwned || {})[qid] || []);
+    const issues = ((merged.revueIssues || {})[qid] || []).map(issue => ({
+      key: issue.key, title: issue.title, year: issue.year, owned: owned.has(issue.key)
+    }));
+    return Object.assign({}, row, {
+      issues,
+      issueCount: issues.length,
+      ownedCount: issues.filter(issue => issue.owned).length,
+      bio: (merged.revueBios || {})[qid] || row.bio || row.description || ''
+    });
+  });
+}
+
+async function revueDetailResponse(params) {
+  const local = readRevueCatalog();
+  let rows = filterRevues(local.rows, { limit: 1000 });
+  if (params.get('fresh') === '1') {
+    try {
+      const remote = await fetchWikidataRevues({ timeout: 30000 });
+      rows = filterRevues(local.rows.concat(remote), { limit: 1000 });
+    } catch (error) {}
+  }
+  const qid = String(params.get('id') || '').toUpperCase();
+  const row = rows.find(item => String(item.qid || '').toUpperCase() === qid);
+  if (!row) {
+    const error = new Error('Revue introuvable.');
+    error.status = 404;
+    throw error;
+  }
+  const revue = revueRowsWithPersonal([row], readPersonal(PERSONAL_FILE))[0];
+  const bio = await fetchRevueBio(revue);
+  return Object.assign({}, revue, { bio: bio || revue.description || '' });
+}
+
+async function ownedLibraryResponse() {
+  const personal = readPersonal(PERSONAL_FILE);
+  const base = applyPersonal(await loadBase(true), personal);
+  const authors = (base.authors || []).filter(author => (author.owned || []).length).map(author => ({
+    id: author.id,
+    nom: [author.first, author.last].filter(Boolean).join(' ') || author.fullName,
+    oeuvres: (author.owned || []).map(title => ({ title, year: getWorkYear(author, title) || null }))
+  }));
+  const local = readRevueCatalog();
+  const rows = revueRowsWithPersonal(filterRevues(local.rows, { limit: 1000 }), personal);
+  const revues = rows.flatMap(revue => revue.issues.filter(issue => issue.owned).map(issue => ({
+    qid: revue.qid, titre: revue.titre, key: issue.key, title: issue.title, year: issue.year
+  })));
+  return { authors, revues, total: authors.reduce((sum, author) => sum + author.oeuvres.length, 0) + revues.length };
+}
+
 async function revueCatalogResponse(params) {
   const local = readRevueCatalog();
+  const personal = readPersonal(PERSONAL_FILE);
   const q = params.get('q') || '';
   if (params.get('fresh') === '1') {
     try {
       const rows = await fetchWikidataRevues({ timeout: 30000 });
-      const page = filterRevues(local.rows.concat(rows), { q, limit: 1000 });
+      const page = revueRowsWithPersonal(filterRevues(local.rows.concat(rows), { q, limit: 1000 }), personal);
       return { total: page.length, page, source: 'Wikidata', catalogue: 'requete-en-ligne', partial: true, note: 'Catalogue local et résultats Wikidata fusionnés, bornés à 1 000 notices ; les notices sans date ou sans indice poétique explicite sont écartées.' };
     } catch (error) {
-      const page = filterRevues(local.rows, { q, limit: 1000 });
+      const page = revueRowsWithPersonal(filterRevues(local.rows, { q, limit: 1000 }), personal);
       return { total: page.length, page, source: 'catalogue-local', catalogue: local.data.catalogue || 'partiel', partial: true, warning: 'Wikidata indisponible : catalogue de secours affiché. ' + error.message };
     }
   }
-  const page = filterRevues(local.rows, { q, limit: 1000 });
+  const page = revueRowsWithPersonal(filterRevues(local.rows, { q, limit: 1000 }), personal);
   return { total: page.length, page, source: 'catalogue-local', catalogue: local.data.catalogue || 'partiel', partial: true, note: local.data.note || '' };
 }
 
@@ -949,6 +1010,21 @@ const server = http.createServer((req, res) => {
       writePersonal(PERSONAL_FILE, result.personal);
       sendJson(res, 200, { ok: true, owned: result.owned, title: result.title });
     }).catch((error) => sendJson(res, 400, { error: error.message }));
+  } else if (u.pathname === '/api/revue') {
+    revueDetailResponse(u.searchParams).then((payload) => sendJson(res, 200, payload)).catch((error) => {
+      sendJson(res, error.status || 503, { error: error.message });
+    });
+  } else if (u.pathname === '/api/revue-issues' && req.method === 'POST') {
+    readJsonBody(req).then((input) => {
+      const qid = String(input.qid || '').trim();
+      const result = input.key || Object.prototype.hasOwnProperty.call(input, 'owned')
+        ? setRevueIssueOwned(readPersonal(PERSONAL_FILE), qid, input)
+        : addRevueIssue(readPersonal(PERSONAL_FILE), qid, input);
+      writePersonal(PERSONAL_FILE, result.personal);
+      sendJson(res, 200, { ok: true, key: result.key || (result.issue && result.issue.key), owned: result.owned });
+    }).catch((error) => sendJson(res, 400, { error: error.message }));
+  } else if (u.pathname === '/api/owned-list') {
+    ownedLibraryResponse().then((payload) => sendJson(res, 200, payload)).catch((error) => sendJson(res, 503, { error: error.message }));
   } else if (u.pathname === '/api/revues') {
     revueCatalogResponse(u.searchParams).then((payload) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
