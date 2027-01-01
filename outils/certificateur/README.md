@@ -90,6 +90,13 @@ avant les enrichissements longs, puis les certifications modifiées font l’obj
 publication. Il n'y a plus de bouton **Mettre à jour**. **Arrêter** interrompt la découverte,
 sauvegarde la file et termine la passe de publication en cours.
 
+La découverte couvre aussi les occupations de poète spécialisées, les descriptions FR/EN et toutes
+les nationalités connues. Une source complémentaire bornée retrouve les poètes actifs au XXe siècle
+sans naissance dans la fenêtre 1830–2000, une seule fois par passage. Le second agent adapte son
+intervalle à la charge et aux erreurs, avec une reprise bornée ; les compteurs de requêtes et de
+candidats permettent de mesurer les gains. Le Jardinier reçoit ces indicateurs pour proposer les
+versions futures sans modifier les règles de preuve.
+
 Avec le jeton GitHub enregistré dans **Paramètres**, la publication automatique utilise `main`.
 Sans jeton, la copie de travail est écrite dans `~/.laniakeon/base-agent.json`, hors du dépôt Git.
 Les journaux sont affichés côte à côte : **Chercheur** à gauche et **Certificateur / enrichissement**

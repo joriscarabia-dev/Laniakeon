@@ -27,3 +27,13 @@ possédées, manuelles et ajouts utilisateurs toujours protégés.
 Ajoute au résumé de fin de passage le taux global d'œuvres certifiées (certifiées / total) et
 son évolution depuis le passage précédent. Ce n'est pas un log cosmétique : c'est l'indicateur
 de la priorité 1, il mesure l'effet réel de chaque patch.
+
+## S6 — Cache borné des requêtes de découverte (priorité 2)
+Ajoute un cache TTL en mémoire pour les réponses SPARQL de découverte identiques, en conservant
+l'invalidation au redémarrage et les budgets réseau. Mesure les requêtes évitées dans les compteurs
+de passage avant de proposer une publication.
+
+## S7 — Circuit de repli adaptatif pour Wikidata (priorité 2)
+Après plusieurs erreurs 429/5xx consécutives, augmente la pause du domaine et réduis la taille des
+lots au lieu de relancer tous les QID individuellement. Conserve une reprise après un succès et
+publie les compteurs d'échecs avec le rapport pour mesurer l'effet.
