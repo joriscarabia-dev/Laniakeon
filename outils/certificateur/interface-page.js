@@ -333,6 +333,22 @@ async function loadParams() {
   const v = (cur && cur.version) ? cur.version : '?';
   $('credits-body').innerHTML = '<p><b>Certificateur de la base poétique</b></p><p>Version V' + escHtml(v) + ' — recherche, second contrôle et invalidation analysée.</p><p>Sources : notices institutionnelles BnF, Wikidata, OpenLibrary et Google Books. Serveur local, rien n’est exposé sur le réseau.</p>';
 }
+function bindRevueListEvents() {
+  const list = $('rresults');
+  if (!list || !list.addEventListener || list.revueEventsBound) return;
+  list.revueEventsBound = true;
+  list.addEventListener('click', event => {
+    const target = event.target;
+    const openButton = target && target.closest ? target.closest('[data-revue-open]') : null;
+    if (openButton && (!list.contains || list.contains(openButton))) {
+      doRevue(openButton.getAttribute('data-revue-open'));
+      return;
+    }
+    if (target && target.closest && target.closest('a,button,input,label')) return;
+    const card = target && target.closest ? target.closest('[data-revue-qid]') : null;
+    if (card && (!list.contains || list.contains(card))) doRevue(card.getAttribute('data-revue-qid'));
+  });
+}
 async function doRevues(fresh, keepDetail) {
   revuesLoaded = true;
   if (!keepDetail) {
@@ -359,15 +375,6 @@ async function doRevues(fresh, keepDetail) {
         '<button type="button" class="revue-title" data-revue-open="' + escHtml(r.qid) + '">' + escHtml(r.titre) + '</button> ' +
         '<span class="badge">' + escHtml(dates) + '</span><div class="muted">' + escHtml(r.description || '') + ' · ' + escHtml(r.qid) + counts + '</div></div></div>';
     }).join('') || '<p class="muted">Aucune revue ne correspond à cette recherche.</p>';
-    $('rresults').querySelectorAll('[data-revue-qid]').forEach(card => {
-      card.addEventListener('click', event => {
-        if (event && event.target && event.target.closest && event.target.closest('a,button,input,label')) return;
-        doRevue(card.getAttribute('data-revue-qid'));
-      });
-    });
-    $('rresults').querySelectorAll('[data-revue-open]').forEach(button => {
-      button.addEventListener('click', () => doRevue(button.getAttribute('data-revue-open')));
-    });
   } catch (e) {
     $('rstatus').textContent = 'Recherche impossible : ' + e.message;
   }
@@ -724,6 +731,7 @@ $('bperiode').addEventListener('change', () => { doBase.lastSig = null; doBase(0
 $('bpays').addEventListener('change', () => { doBase.lastSig = null; doBase(0, true); });
 $('bq').addEventListener('keydown', (e) => { if (e.key === 'Enter') doBase(0, true); });
 $('binvalidations').addEventListener('click', doInvalidations);
+bindRevueListEvents();
 $('rsearch').addEventListener('click', () => doRevues(false));
 $('rfresh').addEventListener('click', () => doRevues(true));
 $('rquery').addEventListener('keydown', (e) => { if (e.key === 'Enter') doRevues(false); });

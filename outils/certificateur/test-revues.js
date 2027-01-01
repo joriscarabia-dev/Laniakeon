@@ -96,10 +96,16 @@ async function main() {
   const pwaEnd = apk.indexOf('/* ================= Service worker', pwaStart);
   assert.ok(pwaStart >= 0 && pwaEnd > pwaStart);
   const catalogData = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'data', 'revues.json'), 'utf8'));
+  let pwaRevueClick = null;
+  const revueList = {
+    innerHTML: '',
+    addEventListener(type, handler) { if (type === 'click') pwaRevueClick = handler; },
+    contains() { return true; }
+  };
   const elements = {
     'in-revue-search': { value: '', addEventListener() {} },
     'revue-status': { textContent: '' },
-    'revue-list': { innerHTML: '' },
+    'revue-list': revueList,
     'btn-revue-search': { addEventListener() {} },
     'btn-revue-wikidata': { addEventListener() {} }
   };
@@ -126,6 +132,20 @@ async function main() {
   vm.runInContext(apk.slice(pwaStart, pwaEnd), pwaContext);
   await pwaContext.loadRevues(false);
   assert.ok(elements['revue-status'].textContent.startsWith(catalogData.revues.length + ' revue(s)'));
+  const openedQids = [];
+  pwaContext.openRevue = async qid => { openedQids.push(qid); };
+  const titleTarget = {
+    closest(selector) {
+      if (selector === '[data-revue-open]' || selector === 'a,button,input,label') return this;
+      return null;
+    },
+    getAttribute(name) { return name === 'data-revue-open' ? 'Q2823694' : null; }
+  };
+  assert.strictEqual(typeof pwaRevueClick, 'function');
+  pwaRevueClick({ target: titleTarget });
+  await pwaContext.loadRevues(false);
+  pwaRevueClick({ target: titleTarget });
+  assert.deepStrictEqual(openedQids, ['Q2823694', 'Q2823694']);
   elements['in-revue-search'].value = 'message';
   await pwaContext.loadRevues(false);
   assert.ok(elements['revue-list'].innerHTML.includes('Message'));
@@ -155,6 +175,8 @@ async function main() {
   assert.ok(!desktopPage.includes('Wikidata ↗'));
   assert.ok(desktopPage.includes('data-revue-key'));
   assert.ok(desktopPage.includes('async function doRevue'));
+  assert.ok(desktopPage.includes('function bindRevueListEvents'));
+  assert.ok(desktopPage.includes("list.addEventListener('click'"));
   assert.ok(desktopPage.includes('id="tabbtn-owned"'));
   assert.ok(desktopPage.includes('async function doOwned'));
   assert.ok(desktopPage.includes('revues: true'));
@@ -164,10 +186,41 @@ async function main() {
   assert.ok(apk.includes('id="view-revues"'));
   assert.ok(apk.includes('data-tab="revues"'));
   assert.ok(apk.includes('id="in-revue-search"'));
-  assert.ok(apk.includes("const APP_VERSION = 'v98';"));
+  assert.ok(apk.includes("const APP_VERSION = 'v99';"));
   const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'sw.js'), 'utf8');
-  assert.ok(sw.includes("poetes-xxe-v98"));
+  assert.ok(sw.includes("poetes-xxe-v99"));
   assert.ok(sw.includes("'./data/revues.json'"));
+  const swListeners = {};
+  const cachedResponse = { source: 'cache' };
+  const networkResponse = { ok: true, source: 'network', clone() { return this; } };
+  const swContext = {
+    URL,
+    self: {
+      location: { origin: 'https://example.test' },
+      addEventListener(type, handler) { swListeners[type] = handler; },
+      clients: { claim() {} },
+      skipWaiting() {}
+    },
+    caches: {
+      open: async () => ({ put: async () => {} }),
+      match: async () => cachedResponse,
+      keys: async () => []
+    },
+    fetch: async () => networkResponse
+  };
+  vm.createContext(swContext);
+  vm.runInContext(sw, swContext);
+  let navigationResponse = null;
+  const navigationEvent = {
+    request: { url: 'https://example.test/poesie-xxe/', mode: 'navigate' },
+    respondWith(value) { navigationResponse = value; }
+  };
+  swListeners.fetch(navigationEvent);
+  assert.strictEqual(await navigationResponse, networkResponse);
+  swContext.fetch = async () => { throw new Error('hors ligne'); };
+  navigationResponse = null;
+  swListeners.fetch(navigationEvent);
+  assert.strictEqual(await navigationResponse, cachedResponse);
 
   console.log('Tests des revues : OK');
 }
