@@ -134,11 +134,14 @@ async function main() {
   pwaMode = 'wikidata';
   await pwaContext.loadRevues(true);
   assert.ok(elements['revue-status'].textContent.includes('Wikidata'));
-  assert.strictEqual((elements['revue-list'].innerHTML.match(/Wikidata ↗/g) || []).length, catalogData.revues.length + 1);
+  assert.ok(!elements['revue-list'].innerHTML.includes('Wikidata ↗'));
+  assert.ok(!elements['revue-list'].innerHTML.includes('Wikipédia ↗'));
+  assert.strictEqual((elements['revue-list'].innerHTML.match(/data-revue-open=/g) || []).length, catalogData.revues.length + 1);
   assert.ok(elements['revue-list'].innerHTML.includes('Action poétique'));
   assert.ok(elements['revue-list'].innerHTML.includes('Revue en ligne'));
   await pwaContext.loadRevues(true);
-  assert.strictEqual((elements['revue-list'].innerHTML.match(/Wikidata ↗/g) || []).length, catalogData.revues.length + 1);
+  assert.ok(!elements['revue-list'].innerHTML.includes('Wikidata ↗'));
+  assert.strictEqual((elements['revue-list'].innerHTML.match(/data-revue-open=/g) || []).length, catalogData.revues.length + 1);
   pwaMode = 'fail';
   await pwaContext.loadRevues(true);
   assert.ok(elements['revue-status'].textContent.includes('catalogue de secours'));
@@ -148,6 +151,8 @@ async function main() {
   const interfaceSource = fs.readFileSync(path.join(__dirname, 'interface.js'), 'utf8');
   assert.ok(desktopPage.includes('id="tabbtn-revues"'));
   assert.ok(desktopPage.includes('data-revue-qid'));
+  assert.ok(desktopPage.includes('data-revue-open'));
+  assert.ok(!desktopPage.includes('Wikidata ↗'));
   assert.ok(desktopPage.includes('data-revue-key'));
   assert.ok(desktopPage.includes('async function doRevue'));
   assert.ok(desktopPage.includes('id="tabbtn-owned"'));
@@ -159,9 +164,9 @@ async function main() {
   assert.ok(apk.includes('id="view-revues"'));
   assert.ok(apk.includes('data-tab="revues"'));
   assert.ok(apk.includes('id="in-revue-search"'));
-  assert.ok(apk.includes("const APP_VERSION = 'v97';"));
+  assert.ok(apk.includes("const APP_VERSION = 'v98';"));
   const sw = fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'sw.js'), 'utf8');
-  assert.ok(sw.includes("poetes-xxe-v97"));
+  assert.ok(sw.includes("poetes-xxe-v98"));
   assert.ok(sw.includes("'./data/revues.json'"));
 
   console.log('Tests des revues : OK');
