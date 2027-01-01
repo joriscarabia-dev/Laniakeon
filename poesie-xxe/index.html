@@ -152,6 +152,10 @@
     box-shadow: 0 8px 24px rgba(0,0,0,.45);
   }
   .msel-pop label { display: flex; align-items: center; gap: 9px; padding: 8px 2px; font-size: 14.5px; }
+  .msel-option { display: block; width: 100%; padding: 8px 2px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14.5px; text-align: left; white-space: nowrap; cursor: pointer; }
+  .msel-option:hover, .msel-option:focus, .msel-option[aria-pressed="true"] { color: var(--accent); }
+  .revue-title { display: inline; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+  .revue-title:hover, .revue-title:focus { color: var(--accent); text-decoration: underline; }
 
   .suggestion { border-left: 3px solid var(--accent2); }
   .suggestion .actions { display: flex; gap: 8px; margin-top: 10px; }
@@ -301,7 +305,17 @@
         <button type="button" class="btn secondary msel-btn" id="msb-siecle">Tous siècles ▾</button>
         <div class="msel-pop hidden" id="msp-siecle"></div>
       </div>
-      <select id="in-sort" style="flex:0 0 auto;width:auto;font-size:14px">
+      <div class="msel" id="ms-sort">
+        <button type="button" class="btn secondary msel-btn" id="msb-sort" aria-haspopup="true" aria-expanded="false">Trier : Nom de famille ▾</button>
+        <div class="msel-pop hidden" id="msp-sort">
+          <button type="button" class="msel-option" data-sort-value="lastname" aria-pressed="true">Nom de famille</button>
+          <button type="button" class="msel-option" data-sort-value="alpha" aria-pressed="false">Prénom (A → Z)</button>
+          <button type="button" class="msel-option" data-sort-value="date" aria-pressed="false">Par date</button>
+          <button type="button" class="msel-option" data-sort-value="nation" aria-pressed="false">Nationalité (drapeau)</button>
+          <button type="button" class="msel-option" data-sort-value="quality" aria-pressed="false">Fiches complètes</button>
+        </div>
+      </div>
+      <select id="in-sort" class="hidden" tabindex="-1" aria-hidden="true">
         <option value="lastname">Nom de famille</option>
         <option value="alpha">Prénom (A → Z)</option>
         <option value="date">Par date</option>
@@ -570,7 +584,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v97';
+const APP_VERSION = 'v98';
 const BUILD_DATE = '01/01/2027';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -1321,6 +1335,7 @@ function mselBind(btnId, popId, key) {
     e.stopPropagation();
     document.querySelectorAll('.msel-pop').forEach(p => { if (p !== pop) p.classList.add('hidden'); });
     pop.classList.toggle('hidden');
+    if (typeof syncSortMenu === 'function') syncSortMenu();
   });
   pop.addEventListener('change', () => {
     mselState[key] = new Set(Array.from(pop.querySelectorAll('input:checked')).map(i => i.value));
@@ -1332,8 +1347,44 @@ function mselBind(btnId, popId, key) {
 mselBind('msb-lang', 'msp-lang', 'lang');
 mselBind('msb-pays', 'msp-pays', 'pays');
 mselBind('msb-siecle', 'msp-siecle', 'siecle');
+const SORT_LABELS = {
+  lastname: 'Nom de famille', alpha: 'Prénom (A → Z)', date: 'Par date',
+  nation: 'Nationalité (drapeau)', quality: 'Fiches complètes'
+};
+function syncSortMenu() {
+  const select = $('in-sort'), button = $('msb-sort'), pop = $('msp-sort');
+  if (!select || !button) return;
+  const value = select.value || 'lastname';
+  button.textContent = 'Trier : ' + (SORT_LABELS[value] || SORT_LABELS.lastname) + ' ▾';
+  button.setAttribute('aria-expanded', String(!!pop && !pop.classList.contains('hidden')));
+  if (pop) document.querySelectorAll('#msp-sort [data-sort-value]').forEach(option => {
+    option.setAttribute('aria-pressed', String(option.getAttribute('data-sort-value') === value));
+  });
+}
+function bindSortMenu() {
+  const select = $('in-sort'), button = $('msb-sort'), pop = $('msp-sort');
+  if (!select || !button || !pop) return;
+  button.addEventListener('click', event => {
+    event.stopPropagation();
+    document.querySelectorAll('.msel-pop').forEach(other => { if (other !== pop) other.classList.add('hidden'); });
+    pop.classList.toggle('hidden');
+    syncSortMenu();
+  });
+  pop.addEventListener('click', event => {
+    const option = event.target.closest('[data-sort-value]');
+    if (!option) return;
+    select.value = option.getAttribute('data-sort-value');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    pop.classList.add('hidden');
+    syncSortMenu();
+  });
+  syncSortMenu();
+}
 document.addEventListener('click', e => {
-  if (!e.target.closest('.msel')) document.querySelectorAll('.msel-pop').forEach(p => p.classList.add('hidden'));
+  if (!e.target.closest('.msel')) {
+    document.querySelectorAll('.msel-pop').forEach(p => p.classList.add('hidden'));
+    syncSortMenu();
+  }
 });
 function fillFilterOptions(lib) {
   const popP = $('msp-pays'), popS = $('msp-siecle');
@@ -1644,8 +1695,10 @@ async function addFromNotice(raw) {
 let filterT = null;
 $('in-filter').addEventListener('input', () => { libShown = LIB_PAGE; clearTimeout(filterT); filterT = setTimeout(renderLibrary, 150); });
 try { const savedSort = localStorage.getItem('poesie_xxe_sort'); if (savedSort) $('in-sort').value = savedSort; } catch (e) { /* défaut */ }
+bindSortMenu();
 $('in-sort').addEventListener('change', () => {
   try { localStorage.setItem('poesie_xxe_sort', $('in-sort').value); } catch (e) { /* stockage plein */ }
+  syncSortMenu();
   libShown = LIB_PAGE; renderLibrary();
 });
 $('in-own').addEventListener('change', () => { libShown = LIB_PAGE; renderLibrary(); });
@@ -5237,27 +5290,23 @@ function renderRevueBrowser(rows, statusText) {
   const list = $('revue-list');
   if (!list) return;
   list.innerHTML = rows.map(r => {
-    const url = safeUrl(r.url);
-    const wiki = safeUrl(r.wikiUrl);
     const dates = r.inception ? String(r.inception) + (r.fin ? ' – ' + String(r.fin) : ' –') : 'date non documentée';
     const issues = revueIssues(r);
     const owned = issues.filter(issue => issue.owned).length;
-    return '<div class="card revue-card" data-revue-qid="' + esc(r.qid) + '" role="button" tabindex="0" style="margin:0 0 8px;padding:12px;cursor:pointer"><b>' + esc(r.titre) + '</b> <span class="badge">' + esc(dates) + '</span>' +
+    return '<div class="card revue-card" data-revue-qid="' + esc(r.qid) + '" style="margin:0 0 8px;padding:12px;cursor:pointer">' +
+      '<button type="button" class="revue-title" data-revue-open="' + esc(r.qid) + '">' + esc(r.titre) + '</button> <span class="badge">' + esc(dates) + '</span>' +
       '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">' + esc(r.description || '') + ' · ' + esc(r.qid) + '</div>' +
-      '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">📰 ' + issues.length + ' numéro(s) recensé(s)' + (owned ? ' · 📖 ' + owned + ' possédé(s)' : '') + ' — ouvrir la fiche</div>' +
-      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
-      (wiki ? ' · <a href="' + esc(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') + '</div>';
+      '<div style="font-size:13px;color:var(--ink-dim);margin-top:4px">📰 ' + issues.length + ' numéro(s) recensé(s)' + (owned ? ' · 📖 ' + owned + ' possédé(s)' : '') + ' — ouvrir la fiche</div></div>';
   }).join('') || '<p class="hint">Aucune revue ne correspond à cette recherche.</p>';
   if (list.querySelectorAll) {
     list.querySelectorAll('[data-revue-qid]').forEach(card => {
-      const open = () => openRevue(card.getAttribute('data-revue-qid'));
       card.addEventListener('click', event => {
         if (event.target.closest && event.target.closest('a,button,input,label')) return;
-        open();
+        openRevue(card.getAttribute('data-revue-qid'));
       });
-      card.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
-      });
+    });
+    list.querySelectorAll('[data-revue-open]').forEach(button => {
+      button.addEventListener('click', () => openRevue(button.getAttribute('data-revue-open')));
     });
   }
 }
@@ -5419,16 +5468,13 @@ function renderRevueDetail(qid) {
   const owned = issues.filter(issue => issue.owned).length;
   const bio = store.revueBios[revue.qid] || revue.bio || revue.description || '';
   const dates = revue.inception ? String(revue.inception) + (revue.fin ? ' – ' + String(revue.fin) : ' –') : 'date non documentée';
-  const url = safeUrl(revue.url), wiki = safeUrl(revue.wikiUrl);
+  const wiki = safeUrl(revue.wikiUrl);
   body.innerHTML =
     '<h3>' + esc(revue.titre) + '</h3>' +
     '<div class="dates">' + esc(dates) + ' · ' + esc(revue.qid) + '</div>' +
     '<h2 class="sub">Biographie</h2>' +
     (bio ? '<p class="bio">' + esc(bio) + '</p>' : '<div class="empty">Aucune biographie disponible pour cette revue.</div>') +
-    '<div class="src-links">' +
-      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
-      (wiki ? '<a href="' + esc(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') +
-    '</div>' +
+    (wiki ? '<div class="src-links"><a href="' + esc(wiki) + '" target="_blank" rel="noopener noreferrer">Source Wikipédia ↗</a></div>' : '') +
     '<h2 class="sub">Numéros recensés (' + issues.length + ')' + (owned ? ' — 📖 ' + owned + ' possédé(s)' : '') + '</h2>' +
     '<p style="font-size:12.5px;color:var(--ink-dim);font-style:italic">Cochez les numéros que vous possédez. Les ajouts et les cases sont conservés sur cet appareil.</p>' +
     (issues.length

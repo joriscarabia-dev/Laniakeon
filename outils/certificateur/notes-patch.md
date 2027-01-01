@@ -1,3 +1,10 @@
+## V125 — 2027-01-01
+- Remplace le sélecteur natif de tri de la PWA par un menu compact et défilant, sans liste plein écran.
+- Rend le titre de chaque revue un bouton interne explicite dans le certificateur et la PWA ; les cartes
+  n'affichent plus les liens Wikidata ou Wikipédia. La fiche de revue conserve le lien source Wikipédia.
+- Limite la liaison des cartes auteur aux vraies fiches auteurs, afin d'éviter toute interaction avec les revues.
+- La PWA passe en **v98** et le certificateur en **V125**.
+
 ## V124 — 2027-01-01
 - Corrige la requête SPARQL des profils : les dates sont désormais lues dans `?birth` et `?death`,
   au lieu de variables jamais sélectionnées. Le backfill remplit réellement les dates Wikidata.

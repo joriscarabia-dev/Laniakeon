@@ -26,6 +26,8 @@ module.exports = `<!doctype html>
   button:hover { filter:brightness(1.1); }
   button.stop { background:#fff; color:#a33; border-color:#a33; }
   button.secondary { background:#fff; color:var(--acc); }
+  button.revue-title { display:inline; padding:0; border:0; border-radius:0; background:none; color:var(--ink); font:inherit; font-size:16px; font-weight:700; text-align:left; }
+  button.revue-title:hover, button.revue-title:focus { filter:none; color:var(--acc); text-decoration:underline; }
   button:disabled { opacity:.45; cursor:default; }
   .stats { display:flex; gap:12px; flex-wrap:wrap; margin-top:14px; }
   .stat { flex:1; min-width:130px; background:#faf7f0; border:1px solid #e4ded2; border-radius:8px; padding:10px 12px; text-align:center; }
@@ -351,24 +353,20 @@ async function doRevues(fresh, keepDetail) {
     const source = d.source === 'Wikidata' ? 'Wikidata' : 'catalogue local de secours';
     $('rstatus').textContent = d.total + ' revue(s) — ' + source + (d.warning ? ' — ' + d.warning : '') + (d.note ? ' — ' + d.note : '');
     $('rresults').innerHTML = (d.page || []).map((r) => {
-      const url = safeUrl(r.url);
-      const wiki = safeUrl(r.wikiUrl);
       const dates = r.inception ? String(r.inception) + (r.fin ? ' – ' + String(r.fin) : ' –') : 'date non documentée';
       const counts = ' · ' + (r.issueCount || 0) + ' numéro(s)' + (r.ownedCount ? ' · 📖 ' + r.ownedCount + ' possédé(s)' : '');
-      return '<div class="aut-card" data-revue-qid="' + escHtml(r.qid) + '" role="button" tabindex="0"><div style="flex:1;min-width:0"><b>' + escHtml(r.titre) + '</b> ' +
-        '<span class="badge">' + escHtml(dates) + '</span><div class="muted">' + escHtml(r.description || '') + ' · ' + escHtml(r.qid) + counts + '</div>' +
-        (url ? '<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
-        (wiki ? ' · <a href="' + escHtml(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') + '</div></div>';
+      return '<div class="aut-card" data-revue-qid="' + escHtml(r.qid) + '"><div style="flex:1;min-width:0">' +
+        '<button type="button" class="revue-title" data-revue-open="' + escHtml(r.qid) + '">' + escHtml(r.titre) + '</button> ' +
+        '<span class="badge">' + escHtml(dates) + '</span><div class="muted">' + escHtml(r.description || '') + ' · ' + escHtml(r.qid) + counts + '</div></div></div>';
     }).join('') || '<p class="muted">Aucune revue ne correspond à cette recherche.</p>';
     $('rresults').querySelectorAll('[data-revue-qid]').forEach(card => {
-      const open = event => {
-        if (event && event.target && event.target.closest && event.target.closest('a')) return;
+      card.addEventListener('click', event => {
+        if (event && event.target && event.target.closest && event.target.closest('a,button,input,label')) return;
         doRevue(card.getAttribute('data-revue-qid'));
-      };
-      card.addEventListener('click', open);
-      card.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(event); }
       });
+    });
+    $('rresults').querySelectorAll('[data-revue-open]').forEach(button => {
+      button.addEventListener('click', () => doRevue(button.getAttribute('data-revue-open')));
     });
   } catch (e) {
     $('rstatus').textContent = 'Recherche impossible : ' + e.message;
@@ -383,14 +381,13 @@ async function doRevue(qid) {
     if (d.error) throw new Error(d.error);
     currentRevue = d;
     const dates = d.inception ? String(d.inception) + (d.fin ? ' – ' + String(d.fin) : ' –') : 'date non documentée';
-    const url = safeUrl(d.url), wiki = safeUrl(d.wikiUrl);
+    const wiki = safeUrl(d.wikiUrl);
     const issues = d.issues || [];
     let html = '<button class="secondary" id="revue-back">← Retour aux revues</button>' +
       '<h2 style="margin-top:12px">' + escHtml(d.titre) + '</h2>' +
       '<div class="muted">' + escHtml(dates) + ' · ' + escHtml(d.qid) + '</div>' +
       '<p>' + escHtml(d.bio || d.description || 'Aucune biographie disponible.') + '</p>' +
-      (url ? '<a href="' + escHtml(url) + '" target="_blank" rel="noopener noreferrer">Wikidata ↗</a>' : '') +
-      (wiki ? ' · <a href="' + escHtml(wiki) + '" target="_blank" rel="noopener noreferrer">Wikipédia ↗</a>' : '') +
+      (wiki ? '<div><a href="' + escHtml(wiki) + '" target="_blank" rel="noopener noreferrer">Source Wikipédia ↗</a></div>' : '') +
       '<h3 style="margin-top:16px">Numéros recensés (' + issues.length + ')</h3>' +
       '<p class="muted">Cochez les numéros que vous possédez.</p><div class="works-box">';
     html += issues.map(issue => '<label class="inline revue-issue"><input type="checkbox" data-revue-key="' + escHtml(issue.key) + '" data-revue-title="' + escHtml(issue.title) + '" data-revue-year="' + escHtml(issue.year || '') + '"' + (issue.owned ? ' checked' : '') + '> <span>' + escHtml(issue.title) + (issue.year ? ' <span class="muted">(' + escHtml(issue.year) + ')</span>' : '') + (issue.owned ? ' 📖' : '') + '</span></label>').join('');
@@ -481,7 +478,7 @@ function photoHtml(src, cls) {
   return '<div class="' + cls + '" style="display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:26px">👤</div>';
 }
 function bindCards() {
-  document.querySelectorAll('.aut-card').forEach(el => {
+  document.querySelectorAll('.aut-card[data-id]').forEach(el => {
     const open = () => doFiche(el.getAttribute('data-id'));
     el.addEventListener('click', open);
     el.addEventListener('keydown', (event) => {

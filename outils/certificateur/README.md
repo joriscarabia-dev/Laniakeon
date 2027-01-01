@@ -73,7 +73,7 @@ fiable sont intégrées ; les autres restent en file pour le second agent.
 
 ### Revues poétiques du XXe siècle
 
-L’onglet **Revues poétiques** du certificateur et l’onglet **Revues** de l’APK consultent des revues et magazines poétiques, sans les confondre avec des auteurs ou des œuvres. Le catalogue local `poesie-xxe/data/revues.json` est un secours partiel sourcé par Wikipédia et Wikidata. Le bouton **Actualiser Wikidata** lance une requête bornée ; en cas de panne réseau, le catalogue local reste affiché. Les notices sans date ou sans indice poétique explicite sont écartées, et la liste n’est pas présentée comme exhaustive.
+L’onglet **Revues poétiques** du certificateur et l’onglet **Revues** de l’APK consultent des revues et magazines poétiques, sans les confondre avec des auteurs ou des œuvres. Le catalogue local `poesie-xxe/data/revues.json` est un secours partiel sourcé par Wikipédia et Wikidata. Le bouton **Actualiser Wikidata** lance une requête bornée ; en cas de panne réseau, le catalogue local reste affiché. Les notices sans date ou sans indice poétique explicite sont écartées, et la liste n’est pas présentée comme exhaustive. Le titre de chaque revue ouvre sa fiche interne ; les cartes n'affichent pas de liens externes, et la fiche conserve le lien source Wikipédia.
 
 Le chercheur peut effectuer cette passe séparée avec `--revues` (et la désactiver avec `--sans-revues`). Le bouton **Rechercher** du certificateur l’active automatiquement ; les revues ne sont jamais ajoutées à `base.authors`.
 
