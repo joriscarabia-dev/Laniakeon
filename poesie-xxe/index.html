@@ -570,7 +570,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v95';
+const APP_VERSION = 'v96';
 const BUILD_DATE = '01/01/2027';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -767,7 +767,50 @@ function datesLabel(a) {
   if (!a.birth && !a.death) return '';
   return (a.birth || '?') + ' – ' + (a.death || '?');
 }
-function libraryAuthors() { return db.authors.filter(a => a.status === 'library'); }
+function collectionArray(value) {
+  if (Array.isArray(value)) return value;
+  if (value == null) return [];
+  if (typeof value !== 'object') return [value];
+  const keys = Object.keys(value);
+  if (!keys.length) return [];
+  return keys.every(key => /^\d+$/.test(key)) ? keys.map(key => value[key]) : keys;
+}
+function collectionTitle(value) {
+  const title = value && typeof value === 'object'
+    ? value.title || value.titre || value.nom || value.label || value.name || ''
+    : value;
+  return title == null ? '' : String(title);
+}
+function collectionQid(value) {
+  const qid = value && typeof value === 'object' ? value.id || value.qid || value.value || '' : value;
+  return qid == null ? '' : String(qid);
+}
+function normalizeAuthorCollections(author) {
+  if (!author || typeof author !== 'object') return author;
+  for (const key of ['works', 'manualWorks', 'owned', 'ignoredWorks']) {
+    if (author[key] == null) continue;
+    author[key] = collectionArray(author[key]).map(collectionTitle).map(value => value.trim()).filter(Boolean);
+  }
+  if (author.natQids != null) {
+    author.natQids = collectionArray(author.natQids).map(collectionQid).map(value => value.trim()).filter(Boolean);
+  }
+  if (author.natQid != null) {
+    author.natQid = collectionArray(author.natQid).map(collectionQid).filter(Boolean)[0] || null;
+  }
+  for (const key of ['workCert', 'workCertTrace', 'workYears']) {
+    if (author[key] != null && typeof author[key] !== 'object') author[key] = {};
+  }
+  return author;
+}
+function normalizeDb(data) {
+  if (!data || !Array.isArray(data.authors)) data = { authors: [] };
+  data.authors = data.authors.filter(author => author && typeof author === 'object').map(normalizeAuthorCollections);
+  return data;
+}
+function libraryAuthors() {
+  db = normalizeDb(db);
+  return db.authors.filter(a => a.status === 'library');
+}
 
 function authorCompleteness(a) {
   let sc = 0;
@@ -777,7 +820,7 @@ function authorCompleteness(a) {
   if (a.birth) sc += 1;
   return sc;
 }
-function pendingAuthors() { return db.authors.filter(a => a.status === 'pending'); }
+function pendingAuthors() { db = normalizeDb(db); return db.authors.filter(a => a.status === 'pending'); }
 function findExisting(name) {
   const n = name.toLowerCase().replace(/\s+/g, ' ').trim();
   return db.authors.find(a =>
@@ -798,7 +841,7 @@ function toast(msg, ms = 2600) {
 function switchTab(name) {
   document.querySelectorAll('nav.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('section.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + name));
-  main.scrollTo({ top: 0 });
+  if (typeof main.scrollTo === 'function') main.scrollTo({ top: 0 }); else main.scrollTop = 0;
   if (name === 'discover') loadRemovalsGuard(false);
   if (name === 'revues') loadRevues(false);
   if (name === 'owned') renderOwnedList();
@@ -1706,6 +1749,7 @@ function updateListsSyncStatus() {
 }
 
 function mergeSharedAuthors(parsed) {
+  parsed = normalizeDb(parsed);
   const byKey = new Map(db.authors.map(a => [normNameKey(authorName(a)), a]));
   let added = 0, filled = 0;
   for (const raw of parsed.authors) {
@@ -3578,6 +3622,7 @@ function startMergePicker(keepId) {
 }
 
 function renderDetail(id) {
+  db = normalizeDb(db);
   const a = db.authors.find(x => x.id === id);
   if (!a) return;
   const body = $('detail-body');
@@ -4977,6 +5022,7 @@ function suggestionMatches(a, filter) {
 }
 
 function renderSuggestions() {
+  db = normalizeDb(db);
   const list = $('suggestion-list');
   const filter = suggestionFilterValue();
   const allPending = pendingAuthors();
@@ -5272,7 +5318,7 @@ function mergeRevuePersonalData(base) {
     merged[key] = result;
   }
   merged.revueBios = Object.assign({}, (base && base.revueBios) || {}, local.revueBios || {});
-  return merged;
+  return typeof normalizeDb === 'function' ? normalizeDb(merged) : merged;
 }
 function revueStore() {
   if (typeof db === 'undefined') return { revueIssues: {}, revueOwned: {}, revueBios: {} };
@@ -6069,6 +6115,7 @@ async function autoRepairWorks() {
 
 (async () => {
   await initStorage();
+  db = normalizeDb(db);
   sweepJunkWorks();
   sweepWorksCleanup();
   renderLibrary();

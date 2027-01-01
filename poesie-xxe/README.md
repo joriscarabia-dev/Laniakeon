@@ -24,7 +24,9 @@ données restent sur votre appareil (stockage local du navigateur).
   les codes incorrects ; les jetons restent chiffrés sur l’appareil.
 - **Accessibilité et sécurité de l’affichage** : les cartes d’auteurs sont ouvrables au clavier
   (Entrée ou Espace), les images et liens sont limités aux URL HTTP(S), et le bouton d’ajout d’œuvre
-  possède un libellé accessible.
+  possède un libellé accessible. Au démarrage et à l’import, les collections mal formées
+  (`works`, `owned`, `natQids`…) sont normalisées en mémoire pour empêcher une fiche de bloquer
+  tout le rendu, sans modifier les fichiers de données du dépôt.
 - **Périodes et nationalités** : chaque fiche d’auteur affiche tous les pays de nationalité avec
   un drapeau emoji uniquement ; le nom du pays reste disponible dans l’infobulle et le texte
   d’accessibilité. Sur la fiche d’une œuvre, l’année et la période sont indiquées
