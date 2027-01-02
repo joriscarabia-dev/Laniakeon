@@ -410,43 +410,83 @@ async function responseText(res, timeout) {
 async function responseJSON(res, timeout) {
   return JSON.parse(await responseText(res, timeout));
 }
-
-let lastSparql = 0;
-const SPARQL_GAP = 250;
-
-const domainPace = new Map();
-function paceFor(url) {
-  let host = 'wikidata';
-  try { host = new URL(url).host; } catch (e) {}
-  if (!domainPace.has(host)) domainPace.set(host, { last: 0, gap: 250 });
-  return domainPace.get(host);
+async function discardResponse(res) {
+  try {
+    if (res.body && typeof res.body.cancel === 'function') await res.body.cancel();
+  } catch (e) {}
 }
 
-async function apiJSON(url) {
-  const pace = paceFor(url);
-  for (let attempt = 0; attempt < 5; attempt++) {
+const sourcePace = new Map();
+const inflightRequests = new Map();
+
+function sourceKey(url, which) {
+  try { return new URL(url).host; } catch (e) { return which || 'default'; }
+}
+function baseGap(which) {
+  return which === 'ol' || which === 'gb' ? 800 : 250;
+}
+function paceFor(url, which) {
+  const key = sourceKey(url, which);
+  if (!sourcePace.has(key)) sourcePace.set(key, { last: 0, gap: baseGap(which), tail: Promise.resolve() });
+  return sourcePace.get(key);
+}
+function scheduleSource(url, which, task) {
+  const pace = paceFor(url, which);
+  const run = pace.tail.then(async () => {
     const gap = Date.now() - pace.last;
     if (gap < pace.gap) await sleep(pace.gap - gap);
     pace.last = Date.now();
-    let res;
+    return task();
+  });
+  pace.tail = run.then(() => undefined, () => undefined);
+  return run;
+}
+function dedupeRequest(key, task) {
+  if (inflightRequests.has(key)) return inflightRequests.get(key);
+  const pending = Promise.resolve().then(task);
+  inflightRequests.set(key, pending);
+  const clear = () => {
+    if (inflightRequests.get(key) === pending) inflightRequests.delete(key);
+  };
+  pending.then(clear, clear);
+  return pending;
+}
+function retryAfter(res, fallback) {
+  const value = res && res.headers && res.headers.get ? res.headers.get('retry-after') : null;
+  const seconds = parseInt(value, 10);
+  return isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 60000) : fallback;
+}
+
+async function apiJSON(url) {
+  return dedupeRequest('json|' + url, () => apiJSONRequest(url));
+}
+async function apiJSONRequest(url) {
+  const pace = paceFor(url);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let result;
     try {
-      res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
+      result = await scheduleSource(url, null, async () => {
+        const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
+        if (res.status === 429) pace.gap = Math.min(Math.max(pace.gap * 2, 1000), 4000);
+        if (!res.ok) { await discardResponse(res); return { res }; }
+        try { return { res, data: await responseJSON(res) }; } catch (e) { return { res, error: e }; }
+      });
     } catch (e) {
       if (fetchAborted() || attempt === 4) throw e;
       await sleep(1500 * (attempt + 1));
       continue;
     }
+    const res = result.res;
+    if (result.error) throw result.error;
     if (res.status === 429) {
-      const ra = parseInt(res.headers.get('retry-after'), 10);
-      const wait = isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 60000) : 8000 * (attempt + 1);
-      pace.gap = Math.min(Math.max(pace.gap * 2, 1000), 4000);
+      const wait = retryAfter(res, 8000 * (attempt + 1));
       process.stderr.write(' Wikidata/serveur : trop de requ\u00eates, nouvelle tentative dans ' + Math.round(wait / 1000) + ' s\u2026');
       await sleep(wait);
       continue;
     }
     if (!res.ok) throw new Error('HTTP ' + res.status + ' — ' + url.slice(0, 90));
     pace.gap = Math.max(250, pace.gap - 125);
-    return responseJSON(res);
+    return result.data;
   }
   throw new Error('API indisponible apr\u00e8s 5 essais (service surcharg\u00e9) — reprise au prochain passage');
 }
@@ -751,29 +791,34 @@ async function enrichAuthorProfiles(base, opts) {
  */
 /* ============ Réseau : BnF catalogue (SRU) & OpenLibrary ============ */
 
-let lastBnf = 0, lastOl = 0, lastIdref = 0, lastGb = 0;
-
 async function httpText(url, which) {
+  return dedupeRequest('text|' + which + '|' + url, () => httpTextRequest(url, which));
+}
+async function httpTextRequest(url, which) {
+  const pace = paceFor(url, which);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const GAP = (which === 'bnf' || which === 'gnd' || which === 'idref') ? 250 : 800;
-    const last = which === 'ol' ? lastOl : which === 'idref' ? lastIdref : which === 'gb' ? lastGb : lastBnf;
-    const gap = Date.now() - last;
-    if (gap < GAP) await sleep(GAP - gap);
-    if (which === 'bnf') lastBnf = Date.now(); else if (which === 'idref') lastIdref = Date.now(); else if (which === 'gb') lastGb = Date.now(); else lastOl = Date.now();
-    let res;
+    let result;
     try {
-      res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
+      result = await scheduleSource(url, which, async () => {
+        const res = await fetchTO(url, { headers: { 'User-Agent': 'Laniakeon-Certificateur/1.0 (poesie-xxe)' } });
+        if (res.status === 429 || res.status >= 500) pace.gap = Math.min(Math.max(pace.gap * 2, 1000), 4000);
+        if (!res.ok) { await discardResponse(res); return { res }; }
+        try { return { res, text: await responseText(res) }; } catch (e) { return { res, error: e }; }
+      });
     } catch (e) {
       if (fetchAborted() || attempt === 2) throw e;
       await sleep(1500 * (attempt + 1));
       continue;
     }
+    const res = result.res;
+    if (result.error) throw result.error;
     if (res.status === 429 || res.status >= 500) {
-      await sleep(4000 * (attempt + 1));
+      await sleep(retryAfter(res, 4000 * (attempt + 1)));
       continue;
     }
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    return responseText(res);
+    pace.gap = Math.max(baseGap(which), pace.gap - 125);
+    return result.text;
   }
   throw new Error('Service indisponible après 3 essais');
 }
@@ -800,6 +845,23 @@ function saveVerdictsCache() {
   } catch (e) { /* disque plein ou lecture seule : le cache est simplement perdu */ }
 }
 process.on('exit', saveVerdictsCache);
+
+const NEGATIVE_TTL = 6 * 3600 * 1000;
+function negativeLookupKey(source, title, author, suffix) {
+  return 'empty|v1|' + source + '|' + normNameKey(author) + '|' + normWorkKey(title) + '|' + String(suffix || '');
+}
+function negativeHit(key) {
+  const hit = verdictsCache[key];
+  return !!(hit && hit.empty === true && (Date.now() - (hit.t || 0)) < NEGATIVE_TTL);
+}
+function markNegative(key) {
+  verdictsCache[key] = { t: Date.now(), empty: true };
+  verdictsNew++;
+  if (verdictsNew % 20 === 0) saveVerdictsCache();
+}
+function lookupHttp(opts) {
+  return opts && opts.httpText || ((url, which) => httpText(url, which));
+}
 
 /* Types de documents BnF (champ 051) qui ne peuvent pas être des recueils de poésie */
 const BNF_MEDIA = {
@@ -1099,38 +1161,50 @@ function bnfQuickEvidence(records, works, author) {
   return { evidence, deweys: Array.from(deweys) };
 }
 
-async function bnfWorkLookup(title, author) {
+async function bnfWorkLookup(title, author, opts) {
+  const key = negativeLookupKey('bnf-work', title, author);
+  if (negativeHit(key)) return [];
   const q = 'bib.author all "' + String(author).replace(/"/g, ' ') + '" and bib.title all "' + String(title).replace(/"/g, ' ').slice(0, 80) + '"';
-  const xml = await httpText('https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent(q) + '&maximumRecords=5&recordSchema=intermarcxchange', 'bnf');
-  return parseBnfTypes(xml);
+  const request = lookupHttp(opts);
+  const xml = await request('https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent(q) + '&maximumRecords=5&recordSchema=intermarcxchange', 'bnf');
+  const records = parseBnfTypes(xml);
+  const count = /<srw:numberOfRecords>(\d+)/.exec(xml);
+  if (count && parseInt(count[1], 10) === 0) markNegative(key);
+  return records;
 }
 
 /* Catalogue complet d'un auteur en une requête (2 pages max) : titres + types + sujets.
  * Une œuvre interrogée contre ce catalogue évite autant de requêtes que d'œuvres. */
 async function bnfAuthorCatalog(author, opts) {
+  const key = negativeLookupKey('bnf-author', '', author, opts && opts.subject);
+  if (negativeHit(key)) return [];
   const subjectFilter = (opts && opts.subject) ? ' and bib.subject all "' + String(opts.subject).replace(/"/g, ' ') + '"' : '';
   const base = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent('bib.author all "' + String(author).replace(/"/g, ' ') + '"' + subjectFilter) + '&maximumRecords=100&recordSchema=intermarcxchange';
-  const xml1 = await httpText(base, 'bnf');
+  const request = lookupHttp(opts);
+  const xml1 = await request(base, 'bnf');
   const recs = parseBnfTypes(xml1);
   const nm = /<srw:numberOfRecords>(\d+)<\/srw:numberOfRecords>/.exec(xml1);
   if (nm && parseInt(nm[1], 10) > 100) {
     try {
-      const xml2 = await httpText(base + '&startRecord=101', 'bnf');
+      const xml2 = await request(base + '&startRecord=101', 'bnf');
       for (const r of parseBnfTypes(xml2)) recs.push(r);
     } catch (e) { /* une page suffit */ }
   }
   if (nm && parseInt(nm[1], 10) > 200) {
     try {
-      const xml3 = await httpText(base + '&startRecord=201', 'bnf');
+      const xml3 = await request(base + '&startRecord=201', 'bnf');
       for (const r of parseBnfTypes(xml3)) recs.push(r);
     } catch (e) { /* deux pages suffisent */ }
   }
+  if (nm && parseInt(nm[1], 10) === 0) markNegative(key);
   return recs;
 }
 
 function parseOlDocs(txt) {
-  let data;
-  try { data = JSON.parse(txt); } catch (e) { return []; }
+  let data = txt;
+  if (typeof txt === 'string') {
+    try { data = JSON.parse(txt); } catch (e) { return []; }
+  }
   return ((data && data.docs) || []).map(d => ({
     title: d.title || '',
     subjects: d.subject || [],
@@ -1150,10 +1224,17 @@ function olWorkVerdict(docs, workTitle) {
   return null;
 }
 
-async function olWorkLookup(title, author) {
+async function olWorkLookup(title, author, opts) {
+  const key = negativeLookupKey('ol-work', title, author);
+  if (negativeHit(key)) return [];
   const q = 'author=' + encodeURIComponent(author) + '&title=' + encodeURIComponent(String(title).slice(0, 80));
-  const txt = await httpText('https://openlibrary.org/search.json?' + q + '&fields=title,subject,first_publish_year,publish_year&limit=3', 'ol');
-  return parseOlDocs(txt);
+  const request = lookupHttp(opts);
+  const txt = await request('https://openlibrary.org/search.json?' + q + '&fields=title,subject,first_publish_year,publish_year&limit=3', 'ol');
+  let data;
+  try { data = JSON.parse(txt); } catch (e) { return []; }
+  const docs = parseOlDocs(data);
+  if (data && Array.isArray(data.docs) && !docs.length) markNegative(key);
+  return docs;
 }
 
 /* Troisième source de genre : Google Books (catégories éditoriales : Poetry,
@@ -1178,17 +1259,22 @@ function googleBooksVerdict(items, workTitle, authorName) {
 let gbRunCount = 0, gbCapWarned = false;
 const GB_RUN_CAP = 150;
 function resetSourceQuotas() { gbRunCount = 0; gbCapWarned = false; }
-async function googleBooksLookup(title, author) {
+async function googleBooksLookup(title, author, opts) {
+  const key = negativeLookupKey('gb-work', title, author);
+  if (negativeHit(key)) return [];
   if (gbRunCount >= GB_RUN_CAP) {
     if (!gbCapWarned) { process.stderr.write('Google Books : quota du passage atteint (' + GB_RUN_CAP + ' requ\\u00eates) \\u2014 reprise au prochain passage\n'); gbCapWarned = true; }
     return [];
   }
   gbRunCount++;
   const q = 'intitle:"' + String(title).replace(/"/g, ' ').slice(0, 80) + '" inauthor:"' + String(author).replace(/"/g, ' ') + '"';
-  const txt = await httpText('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=5&printType=books', 'gb');
+  const request = lookupHttp(opts);
+  const txt = await request('https://www.googleapis.com/books/v1/volumes?q=' + encodeURIComponent(q) + '&maxResults=5&printType=books', 'gb');
   let data;
   try { data = JSON.parse(txt); } catch (e) { return []; }
-  return (data && data.items) || [];
+  const items = (data && data.items) || [];
+  if (data && Array.isArray(data.items) && !items.length) markNegative(key);
+  return items;
 }
 
 function applyCertification(a, wdWorks, llmMap, opts) {
@@ -3832,4 +3918,4 @@ function importerFiables(base) {
   return stats;
 }
 
-module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, enrichResearchWorkDates, loadRunBase, responseText, ghDownloadRemovals, decouvrirAuteurs, decouvrirRevues, decPoetsFrenchTwentieth, decPoetsFrenchActiveXX, nextAgentInterval, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
+module.exports = { certificationStats, fetchTO, setActiveFetchSignal, isPoetryWork, workVerdict, descVerdict, wikidataAuthorWorks, wikidataAuthorsWorksBulk, parseWikidataWorksRows, wikidataIdentityConflict, googleBooksVerdict, normWorkKey, editionKey, applyCertification, certifyAuthor, importerFiables, parseArgs, auditAuthors, authorVerdict, authorCertStatus, poetProof, suspectAuthor, nonPoetReason, parseBnfTypes, bnfWorkVerdict, parseBnfNoticeHtml, bnfWorkVerdictWithNotice, bnfQuickEvidenceAsync, bnfAuthorCatalog, authorCompatible, parseOlDocs, olWorkVerdict, titleMatches, parseBnfCountry, MARC_CODE_TO_QID, gndCountryQids, ISO_TO_QID, idrefCountryQids, bnfIdrefArk, normNameKey, planReprise, reintegrableWork, resetBase, secondControl, secondAuthor, integrationDecision, analyzeInvalidation, runRecherche, runIntegration, runSecondAgent, runAgentCycle, applyAnalyzedInvalidations, enrichAuthorProfiles, enrichAuthorAuthorities, enrichAgentAuthors, enrichWorkDates, enrichResearchWorkDates, loadRunBase, responseText, apiJSON, httpText, olWorkLookup, ghDownloadRemovals, decouvrirAuteurs, decouvrirRevues, decPoetsFrenchTwentieth, decPoetsFrenchActiveXX, nextAgentInterval, isTwentiethCentury, enrichApply, normalizeImageUrl, needsEnrich, sanitizeName, repairBase, normalizeRemovalsData, mergeRemovalsData, emptyRemovalsData, parseViafAuthor, parseBnfAuthor, parseLocAuthor, authorityProof, authorityText, authorityEvidence, extractDeweyCodes, isFrenchLiteratureDewey };
