@@ -143,7 +143,7 @@ ajouts non certifiés et les protections habituelles.
 Les nationalités sont affichées avec un drapeau emoji uniquement ; le nom du pays reste disponible
 dans l'infobulle et le texte d'accessibilité, y compris lorsqu'un auteur en a plusieurs. L'onglet
 **Base et invalidations** propose aussi un filtre de nationalité par cases à cocher avec drapeaux
-(plusieurs pays peuvent être combinés). Une fiche sans dates reste visible dans le filtre
+(plusieurs pays peuvent être combinés), replié par défaut dans un panneau dépliable. Une fiche sans dates reste visible dans le filtre
 **XXe siècle** au lieu d’être exclue silencieusement ; les dates de vie et les dates d’œuvres
 connues sont utilisées dès qu’elles sont disponibles. Les cartes et les
 fiches affichent la plage allant de l'œuvre poétique certifiée la plus ancienne à la plus récente,

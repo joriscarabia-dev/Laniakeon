@@ -16,7 +16,9 @@ données restent sur votre appareil (stockage local du navigateur).
   de bios & œuvres pour tous les auteurs, avec progression et arrêt au toucher. Les dates de
   naissance restent sur la fiche détaillée et ne sont pas répétées dans les cartes compactes ; les
   nationalités sont affichées en drapeaux emoji, avec le nom du pays en infobulle et en libellé
-  accessible.
+  accessible. Les menus de tri, de nationalité, de langue, de siècle et le menu utilisateur
+  sont repliés par défaut ; ils s’ouvrent au clic, se ferment avec `Échap` et exposent leur
+  état avec `aria-expanded`.
 - **Ajouts administrateur** : après avoir déverrouillé le mode administrateur, un auteur ajouté
   manuellement ou depuis une notice, ainsi qu’une œuvre ajoutée depuis sa fiche, est certifié
   d’office avec une preuve `admin`. Les ajouts des invités et des comptes utilisateurs ne sont pas

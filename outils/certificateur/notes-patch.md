@@ -1,3 +1,10 @@
+## V136 — 2027-01-02
+- Replie par défaut les menus de tri, de nationalité, de langue, de siècle et le menu utilisateur
+  de la PWA avec l’attribut natif `hidden`, la classe CSS et les états ARIA synchronisés.
+- Fermeture des menus par `Échap`, validation de la valeur de tri sauvegardée et repli par défaut
+  du filtre de nationalité du certificateur desktop.
+- Ajoute `test-menus.js` et passe la PWA en `v101`.
+
 ## V135 — 2027-01-02
 - Cible par défaut les poètes de nationalité française (`P27 = Q142`) et exige une date
   d’activité pour la source complémentaire ; l’option `--decouvrir-francophone` conserve

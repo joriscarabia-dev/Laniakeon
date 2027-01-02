@@ -149,8 +149,9 @@
     position: absolute; top: calc(100% + 4px); left: 0; z-index: 60;
     background: var(--card2); border: 1px solid rgba(212,169,78,.4); border-radius: 12px;
     padding: 6px 12px; min-width: 200px; max-height: 300px; overflow-y: auto;
-    box-shadow: 0 8px 24px rgba(0,0,0,.45);
+    box-shadow: 0 8px 24px rgba(0,0,0,.45); overscroll-behavior: contain;
   }
+  .msel-pop[hidden] { display: none !important; }
   .msel-pop label { display: flex; align-items: center; gap: 9px; padding: 8px 2px; font-size: 14.5px; }
   .msel-option { display: block; width: 100%; padding: 8px 2px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14.5px; text-align: left; white-space: nowrap; cursor: pointer; }
   .msel-option:hover, .msel-option:focus, .msel-option[aria-pressed="true"] { color: var(--accent); }
@@ -235,6 +236,7 @@
     font-family: inherit; font-size: 13px; cursor: pointer;
     max-width: 36vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
+  .user-dropdown[hidden] { display: none !important; }
   .user-dropdown {
     position: absolute; right: 0; top: calc(100% + 8px);
     background: rgba(23,18,38,.98); border: 1px solid rgba(212,169,78,.35);
@@ -256,8 +258,8 @@
   <span class="count" id="header-count"></span>
   <span id="header-basever" class="count" style="display:none;color:var(--ok,#57c785)"></span>
   <div class="user-menu" id="user-badge">
-    <button class="user-chip" id="user-chip" style="display:none"></button>
-    <div class="user-dropdown hidden" id="user-dropdown">
+    <button class="user-chip" id="user-chip" style="display:none" aria-controls="user-dropdown" aria-expanded="false"></button>
+    <div class="user-dropdown hidden" id="user-dropdown" hidden>
       <button class="user-dd-item" id="menu-settings">⚙ Paramètres</button>
       <button class="user-dd-item" id="menu-credit">✒︎ Crédit</button>
       <button class="user-dd-item danger" id="menu-logout">⏻ Déconnexion</button>
@@ -290,24 +292,24 @@
     </div>
     <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
       <div class="msel" id="ms-lang">
-        <button type="button" class="btn secondary msel-btn" id="msb-lang">Toutes langues ▾</button>
-        <div class="msel-pop hidden" id="msp-lang">
+        <button type="button" class="btn secondary msel-btn" id="msb-lang" aria-controls="msp-lang" aria-expanded="false">Toutes langues ▾</button>
+        <div class="msel-pop hidden" id="msp-lang" hidden>
           <label><input type="checkbox" value="fr"> Français</label>
           <label><input type="checkbox" value="ar"> Arabe</label>
           <label><input type="checkbox" value="other"> Autres</label>
         </div>
       </div>
       <div class="msel" id="ms-pays">
-        <button type="button" class="btn secondary msel-btn" id="msb-pays">Tous pays ▾</button>
-        <div class="msel-pop hidden" id="msp-pays"></div>
+        <button type="button" class="btn secondary msel-btn" id="msb-pays" aria-controls="msp-pays" aria-expanded="false">Tous pays ▾</button>
+        <div class="msel-pop hidden" id="msp-pays" hidden></div>
       </div>
       <div class="msel" id="ms-siecle">
-        <button type="button" class="btn secondary msel-btn" id="msb-siecle">Tous siècles ▾</button>
-        <div class="msel-pop hidden" id="msp-siecle"></div>
+        <button type="button" class="btn secondary msel-btn" id="msb-siecle" aria-controls="msp-siecle" aria-expanded="false">Tous siècles ▾</button>
+        <div class="msel-pop hidden" id="msp-siecle" hidden></div>
       </div>
       <div class="msel" id="ms-sort">
-        <button type="button" class="btn secondary msel-btn" id="msb-sort" aria-haspopup="true" aria-expanded="false">Trier : Nom de famille ▾</button>
-        <div class="msel-pop hidden" id="msp-sort">
+        <button type="button" class="btn secondary msel-btn" id="msb-sort" aria-haspopup="true" aria-controls="msp-sort" aria-expanded="false">Trier : Nom de famille ▾</button>
+        <div class="msel-pop hidden" id="msp-sort" hidden>
           <button type="button" class="msel-option" data-sort-value="lastname" aria-pressed="true">Nom de famille</button>
           <button type="button" class="msel-option" data-sort-value="alpha" aria-pressed="false">Prénom (A → Z)</button>
           <button type="button" class="msel-option" data-sort-value="date" aria-pressed="false">Par date</button>
@@ -315,7 +317,7 @@
           <button type="button" class="msel-option" data-sort-value="quality" aria-pressed="false">Fiches complètes</button>
         </div>
       </div>
-      <select id="in-sort" class="hidden" tabindex="-1" aria-hidden="true">
+      <select id="in-sort" class="hidden" hidden tabindex="-1" aria-hidden="true">
         <option value="lastname">Nom de famille</option>
         <option value="alpha">Prénom (A → Z)</option>
         <option value="date">Par date</option>
@@ -585,7 +587,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v100';
+const APP_VERSION = 'v101';
 const BUILD_DATE = '01/01/2027';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -1329,14 +1331,32 @@ function updateMselButtons() {
   countryButton.title = selected.length ? selected.map(country => country.name).join(', ') : 'Filtrer par nationalité';
   countryButton.setAttribute('aria-label', countryButton.title);
 }
+function setMselOpen(pop, open) {
+  if (!pop) return;
+  pop.hidden = !open;
+  pop.classList.toggle('hidden', !open);
+}
+function mselIsOpen(pop) {
+  return !!pop && !pop.hidden && !pop.classList.contains('hidden');
+}
+function syncMenuButton(btnId, popId) {
+  const btn = $(btnId), pop = $(popId);
+  if (btn && pop) btn.setAttribute('aria-expanded', String(mselIsOpen(pop)));
+}
 function mselBind(btnId, popId, key) {
   const btn = $(btnId), pop = $(popId);
   if (!btn || !pop) return;
+  btn.setAttribute('aria-controls', popId);
+  btn.setAttribute('aria-expanded', 'false');
+  setMselOpen(pop, false);
   btn.addEventListener('click', e => {
     e.stopPropagation();
-    document.querySelectorAll('.msel-pop').forEach(p => { if (p !== pop) p.classList.add('hidden'); });
-    pop.classList.toggle('hidden');
-    if (typeof syncSortMenu === 'function') syncSortMenu();
+    const open = !mselIsOpen(pop);
+    document.querySelectorAll('.msel-pop').forEach(other => {
+      if (other !== pop) setMselOpen(other, false);
+    });
+    setMselOpen(pop, open);
+    syncSortMenu();
   });
   pop.addEventListener('change', () => {
     mselState[key] = new Set(Array.from(pop.querySelectorAll('input:checked')).map(i => i.value));
@@ -1354,38 +1374,62 @@ const SORT_LABELS = {
 };
 function syncSortMenu() {
   const select = $('in-sort'), button = $('msb-sort'), pop = $('msp-sort');
-  if (!select || !button) return;
-  const value = select.value || 'lastname';
-  button.textContent = 'Trier : ' + (SORT_LABELS[value] || SORT_LABELS.lastname) + ' ▾';
-  button.setAttribute('aria-expanded', String(!!pop && !pop.classList.contains('hidden')));
+  const value = select && select.value || 'lastname';
+  if (button) {
+    button.textContent = 'Trier : ' + (SORT_LABELS[value] || SORT_LABELS.lastname) + ' ▾';
+    button.setAttribute('aria-expanded', String(mselIsOpen(pop)));
+  }
   if (pop) document.querySelectorAll('#msp-sort [data-sort-value]').forEach(option => {
     option.setAttribute('aria-pressed', String(option.getAttribute('data-sort-value') === value));
   });
+  syncMenuButton('msb-lang', 'msp-lang');
+  syncMenuButton('msb-pays', 'msp-pays');
+  syncMenuButton('msb-siecle', 'msp-siecle');
 }
 function bindSortMenu() {
   const select = $('in-sort'), button = $('msb-sort'), pop = $('msp-sort');
   if (!select || !button || !pop) return;
+  button.setAttribute('aria-controls', 'msp-sort');
+  setMselOpen(pop, false);
   button.addEventListener('click', event => {
     event.stopPropagation();
-    document.querySelectorAll('.msel-pop').forEach(other => { if (other !== pop) other.classList.add('hidden'); });
-    pop.classList.toggle('hidden');
+    const open = !mselIsOpen(pop);
+    document.querySelectorAll('.msel-pop').forEach(other => {
+      if (other !== pop) setMselOpen(other, false);
+    });
+    setMselOpen(pop, open);
     syncSortMenu();
   });
   pop.addEventListener('click', event => {
-    const option = event.target.closest('[data-sort-value]');
+    const target = event.target;
+    const option = target && target.closest ? target.closest('[data-sort-value]') : null;
     if (!option) return;
     select.value = option.getAttribute('data-sort-value');
     select.dispatchEvent(new Event('change', { bubbles: true }));
-    pop.classList.add('hidden');
+    setMselOpen(pop, false);
     syncSortMenu();
   });
   syncSortMenu();
 }
 document.addEventListener('click', e => {
-  if (!e.target.closest('.msel')) {
-    document.querySelectorAll('.msel-pop').forEach(p => p.classList.add('hidden'));
+  const target = e.target;
+  if (!target || !target.closest || !target.closest('.msel')) {
+    document.querySelectorAll('.msel-pop').forEach(pop => setMselOpen(pop, false));
     syncSortMenu();
   }
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  const open = Array.from(document.querySelectorAll('.msel-pop')).find(mselIsOpen);
+  const userMenu = $('user-dropdown');
+  if (!open && (!userMenu || !mselIsOpen(userMenu))) return;
+  if (open) {
+    document.querySelectorAll('.msel-pop').forEach(pop => setMselOpen(pop, false));
+    syncSortMenu();
+    const button = document.querySelector('[aria-controls="' + open.id + '"]');
+    if (button) button.focus();
+  }
+  if (userMenu && mselIsOpen(userMenu)) setUserMenuOpen(false);
 });
 function fillFilterOptions(lib) {
   const popP = $('msp-pays'), popS = $('msp-siecle');
@@ -1695,7 +1739,11 @@ async function addFromNotice(raw) {
 
 let filterT = null;
 $('in-filter').addEventListener('input', () => { libShown = LIB_PAGE; clearTimeout(filterT); filterT = setTimeout(renderLibrary, 150); });
-try { const savedSort = localStorage.getItem('poesie_xxe_sort'); if (savedSort) $('in-sort').value = savedSort; } catch (e) { /* défaut */ }
+try {
+  const savedSort = localStorage.getItem('poesie_xxe_sort');
+  const sortSelect = $('in-sort');
+  if (savedSort && Array.from(sortSelect.options).some(option => option.value === savedSort)) sortSelect.value = savedSort;
+} catch (e) { /* défaut */ }
 bindSortMenu();
 $('in-sort').addEventListener('change', () => {
   try { localStorage.setItem('poesie_xxe_sort', $('in-sort').value); } catch (e) { /* stockage plein */ }
@@ -5722,12 +5770,18 @@ function saveTargetPath() {
   return ghCfg().path;
 }
 
+function setUserMenuOpen(open) {
+  const chip = $('user-chip');
+  setMselOpen($('user-dropdown'), open);
+  if (chip) chip.setAttribute('aria-expanded', String(open));
+}
+
 function renderUserBadge() {
   const chip = $('user-chip');
   const dd = $('user-dropdown');
   if (!chip || !dd) return;
   const u = currentUser();
-  dd.classList.add('hidden');
+  setUserMenuOpen(false);
   if (u && u.id) {
     chip.textContent = '\uD83D\uDC64 ' + u.name + (/^u\d+$/.test(u.id) ? ' (' + u.id + ')' : '');
     chip.style.display = '';
@@ -5765,20 +5819,23 @@ function renderUserBadge() {
   const chip = $('user-chip');
   const dd = $('user-dropdown');
   if (!chip || !dd) return;
-  chip.addEventListener('click', (e) => { e.stopPropagation(); dd.classList.toggle('hidden'); });
+  chip.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setUserMenuOpen(!mselIsOpen(dd));
+  });
   document.addEventListener('click', (e) => {
-    if (!dd.classList.contains('hidden') && e.target && e.target.closest && !e.target.closest('.user-menu')) dd.classList.add('hidden');
+    if (mselIsOpen(dd) && e.target && e.target.closest && !e.target.closest('.user-menu')) setUserMenuOpen(false);
   });
   const ms = $('menu-settings');
-  if (ms) ms.addEventListener('click', () => { dd.classList.add('hidden'); switchTab('settings'); });
+  if (ms) ms.addEventListener('click', () => { setUserMenuOpen(false); switchTab('settings'); });
   const mc = $('menu-credit');
-  if (mc) mc.addEventListener('click', () => { dd.classList.add('hidden'); switchTab('credit'); });
+  if (mc) mc.addEventListener('click', () => { setUserMenuOpen(false); switchTab('credit'); });
   const ml = $('menu-logout');
   if (ml) ml.addEventListener('click', () => {
     const u = currentUser();
     if (!u || !u.id) return;
     if (!confirm('Quitter le compte ' + u.name + ' ? La prochaine connexion retrouvera votre base.')) return;
-    dd.classList.add('hidden');
+    setUserMenuOpen(false);
     localStorage.removeItem('poesie_xxe_user');
     location.reload();
   });
