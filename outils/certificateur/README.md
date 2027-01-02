@@ -63,11 +63,12 @@ existantes sont complétées par lots bornés, sans recertification massive de l
 Le mode complet `--agent` reste disponible en ligne de commande. Pendant **Rechercher** avec intégration
 automatique, les nouvelles découvertes sont transmises brutes au second agent, qui effectue sa passe rapide
 puis, si nécessaire, une certification complète bornée via BnF, OpenLibrary et Google Books (au maximum 8
-œuvres indécises). Le chercheur poursuit la découverte et traite les nouvelles candidatures
+œuvres indécises). Le chercheur poursuit la découverte et traite les nouveaux candidats
 et l’arrière-file ; les fiches déjà présentes ne sont pas recertifiées avant les nouveautés
 (sauf option explicite `--research-base-initial`). Les anciennes entrées sont priorisées si elles
-sont françaises, puis chaque tentative terminée
-sans preuve est mémorisée avec `researchTried` pour ne pas être relancée à chaque version.
+sont françaises, puis chaque tentative terminée sans preuve est mémorisée avec `researchTried`
+pour ne pas être relancée à chaque version. Les QID sont dédupliqués dans chaque passage et les
+fiches en échec passent derrière les candidats sains pour ne pas bloquer la file.
 Avant cette certification, le second agent complète aussi les candidats encore bruts dans la file :
 profil Wikidata ou notice BnF, nationalités Wikidata puis BnF/GND/IdRef, biographies Wikipédia FR
 puis EN, et dates des œuvres avec les sources bornées. Les informations sont propagées entre la file
@@ -479,6 +480,11 @@ bloquer. Relancez plus tard : les auteurs déjà traités sont sautés, le passa
 reprend là où il s'était arrêté.
 
 ### Fiabilisation de la recherche et de l’intégration
+
+L’intégration conserve les biographies, dates, nationalités, portraits et identifiants déjà riches
+lorsqu’une candidate contient des valeurs vides. Les marqueurs internes de recherche ne sont pas
+copiés dans la base, et plusieurs entrées correspondant au même QID ou au même nom sont fusionnées
+sans être comptées comme plusieurs auteurs intégrés.
 
 En mode continu, le chercheur parcourt les années de 1830 à 2000 une seule fois puis s’arrête ; il ne repart pas automatiquement de 1830 et ne rejoue pas les mêmes requêtes Wikidata. Une nouvelle recherche manuelle reste possible.
 

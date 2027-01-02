@@ -1,3 +1,11 @@
+## V137 — 2027-01-02
+- Déduplique les QID dans l’arrière-file et place les fiches en échec derrière les candidats sains
+  pour éviter qu’une panne monotone bloque toute la recherche.
+- Préserve les enrichissements existants lorsqu’une fiche candidate contient des champs vides,
+  et retire les marqueurs internes `researchTried`/`researchFailed` de la base intégrée.
+- Compte une seule intégration par identité Wikidata ou nom, même si plusieurs entrées de file
+  doivent être fusionnées. Ajoute `test-integration-process.js`.
+
 ## V136 — 2027-01-02
 - Replie par défaut les menus de tri, de nationalité, de langue, de siècle et le menu utilisateur
   de la PWA avec l’attribut natif `hidden`, la classe CSS et les états ARIA synchronisés.

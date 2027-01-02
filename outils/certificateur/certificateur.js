@@ -3054,7 +3054,10 @@ async function enrichAgentAuthors(authors, opts) {
   const p = profileStats || {};
   const a = authorityStats || {};
   const changed = (p.photos || 0) + (p.dates || 0) + (p.qids || 0) + (p.descs || 0) + (a.natFlags || 0) + (a.nBio || 0) + dateStats.changed;
-  if (changed) for (const author of authors) delete author.researchTried;
+  if (changed) for (const author of authors) {
+    delete author.researchTried;
+    delete author.researchFailed;
+  }
   return { changed, profiles: p, authorities: a, workDates: dateStats, failed };
 }
 
@@ -3105,6 +3108,7 @@ async function certifyAgentAuthors(authors, opts) {
     if (madeProgress) {
       delete author.workTried;
       delete author.researchTried;
+      delete author.researchFailed;
     } else author.workTried = APP_VER;
     const decision = result.authorDecision || authorCertStatus(author, author.workCert);
     stampAuthorCert(author, decision);
