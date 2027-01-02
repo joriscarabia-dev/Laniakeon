@@ -21,6 +21,8 @@ module.exports = `<!doctype html>
   .checks label, label.inline { display:flex; align-items:center; gap:8px; color:var(--ink); font-size:15px; margin:8px 0; cursor:pointer; }
   .country-checks { display:flex; gap:4px 14px; flex-wrap:wrap; max-height:180px; overflow-y:auto; }
   .country-option { margin:3px 0 !important; font-size:13px !important; }
+  .country-filter summary { cursor:pointer; color:var(--mut); font-size:14px; margin:10px 0 4px; }
+  .country-filter[open] summary { margin-bottom:8px; }
   .revue-issue { display:flex; align-items:flex-start; gap:8px; padding:5px 0; }
   button { font:inherit; font-size:16px; padding:10px 22px; border-radius:8px; border:1px solid var(--acc); background:var(--acc); color:#fff; cursor:pointer; }
   button:hover { filter:brightness(1.1); }
@@ -152,7 +154,7 @@ module.exports = `<!doctype html>
           <option value="mixte">XXe + XXIe</option>
           <option value="inconnu">Date inconnue</option>
         </select></div>
-        <div><label>Nationalité — cases à cocher</label><div id="bpays" class="checks country-checks"></div></div>
+        <div class="country-filter"><details><summary>Nationalité — cases à cocher</summary><div id="bpays" class="checks country-checks"></div></details></div>
       </div>
       <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
         <button id="bbtn">Afficher</button>

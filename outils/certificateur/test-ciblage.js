@@ -167,7 +167,7 @@ async function main() {
   const pwa = fs.readFileSync(path.join(__dirname, '..', '..', 'poesie-xxe', 'index.html'), 'utf8');
   assert.ok(pwa.includes('value="wikidata:french-nat" selected'));
   assert.ok(pwa.includes('wikidataYearStep(wdFrenchNatCfg())'));
-  assert.ok(pwa.includes("const APP_VERSION = 'v100';"));
+  assert.ok(pwa.includes("const APP_VERSION = 'v101';"));
   assert.strictEqual(parseArgs(['node', 'certificateur.js', '--decouvrir-francophone']).francophone, true);
   assert.strictEqual(parseArgs(['node', 'certificateur.js', '--research-base-initial']).researchBaseInitial, true);
 
