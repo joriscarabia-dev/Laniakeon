@@ -1199,6 +1199,29 @@ async function bnfAuthorCatalog(author, opts) {
   if (nm && parseInt(nm[1], 10) === 0) markNegative(key);
   return recs;
 }
+async function bnfAuthorPoetryCatalog(author, opts) {
+  const key = negativeLookupKey('bnf-author-poetry', '', author);
+  if (negativeHit(key)) return [];
+  const base = 'https://catalogue.bnf.fr/api/SRU?version=1.2&operation=searchRetrieve&query=' + encodeURIComponent('bib.author all "' + String(author).replace(/"/g, ' ') + '" and (bib.subject all "po\u00e9sie" or bib.subject all "po\u00e8mes" or bib.subject all "poetry")') + '&maximumRecords=100&recordSchema=intermarcxchange';
+  const request = lookupHttp(opts);
+  const xml1 = await request(base, 'bnf');
+  const recs = parseBnfTypes(xml1);
+  const nm = /<srw:numberOfRecords>(\d+)<\/srw:numberOfRecords>/.exec(xml1);
+  if (nm && parseInt(nm[1], 10) > 100) {
+    try {
+      const xml2 = await request(base + '&startRecord=101', 'bnf');
+      for (const r of parseBnfTypes(xml2)) recs.push(r);
+    } catch (e) { /* une page suffit */ }
+  }
+  if (nm && parseInt(nm[1], 10) > 200) {
+    try {
+      const xml3 = await request(base + '&startRecord=201', 'bnf');
+      for (const r of parseBnfTypes(xml3)) recs.push(r);
+    } catch (e) { /* deux pages suffisent */ }
+  }
+  if (nm && parseInt(nm[1], 10) === 0) markNegative(key);
+  return recs;
+}
 
 function parseOlDocs(txt) {
   let data = txt;

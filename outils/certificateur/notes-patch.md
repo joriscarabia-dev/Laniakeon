@@ -1,3 +1,11 @@
+## V133 — 2027-01-02 14:57 UTC (Jardinier, rapport #8309582935)
+- Ajout de la fonction `bnfAuthorPoetryCatalog` pour interroger le catalogue BnF avec un filtre **auteur + sujet poésie**
+- Réutilise la logique existante de pagination (100/200 résultats) et de cache négatif
+- Permet une certification en masse des œuvres poétiques sans requête individuelle par œuvre
+- Intègre les séquences d'échappement littérales (`\u00e9`, `\u00e8`) pour les caractères accentués
+- Conserve le style du code existant (pas de commentaires ajoutés, même structure que `bnfAuthorCatalog`)
+- Implémentation de la suggestion S3 : requête SOLR BnF combinant auteur et sujet poésie pour certification massive.
+
 ## V132 — 2027-01-02
 - Remplace la temporisation réseau par des files strictes par domaine : les sites différents peuvent
   travailler en parallèle sans envoyer plusieurs requêtes simultanées à un même service.
