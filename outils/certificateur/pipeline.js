@@ -101,6 +101,22 @@ function queuePriority(author) {
   return priority;
 }
 
+const PRESERVED_ENRICHMENT_FIELDS = [
+  'wikidataId', 'bnfArk', 'viafId', 'isniId', 'gndId', 'idrefId', 'imageUrl',
+  'birth', 'death', 'description', 'natQid', 'natQids', 'natSrc', 'bio',
+  'wikiTitle', 'wikiUrl', 'occupations', 'bnfEvidence', 'authorProof'
+];
+
+function restoreMissingEnrichment(existing, candidate, merged) {
+  for (const field of PRESERVED_ENRICHMENT_FIELDS) {
+    const value = candidate && candidate[field];
+    const missing = value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
+    if (missing && existing && existing[field] !== undefined && existing[field] !== null && existing[field] !== '') {
+      merged[field] = existing[field];
+    }
+  }
+}
+
 function loadQueue(filePath) {
   const file = filePath || DEFAULT_QUEUE_FILE;
   try {
@@ -131,10 +147,16 @@ async function runParallelResearch(base, opts, handlers) {
   const file = opts.attenteFile || DEFAULT_QUEUE_FILE;
   const entries = loadQueue(file);
   const discoveredItems = new WeakSet();
+  const backlogKeys = new Set();
   const backlog = entries.filter(author =>
     author.state === 'attente' && author.researchTried !== true &&
     (!opts.workTriedVersion || author.workTried !== opts.workTriedVersion)
-  ).sort((a, b) => queuePriority(b) - queuePriority(a));
+  ).filter(author => {
+    const key = keyOf(author);
+    if (key && backlogKeys.has(key)) return false;
+    if (key) backlogKeys.add(key);
+    return true;
+  }).sort((a, b) => Number(!!a.researchFailed) - Number(!!b.researchFailed) || queuePriority(b) - queuePriority(a));
   const backlogLimit = Math.max(1, parseInt(opts.researchQueueLimit, 10) || 20);
   let backlogProcessed = 0;
   const priorityQueue = [];
@@ -207,6 +229,7 @@ async function runParallelResearch(base, opts, handlers) {
     try {
       const updated = await handlers.certify(item, save, { backlog: fromBacklog, discovered: discoveredItems.has(item) });
       certificationCompleted = true;
+      delete item.researchFailed;
       if (updated && updated !== item) Object.assign(item, updated);
       item.state = certificationState(item);
       if (item.state === 'certifie') {
@@ -222,6 +245,7 @@ async function runParallelResearch(base, opts, handlers) {
     } catch (error) {
       item.state = 'attente';
       item.lastError = error.message;
+      if (fromBacklog) item.researchFailed = true;
     } finally {
       if (fromBacklog && certificationCompleted && opts.workTriedVersion && item.state !== 'certifie') {
         item.researchTried = true;
@@ -304,6 +328,7 @@ function integrateCertified(base, filePath, markIntegrated, removals, suppliedEn
     const key = nameKey(author);
     if (key && !byName.has(key)) byName.set(key, author);
   }
+  const integratedIdentities = new Set();
   let integrated = 0;
   for (const entry of entries) {
     if (!isCertifiedQueueEntry(entry)) continue;
@@ -313,7 +338,7 @@ function integrateCertified(base, filePath, markIntegrated, removals, suppliedEn
       candidate.authorProof = candidate.authorProof || authority.proof;
       candidate.authorCert = Object.assign({}, candidate.authorCert, { proof: (candidate.authorCert && candidate.authorCert.proof) || authority.proof });
     }
-    for (const field of ['state', 'certifiedAt', 'integratedAt', 'lastError', 'origin', 'researchEvidence', 'researchAuthorLabel', 'viafRecord', 'viafXml', 'viafData', 'bnfAuthorRecord', 'bnfRecord', 'bnfData', 'authorities']) delete candidate[field];
+    for (const field of ['state', 'certifiedAt', 'integratedAt', 'lastError', 'origin', 'researchEvidence', 'researchAuthorLabel', 'researchTried', 'researchFailed', 'viafRecord', 'viafXml', 'viafData', 'bnfAuthorRecord', 'bnfRecord', 'bnfData', 'authorities']) delete candidate[field];
     const qid = candidate.wikidataId ? String(candidate.wikidataId).toUpperCase() : '';
     const name = nameKey(candidate);
     if ((qid && blockedQids.has(qid)) || (name && blockedNames.has(name))) {
@@ -334,6 +359,7 @@ function integrateCertified(base, filePath, markIntegrated, removals, suppliedEn
       ));
       const protectedWorkKeys = new Set(Object.keys(protectedCert).map(periodWorkKey));
       const merged = Object.assign({}, existing, candidate);
+      restoreMissingEnrichment(existing, candidate, merged);
       merged.id = existing.id;
       merged.status = existing.status;
       merged.addedBy = existing.addedBy;
@@ -373,7 +399,14 @@ function integrateCertified(base, filePath, markIntegrated, removals, suppliedEn
       delete entry.researchEvidence;
       delete entry.researchAuthorLabel;
     }
-    integrated++;
+    const identityAuthor = existing || candidate;
+    const identityQid = identityAuthor.wikidataId ? String(identityAuthor.wikidataId).toUpperCase() : '';
+    const identityName = nameKey(identityAuthor);
+    const identity = identityQid ? 'q:' + identityQid : identityName ? 'n:' + identityName : '';
+    if (!identity || !integratedIdentities.has(identity)) {
+      integrated++;
+      if (identity) integratedIdentities.add(identity);
+    }
   }
   if (!suppliedEntries && (markIntegrated !== false || blocked)) saveQueue(file, entries);
   return integrated;
