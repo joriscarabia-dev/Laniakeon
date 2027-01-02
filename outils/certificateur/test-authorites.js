@@ -73,6 +73,7 @@ assert.strictEqual(parseBnfAuthor('<rdf:RDF><rdf:Description rdf:about="http://w
 
 async function main() {
   const originalFetch = global.fetch;
+  const catalogAuthor = 'Auteur Test ' + Date.now();
   const bnfUrls = [];
   global.fetch = async url => {
     bnfUrls.push(String(url));
@@ -83,10 +84,10 @@ async function main() {
     };
   };
   try {
-    await bnfAuthorCatalog('Auteur Test');
+    await bnfAuthorCatalog(catalogAuthor);
     assert.strictEqual(bnfUrls.length, 1);
     const query = decodeURIComponent(bnfUrls[0]);
-    assert.ok(query.includes('bib.author all "Auteur Test"'));
+    assert.ok(query.includes('bib.author all "' + catalogAuthor + '"'));
     assert.ok(!query.includes('bib.subject'), 'le catalogue auteur doit rester complet');
   } finally {
     global.fetch = originalFetch;

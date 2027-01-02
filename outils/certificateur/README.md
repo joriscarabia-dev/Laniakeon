@@ -517,8 +517,21 @@ node outils/certificateur/test-periods.js
 node outils/certificateur/test-reactivite.js
 node outils/certificateur/test-recherche-demoarrage.js
 node outils/certificateur/test-revues.js
+node outils/certificateur/test-network.js
 node outils/certificateur/test-robustesse.js
 ```
+
+## Performance V132
+
+- Les appels réseau sont sérialisés par domaine, tandis que des domaines différents peuvent avancer
+  en parallèle. Les réponses 429/500 augmentent le rythme d’attente et respectent `Retry-After`.
+- Les requêtes JSON ou texte identiques encore en cours partagent leur promesse au lieu de doubler
+  l’appel externe.
+- Les catalogues BnF, OpenLibrary et Google Books dont la réponse réussie confirme l’absence de
+  résultat sont réutilisés pendant six heures. Une erreur réseau ou une réponse illisible n’est pas
+  transformée en résultat négatif.
+- Le test `node outils/certificateur/test-network.js` utilise un serveur local et ne fait aucun appel
+  externe.
 
 ## Performance V73
 

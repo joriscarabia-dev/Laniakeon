@@ -1,3 +1,12 @@
+## V132 — 2027-01-02
+- Remplace la temporisation réseau par des files strictes par domaine : les sites différents peuvent
+  travailler en parallèle sans envoyer plusieurs requêtes simultanées à un même service.
+- Déduplique les requêtes JSON et texte identiques encore en cours et respecte `Retry-After` sur les
+  réponses 429/500, avec reprise progressive du rythme après une surcharge.
+- Met en cache pendant six heures les catalogues vides confirmés par une réponse réussie, sans
+  cacher les pannes réseau. Ajoute `test-network.js` pour vérifier la sérialisation, la déduplication
+  et cette distinction.
+
 ## V131 — 2027-01-01 20:19 UTC (Jardinier, rapport #8290047074)
 - Ajout d'une vérification des sujets BnF pour détecter explicitement le terme 'poésie' dans les notices data.bnf.fr
 - Quand bnfWorkVerdict renvoie 'texte' et qu'un sujet contient 'poésie', le verdict passe à 'poetic'
