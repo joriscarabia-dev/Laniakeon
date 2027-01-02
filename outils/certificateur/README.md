@@ -63,7 +63,11 @@ existantes sont complétées par lots bornés, sans recertification massive de l
 Le mode complet `--agent` reste disponible en ligne de commande. Pendant **Rechercher** avec intégration
 automatique, les nouvelles découvertes sont transmises brutes au second agent, qui effectue sa passe rapide
 puis, si nécessaire, une certification complète bornée via BnF, OpenLibrary et Google Books (au maximum 8
-œuvres indécises). Le chercheur poursuit la découverte et traite les fiches initiales ou de l’arrière-file.
+œuvres indécises). Le chercheur poursuit la découverte et traite les nouvelles candidatures
+et l’arrière-file ; les fiches déjà présentes ne sont pas recertifiées avant les nouveautés
+(sauf option explicite `--research-base-initial`). Les anciennes entrées sont priorisées si elles
+sont françaises, puis chaque tentative terminée
+sans preuve est mémorisée avec `researchTried` pour ne pas être relancée à chaque version.
 Avant cette certification, le second agent complète aussi les candidats encore bruts dans la file :
 profil Wikidata ou notice BnF, nationalités Wikidata puis BnF/GND/IdRef, biographies Wikipédia FR
 puis EN, et dates des œuvres avec les sources bornées. Les informations sont propagées entre la file
@@ -83,16 +87,18 @@ par le chercheur.
 
 L'écran principal ne propose que **Rechercher** et **Arrêter**. **Rechercher** explore en continu
 les auteurs de poésie française du XXe siècle et leurs œuvres, année après année. Les nouvelles découvertes
-sont certifiées par le second agent ; le chercheur gère la découverte et les cas initiaux ou d’arrière-file.
+sont certifiées par le second agent ; le chercheur gère la découverte et l’arrière-file.
 Les auteurs certifiés sont intégrés et
 publiés automatiquement par lots pendant que la découverte continue, puis revérifiés par le second agent ; l’intégration est publiée
 avant les enrichissements longs, puis les certifications modifiées font l’objet d’une seconde
 publication. Il n'y a plus de bouton **Mettre à jour**. **Arrêter** interrompt la découverte,
 sauvegarde la file et termine la passe de publication en cours.
 
-La découverte couvre aussi les occupations de poète spécialisées, les descriptions FR/EN et toutes
-les nationalités connues. Une source complémentaire bornée retrouve les poètes actifs au XXe siècle
-sans naissance dans la fenêtre 1830–2000, une seule fois par passage. Le second agent adapte son
+La découverte cible par défaut les occupations de poète spécialisées et la nationalité française
+(`P27 = Q142`), avec une date de naissance ou de décès pour écarter les fiches sans indice d’activité.
+L’option `--decouvrir-francophone` réactive l’élargissement aux lieux de naissance en France et aux
+langues française/maternelle française. Une source complémentaire bornée retrouve les poètes actifs
+au XXe siècle sans naissance dans la fenêtre 1830–2000, une seule fois par passage. Le second agent adapte son
 intervalle à la charge et aux erreurs, avec une reprise bornée ; les compteurs de requêtes et de
 candidats permettent de mesurer les gains. Le Jardinier reçoit ces indicateurs pour proposer les
 versions futures sans modifier les règles de preuve.
@@ -226,7 +232,7 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--auto-integrate` | active l’intégration/publication par lots pendant la recherche |
 | `--agent` | lance le second agent complet : invalidations/intégration, enrichissement, certification des œuvres |
 | `--agent-limit N` | nombre maximal d’auteurs certifiés par passe du second agent (défaut 200) |
-| `--research-queue-limit N` | nombre maximal d’anciennes entrées de file reprises par passage de recherche avec certification complète (défaut 20 ; les nouveautés sont prioritaires) |
+| `--research-queue-limit N` | nombre maximal d’anciennes entrées de file reprises par passage de recherche avec certification complète (défaut 20 ; les nouveautés et les candidats français sont prioritaires) |
 | `--enrich-limit N` | nombre maximal de fiches enrichies par passe (défaut 300) |
 | `--work-date-cap N` | nombre maximal de recherches OpenLibrary/Google Books de dates par passe de recherche ou de second agent (défaut 50, budget partagé pendant la recherche) |
 | `--sans-dates-oeuvres` | désactive l’enrichissement des dates d’œuvres du chercheur et de l’agent 2 |
@@ -237,6 +243,8 @@ node outils/certificateur/certificateur.js --in base.json --out base-certifie.js
 | `--agent-continuous` | avec `--agent`, répète les passes jusqu’à l’arrêt ; l’interface l’active au lancement |
 | `--agent-interval N` | délai entre deux passes automatiques en millisecondes (défaut 60000) |
 | `--decouvrir-annees N` | avec `--recherche`, borne l’exploration à N années au lieu de continuer jusqu’à l’arrêt |
+| `--decouvrir-francophone` | réactive l’élargissement de la découverte aux lieux de naissance en France et aux langues française/maternelle française |
+| `--research-base-initial` | avec la recherche automatique, autorise aussi la recertification des fiches déjà présentes avant les nouveautés |
 | `--integrer-attente` | intègre seulement les candidats certifiés de la file locale ; avec `--push`, publie la base |
 | `--workers N` | auteurs et lots Wikidata en parallèle (défaut 3 — rester poli avec l'API) |
 | `--source-workers N` | œuvres traitées en parallèle pour un auteur (défaut 3, maximum 4) |

@@ -2330,18 +2330,34 @@ function parseFrenchPoetRows(data) {
   return out;
 }
 
+function frenchDiscoveryCriterion(opts) {
+  if (opts && opts.francophone) {
+    return '{ ?item wdt:P27 wd:Q142 } UNION { ?item wdt:P19 ?pob . ?pob wdt:P17 wd:Q142 }' +
+      ' UNION { ?item wdt:P1412 wd:Q150 } UNION { ?item wdt:P103 wd:Q150 }';
+  }
+  return '{ ?item wdt:P27 wd:Q142 }';
+}
+
+function filterFrenchDiscoveryRows(rows, opts) {
+  if (opts && opts.francophone) return rows;
+  return rows.filter(row => {
+    const french = row.natQid === 'Q142' || (row.natQids || []).includes('Q142');
+    return french && !!(row.birth || row.death);
+  });
+}
+
 async function decPoetsFrenchTwentieth(year, opts) {
   const selectedYear = Number.isInteger(year) && year >= WD_FIRST_YEAR && year <= WD_LAST_YEAR ? year : null;
   const birthFilter = selectedYear
     ? 'FILTER(YEAR(?birth) = ' + selectedYear + ')'
     : 'FILTER(YEAR(?birth) >= ' + WD_FIRST_YEAR + ' && YEAR(?birth) <= ' + WD_LAST_YEAR + ')';
+  const franceCriterion = frenchDiscoveryCriterion(opts);
   const query =
     'SELECT ?item ?label ?birth ?death ?nat ?desc WHERE {' +
     ' { SELECT DISTINCT ?item ?label ?birth ?death WHERE {' +
     ' ?item wdt:P106/wdt:P279* wd:Q49757 ; wdt:P569 ?birth .' +
     ' OPTIONAL { ?item wdt:P570 ?death . }' +
-    ' { ?item wdt:P27 wd:Q142 } UNION { ?item wdt:P19 ?pob . ?pob wdt:P17 wd:Q142 }' +
-    ' UNION { ?item wdt:P1412 wd:Q150 } UNION { ?item wdt:P103 wd:Q150 }' +
+    ' ' + franceCriterion + ' ' +
     ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
     ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
     ' BIND(COALESCE(?lfr, ?len, ?item) AS ?label)' +
@@ -2357,23 +2373,25 @@ async function decPoetsFrenchTwentieth(year, opts) {
     '} LIMIT 5000';
   const request = opts && opts.apiJSON || apiJSON;
   const data = await request('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query), opts);
-  return parseFrenchPoetRows(data);
+  return filterFrenchDiscoveryRows(parseFrenchPoetRows(data), opts);
 }
 
 async function decPoetsFrenchActiveXX(year, opts) {
   const options = opts || (year && typeof year === 'object' ? year : {});
+  const franceCriterion = frenchDiscoveryCriterion(options);
+  const evidenceFilter = options.francophone ? '' : ' FILTER(BOUND(?birth) || BOUND(?death))';
   const query =
     'SELECT ?item ?label ?birth ?death ?nat ?desc WHERE {' +
     ' { SELECT DISTINCT ?item ?label ?birth ?death WHERE {' +
     ' ?item wdt:P106/wdt:P279* wd:Q49757 .' +
     ' OPTIONAL { ?item wdt:P569 ?birth . }' +
     ' OPTIONAL { ?item wdt:P570 ?death . }' +
-    ' { ?item wdt:P27 wd:Q142 } UNION { ?item wdt:P19 ?pob . ?pob wdt:P17 wd:Q142 }' +
-    ' UNION { ?item wdt:P1412 wd:Q150 } UNION { ?item wdt:P103 wd:Q150 }' +
+    ' ' + franceCriterion + ' ' +
     ' OPTIONAL { ?item rdfs:label ?lfr . FILTER(LANG(?lfr) = "fr") }' +
     ' OPTIONAL { ?item rdfs:label ?len . FILTER(LANG(?len) = "en") }' +
     ' BIND(COALESCE(?lfr, ?len, ?item) AS ?label)' +
     ' FILTER(!BOUND(?birth) || YEAR(?birth) < ' + WD_FIRST_YEAR + ')' +
+    evidenceFilter +
     ' FILTER(!BOUND(?death) || YEAR(?death) >= 1901)' +
     ' FILTER(!STRSTARTS(STR(?label), "http"))' +
     ' } LIMIT 300' +
@@ -2385,7 +2403,7 @@ async function decPoetsFrenchActiveXX(year, opts) {
     '} LIMIT 3000';
   const request = options.apiJSON || apiJSON;
   const data = await request('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(query), options);
-  return parseFrenchPoetRows(data);
+  return filterFrenchDiscoveryRows(parseFrenchPoetRows(data), options);
 }
 
 async function decPoetsByLangYear(year, langQid, langCode) {
@@ -3036,6 +3054,7 @@ async function enrichAgentAuthors(authors, opts) {
   const p = profileStats || {};
   const a = authorityStats || {};
   const changed = (p.photos || 0) + (p.dates || 0) + (p.qids || 0) + (p.descs || 0) + (a.natFlags || 0) + (a.nBio || 0) + dateStats.changed;
+  if (changed) for (const author of authors) delete author.researchTried;
   return { changed, profiles: p, authorities: a, workDates: dateStats, failed };
 }
 
@@ -3083,8 +3102,10 @@ async function certifyAgentAuthors(authors, opts) {
     author.workCert = result.cert || author.workCert || {};
     author.workCertTrace = result.certTrace || author.workCertTrace || {};
     const madeProgress = (result.certified || 0) > 0 || (result.removed || 0) > 0 || countCert(author, author.workCert) > countCert(author, beforeCert) || beforeWorks !== JSON.stringify(author.works) || beforeYears !== JSON.stringify(author.workYears || {});
-    if (madeProgress) delete author.workTried;
-    else author.workTried = APP_VER;
+    if (madeProgress) {
+      delete author.workTried;
+      delete author.researchTried;
+    } else author.workTried = APP_VER;
     const decision = result.authorDecision || authorCertStatus(author, author.workCert);
     stampAuthorCert(author, decision);
     if (decision.status === 'ecarte') {
@@ -3487,7 +3508,9 @@ async function runRecherche(opts) {
   let researchError = null;
   try {
     result = await runParallelResearch(base, researchOpts, {
-      initial: (base.authors || []).filter(author => (autoIntegrate ? agentNeedsCertification(author) : needsCertification(author)) && !initialProcessed.has(author)),
+      initial: autoIntegrate && opts.decouvrir !== false && opts.researchBaseInitial !== true
+        ? []
+        : (base.authors || []).filter(author => (autoIntegrate ? agentNeedsCertification(author) : needsCertification(author)) && !initialProcessed.has(author)),
       discover: opts.decouvrir === false ? null : (baseToSearch, options) => runWithLogChannel('research', () => (opts.discoverAuthors || decouvrirAuteurs)(baseToSearch, options)),
       certify: (author, progress, meta) => runWithLogChannel('research', async () => {
         if (researchOpts.delegateCertificationToAgent && meta && meta.discovered) return author;
@@ -3607,6 +3630,8 @@ function parseArgs(argv) {
     else if (a === '--work-date-cap') o.workDateCap = Math.max(0, parseInt(argv[++i], 10) || 0);
     else if (a === '--decouvrir-annees') o.decouvrirAnnees = parseInt(argv[++i], 10) || 3;
     else if (a === '--decouvrir-annee') o.decouvrirAnnee = parseInt(argv[++i], 10) || 0;
+    else if (a === '--decouvrir-francophone') o.francophone = true;
+    else if (a === '--research-base-initial') o.researchBaseInitial = true;
   }
   return o;
 }
