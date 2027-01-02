@@ -1,3 +1,10 @@
+## V134 — 2027-01-02 15:14 UTC (Jardinier, rapport #8309900819)
+- Ajoute `globalRate` et `globalRateEvolution` dans l'objet retourné par `summarize`
+- Ces champs représentent le taux global de certification (œuvres certifiées / total) et son évolution
+- Modification minimale pour éviter les conflits avec le code existant
+- Conserve le style et la structure du code original
+- Ajout des champs globalRate et globalRateEvolution dans la fonction certificationStats pour afficher le taux global de certification et son évolution.
+
 ## V133 — 2027-01-02 14:57 UTC (Jardinier, rapport #8309582935)
 - Ajout de la fonction `bnfAuthorPoetryCatalog` pour interroger le catalogue BnF avec un filtre **auteur + sujet poésie**
 - Réutilise la logique existante de pagination (100/200 résultats) et de cache négatif
