@@ -90,7 +90,9 @@ function certificationStats(authors, previousCerts, globalAuthors, globalPreviou
       previousCertifiedWorks,
       certificationRate: rate(certifiedWorks),
       previousRate: rate(previousCertifiedWorks),
-      rateEvolution: totalWorks > 0 ? ((certifiedWorks - previousCertifiedWorks) / totalWorks * 100).toFixed(1) : '0.0'
+      rateEvolution: totalWorks > 0 ? ((certifiedWorks - previousCertifiedWorks) / totalWorks * 100).toFixed(1) : '0.0',
+      globalRate: rate(certifiedWorks),
+      globalRateEvolution: totalWorks > 0 ? ((certifiedWorks - previousCertifiedWorks) / totalWorks * 100).toFixed(1) : '0.0'
     };
   };
   const current = summarize(authors || [], previous);
