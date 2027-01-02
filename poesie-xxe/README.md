@@ -52,10 +52,12 @@ données restent sur votre appareil (stockage local du navigateur).
   réglage auteur par auteur et relance la recherche.
   La recherche distingue bien cet enrichissement de fiche de la découverte d'auteurs.
 - **Recherche d'auteurs** (onglet « Découvrir ») :
-  - *Wikidata en continu* : « poètes de nationalité française », « poètes de langue
-    française » et « poètes de langue arabe » — base Wikidata interrogée année de naissance
-    après année (1830 → 2005, en boucle), y compris les poètes sans article Wikipédia
-    francophone ;
+  - *Wikidata en continu* : la source par défaut et l’Auto-pilote ciblent les « poètes de
+    nationalité française » (`P27 = Q142`) avec des dates d’activité au XXe siècle. Les pistes
+    « poètes de langue française », « poètes de langue arabe » et toutes les pistes restent
+    disponibles explicitement — la source française balaie les naissances de 1830 à 2000
+    avec un filtre d’activité au XXe siècle, les autres pistes de 1830 à 2005, en boucle,
+    y compris les poètes sans article Wikipédia francophone ;
   - **BnF en continu** : « BnF — notices de poètes » — les 16 000+ notices de poètes de
     data.bnf.fr (le catalogue d'autorité de la Bibliothèque nationale de France), balayées en
     trois passes tournantes : par année de décès (1900 → 2010), par année de naissance

@@ -68,8 +68,8 @@ async function main() {
     assert.deepStrictEqual(discovered, []);
     assert.ok(discoveryQuery.includes('FILTER(YEAR(?birth) = 1880)'), 'la recherche continue doit cibler une année');
     assert.ok(!discoveryQuery.includes('YEAR(?birth) >='), 'la requête annuelle ne doit pas utiliser le filtre large');
-    assert.ok(discoveryQuery.includes('wdt:P1412 wd:Q150'), 'la langue française doit élargir la découverte');
-    assert.ok(discoveryQuery.includes('wdt:P103 wd:Q150'), 'la langue maternelle française doit aussi être prise en compte');
+    assert.ok(discoveryQuery.includes('?item wdt:P27 wd:Q142'), 'la découverte par défaut doit cibler la nationalité française');
+    assert.ok(!discoveryQuery.includes('wdt:P1412 wd:Q150'), 'la langue française ne doit pas élargir la découverte par défaut');
 
     const base = { authors: [] };
     const rows = [

@@ -370,6 +370,7 @@
       <label class="fl" for="in-category">Source de découverte</label>
       <select id="in-category">
         <optgroup label="Wikipédia & Wikidata">
+          <option value="wikidata:french-nat" selected>Wikidata — nationalité française du XXe siècle — continu (recommandé)</option>
           <option value="wikidata:tout">Wikidata — toutes les pistes réunies (France, langue FR, arabe, francophonie, poétesses, Afrique &amp; Caraïbes) — continu</option>
         </optgroup>
         <optgroup label="Bibliothèques & catalogues d'autorité">
@@ -408,16 +409,16 @@
         </p>
       </div>
       <p class="hint" style="font-size:12.5px;color:var(--ink-dim);margin-top:10px;font-style:italic">
-        Sources dédiées aux poètes français et francophones du XXe siècle. Pour une
-        catégorie Wikipédia, les pages puis les sous-catégories sur deux niveaux ; pour les
-        modes continu Wikidata, les poètes nés année après année — avec un article Wikipédia
-        francophone et la langue française (P1412), ou de nationalité française (P27) même
-        sans article, pour les poètes les moins connus ; pour le mode BnF, les 16 000+ notices
-        de poètes de la Bibliothèque nationale de France — une mine de poètes rares et
-        introuvables ailleurs. Le bouton ⚡ enchaîne tout automatiquement : il valide les
-        suggestions, enrichit les fiches (bio + œuvres depuis Wikidata, la BnF et Wikipédia)
-        et relance les sources en rotation. Tout reprend où il s'était arrêté, et chaque
-        auteur déjà dans votre base est écarté. Le bouton ■ arrête la recherche.
+        La source par défaut cible les poètes de nationalité française (P27 = France)
+        avec des dates d’activité au XXe siècle, afin de limiter les auteurs d’autres
+        nationalités et de prioriser les auteurs recherchés. Les autres pistes Wikidata
+        restent disponibles explicitement pour la francophonie, la langue française, l’arabe, les poétesses
+        et l’Afrique & Caraïbes. Pour une catégorie Wikipédia, les pages puis les
+        sous-catégories sur deux niveaux sont explorées ; pour le mode BnF, les notices
+        de poètes de la Bibliothèque nationale de France complètent la recherche. Le
+        bouton ⚡ enchaîne automatiquement les suggestions, leur enrichissement et les
+        sources en rotation. Tout reprend où il s'était arrêté, et chaque auteur déjà
+        dans votre base est écarté. Le bouton ■ arrête la recherche.
       </p>
     </div>
 
@@ -584,7 +585,7 @@
 /* ================= État & stockage ================= */
 
 const STORE_KEY = 'poesie_xxe_v1';
-const APP_VERSION = 'v99';
+const APP_VERSION = 'v100';
 const BUILD_DATE = '01/01/2027';
 try {
   document.getElementById('credit-version').textContent = APP_VERSION;
@@ -4016,8 +4017,10 @@ async function wikidataPoetsBornIntl(year) {
 async function wikidataPoetsFrenchNat(year) {
   const query =
     'SELECT ?item ?label WHERE {' +
-    ' ?item wdt:P106 wd:Q49757 ; wdt:P569 ?birth ; wdt:P27 wd:Q142 .' +
+    ' ?item wdt:P106/wdt:P279* wd:Q49757 ; wdt:P569 ?birth ; wdt:P27 wd:Q142 .' +
+    ' OPTIONAL { ?item wdt:P570 ?death . }' +
     ' FILTER(YEAR(?birth) = ' + year + ')' +
+    ' FILTER(!BOUND(?death) || YEAR(?death) >= 1901)' +
     ' ?item rdfs:label ?label .' +
     ' FILTER(LANG(?label) = "fr")' +
     '} LIMIT 200';
@@ -4526,7 +4529,7 @@ function wdFrenchNatCfg() {
   return {
     pointerKey: 'poesie_xxe_wd_frnat_year',
     first: WD_FIRST_YEAR,
-    last: WD_LAST_YEAR,
+    last: 2000,
     extras: { langNote: 'fr', natQid: 'Q142' },
     sources: [
       {
@@ -4939,8 +4942,8 @@ async function runAutoPilot() {
           renderSuggestions();
           setDiscoverProgress('Auto-pilote — ' + r.label + ' : +' + r.added + ' suggestion(s)', Math.min(1, r.ratio));
         } else if (rot % 4 === 1) {
-          const r = await wikidataYearStep(wdToutCfg());
-          setDiscoverProgress('Auto-pilote — Wikidata toutes pistes, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
+          const r = await wikidataYearStep(wdFrenchNatCfg());
+          setDiscoverProgress('Auto-pilote — Wikidata nationalité française, année ' + r.y + ' : ' + r.total + ' poète(s)', 0.7);
         } else if (rot % 4 === 2) {
           const gs = gndLoadState();
           const r = await gndStepOnce(gs);

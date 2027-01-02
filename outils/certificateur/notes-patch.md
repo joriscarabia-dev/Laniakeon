@@ -1,3 +1,14 @@
+## V135 — 2027-01-02
+- Cible par défaut les poètes de nationalité française (`P27 = Q142`) et exige une date
+  d’activité pour la source complémentaire ; l’option `--decouvrir-francophone` conserve
+  l’élargissement par langue, lieu de naissance ou nationalité.
+- Priorise les candidats français dans l’arrière-file et mémorise les tentatives terminées
+  sans preuve avec `researchTried`, afin qu’une nouvelle version ne relance pas toute la file.
+- En mode recherche automatique, ne recertifie pas les fiches déjà présentes avant les
+  nouvelles découvertes ; une panne réseau reste réessayable.
+- Aligne la PWA en `v100` : la source française est proposée par défaut, bornée à 1830–2000
+  avec un filtre d’activité, et l’Auto-pilote l’utilise au lieu de toutes les pistes Wikidata.
+
 ## V134 — 2027-01-02 15:14 UTC (Jardinier, rapport #8309900819)
 - Ajoute `globalRate` et `globalRateEvolution` dans l'objet retourné par `summarize`
 - Ces champs représentent le taux global de certification (œuvres certifiées / total) et son évolution

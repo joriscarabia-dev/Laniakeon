@@ -92,6 +92,15 @@ function keyOf(author) {
   return author.id ? 'i:' + String(author.id) : '';
 }
 
+function queuePriority(author) {
+  const natQids = author && Array.isArray(author.natQids) ? author.natQids : [];
+  const natQid = author && author.natQid;
+  const qids = natQids.concat(natQid ? [natQid] : []);
+  let priority = qids.includes('Q142') ? 2 : 0;
+  if (author && (author.researchEvidence || []).length) priority++;
+  return priority;
+}
+
 function loadQueue(filePath) {
   const file = filePath || DEFAULT_QUEUE_FILE;
   try {
@@ -122,7 +131,10 @@ async function runParallelResearch(base, opts, handlers) {
   const file = opts.attenteFile || DEFAULT_QUEUE_FILE;
   const entries = loadQueue(file);
   const discoveredItems = new WeakSet();
-  const backlog = entries.filter(author => author.state === 'attente' && (!opts.workTriedVersion || author.workTried !== opts.workTriedVersion));
+  const backlog = entries.filter(author =>
+    author.state === 'attente' && author.researchTried !== true &&
+    (!opts.workTriedVersion || author.workTried !== opts.workTriedVersion)
+  ).sort((a, b) => queuePriority(b) - queuePriority(a));
   const backlogLimit = Math.max(1, parseInt(opts.researchQueueLimit, 10) || 20);
   let backlogProcessed = 0;
   const priorityQueue = [];
@@ -191,8 +203,10 @@ async function runParallelResearch(base, opts, handlers) {
   const process = async (item, fromBacklog) => {
     item.state = 'certification';
     save();
+    let certificationCompleted = false;
     try {
       const updated = await handlers.certify(item, save, { backlog: fromBacklog, discovered: discoveredItems.has(item) });
+      certificationCompleted = true;
       if (updated && updated !== item) Object.assign(item, updated);
       item.state = certificationState(item);
       if (item.state === 'certifie') {
@@ -209,6 +223,10 @@ async function runParallelResearch(base, opts, handlers) {
       item.state = 'attente';
       item.lastError = error.message;
     } finally {
+      if (fromBacklog && certificationCompleted && opts.workTriedVersion && item.state !== 'certifie') {
+        item.researchTried = true;
+        item.workTried = opts.workTriedVersion;
+      }
       if (handlers.onProcessed) {
         try { await handlers.onProcessed(item, save); }
         catch (error) { item.lastError = 'Traitement différé : ' + error.message; }
